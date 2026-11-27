@@ -209,7 +209,14 @@ def draw_hud(surf, run):
     pygame.draw.rect(surf, T.BG_DEEP, (0, 0, W, BAND_H))
     pygame.draw.line(surf, T.LINE, (0, BAND_H - 1), (W, BAND_H - 1))
     bosses = [e for e in run.enemies if e.boss and not e.dead and e.spawn_t <= 0]
-    if bosses:
+    pylon = next((it for it in getattr(run.room, "interactables", []) if getattr(it, "surv", 0)
+                  and not getattr(it, "done", 0)), None)
+    if pylon is not None:
+        r = pygame.Rect(W // 2 - 320, 44, 640, 16)
+        name = T.caps(surf, "THE PYLON", (r.centerx, 14), T.TEXT, 17, 0.12, "midtop")
+        T.text(surf, T.body(13), "stand in the ring · survive", (name.right + 12, name.y + 3), T.PINK_SOFT)
+        T.meter(surf, r, pylon.charge / pylon.need(), T.PINK, T.BG, T.LINE_HI, 2)
+    elif bosses:
         _boss_bar(surf, run, bosses[:3])
     else:
         T.caps(surf, run.floor_def["name"] if not in_final else "THE HEART OF THE VAULT", (W // 2, 28), T.MUTED, 15,

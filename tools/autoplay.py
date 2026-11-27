@@ -137,7 +137,18 @@ class Bot:
         aim = V(p.pos.x + 100, p.pos.y)
         fire = False
         downed = [q for q in w.players if q.downed and q is not p]
-        if downed and len(enemies) < 4:
+        pylon = next((it for it in w.room.interactables if getattr(it, "surv", 0) and not getattr(it, "done", 0)),
+                     None)
+        if pylon is not None:
+            d = pylon.pos - p.pos
+            move = d if d.length() > 90 else V(-d.y, d.x) * 0.4
+            if enemies:
+                e = min(enemies, key=lambda e: e.pos.distance_to(p.pos))
+                aim = V(e.pos)
+                fire = True
+            if random.random() < 0.02:
+                pressed.add("special")
+        elif downed and len(enemies) < 4:
             move = downed[0].pos - p.pos
             if move.length() < 30:
                 move = V()

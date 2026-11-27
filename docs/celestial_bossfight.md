@@ -7,14 +7,18 @@ Cheat menu: type 2018 in the lobby, Boss test -> **THE CELESTIAL (Void)** -> FIG
 
 ## Where she appears
 
-The Void (floor 4) has 3 subfloors. Subs 1-2 have normal (placeholder) bosses, **Sub 3 is always The Celestial**.
+The Void (floor 4) has 3 subfloors. She is The Void's only real boss: **Sub 3 is always The Celestial**, and the
+"boss" room of subs 1-2 is a **pylon survival room**.
 
-**Pylons (Void subs 1-2):** two combat rooms per subfloor spawn a black/pink pylon when cleared.
-- Stand near it for about 6 s; more players fill it faster.
-- When it wakes it turns pink with a beam into the sky and plays the beacon sound.
-- It also triggers a **Reality Break**: three waves of huge pink top-to-bottom beams.
-- She speaks one of four encounter dialogues, and everyone gets +4 essence.
-- Pylons are optional flavour; they do not gate the fight.
+**Pylon rooms (Void subs 1-2):** a big black/pink pylon stands in the middle of the boss room.
+- Stand inside its pink ring to charge it: about 30 s, faster with more players in the ring. It drains slowly
+  if everyone leaves.
+- Hard waves keep coming the whole time (bigger budgets than normal rooms, ramping up, the room topped up to
+  4 + 2 per player enemies).
+- The HUD shows THE PYLON's charge where a boss bar would be.
+- Fully charged: it turns pink with a beam into the sky, reality breaks and wipes the remaining enemies, she
+  speaks one of four encounter dialogues and everyone gets +4 essence.
+- Then the normal boss rewards appear: an item each, an upgrade orb, hearts and the portal.
 
 ## Fight flow
 

@@ -148,31 +148,47 @@ class CelestialBoss(Enemy):
 
 # =============================================================================== pylons (The Void subs 1-2)
 class Pylon(Interactable):
-    """Stand near it to awaken it. Each awakening breaks reality for a moment and she speaks."""
+    """Stand near it to awaken it. Each awakening breaks reality for a moment and she speaks.
+
+    surv=1: the 'boss' of The Void's first two subfloors. A big pylon in the middle of the boss room that takes
+    ~30 s of standing next to it to charge, while hard waves keep coming. Charged = the room is won."""
     radius = 30
     solid = True
     CHARGE = 6.0
+    CHARGE_SURV = 30.0
+    NEAR = 90
+    NEAR_SURV = 150
 
-    def __init__(self, pos):
+    def __init__(self, pos, surv=0):
         super().__init__(pos)
         self.charge = 0.0
         self.done = 0
+        self.surv = surv
+
+    def need(self):
+        return self.CHARGE_SURV if self.surv else self.CHARGE
 
     def prompt(self, run, player):
         if self.done:
             return "The pylon hums. Something below is awake."
-        return f"Stand near the pylon to awaken it  ({int(100 * self.charge / self.CHARGE)}%)"
+        verb = "charge" if self.surv else "awaken"
+        return f"Stand near the pylon to {verb} it  ({int(100 * self.charge / self.need())}%)"
 
     def update(self, dt, run):
         super().update(dt, run)
         if self.done:
             return
-        near = [p for p in run.alive_players() if p.pos.distance_to(self.pos) < 90]
+        reach = self.NEAR_SURV if self.surv else self.NEAR
+        near = [p for p in run.alive_players() if p.pos.distance_to(self.pos) < reach]
         if near:
             self.charge += dt * (1 + 0.3 * (len(near) - 1))
             if int(self.t * 4) % 4 == 0:
                 run.fx.trail(self.pos + V(random.uniform(-14, 14), -40), PINK, 5, 0.6)
-            if self.charge >= self.CHARGE:
+            if self.charge >= self.need():
+                if self.surv:
+                    self.done = 1
+                    run.pylon_awakened(self)
+                    return
                 self.done = 1
                 n = getattr(run, "pylons_done", 0)
                 run.pylons_done = n + 1
@@ -189,20 +205,29 @@ class Pylon(Interactable):
                         run.beams.append(Beam((x, ROOM.top), math.pi / 2, ROOM.h, 56, 18 * run.dmg_mult(), 0.35,
                                               "enemy", telegraph=1.0 + w * 1.4, color=PINK))
         else:
-            self.charge = max(0.0, self.charge - dt * 0.3)
+            self.charge = max(0.0, self.charge - dt * (0.5 if self.surv else 0.3))
 
     def draw(self, surf, off, assets):
         x, y = self.pos.x + off[0], self.pos.y + off[1]
+        big = 1.8 if self.surv else 1.0
+        if self.surv and not self.done:  # the zone you have to hold
+            reach = self.NEAR_SURV
+            ring = pygame.Surface((reach * 2 + 4, reach * 2 + 4), pygame.SRCALPHA)
+            a = int(40 + 25 * math.sin(self.t * 3))
+            pygame.draw.circle(ring, (255, 90, 200, a // 3), (reach + 2, reach + 2), reach)
+            pygame.draw.circle(ring, (255, 90, 200, a + 60), (reach + 2, reach + 2), reach, 2)
+            surf.blit(ring, (x - reach - 2, y - reach - 2))
         if self.done:
-            beam = pygame.Surface((14, int(y)), pygame.SRCALPHA)
+            beam = pygame.Surface((int(14 * big), int(y)), pygame.SRCALPHA)
             beam.fill((255, 90, 200, int(110 + 60 * math.sin(self.t * 4))))
-            surf.blit(beam, (x - 7, 0))
-        pts = [(x, y - 56), (x + 20, y - 6), (x, y + 22), (x - 20, y - 6)]
+            surf.blit(beam, (x - 7 * big, 0))
+        pts = [(x, y - 56 * big), (x + 20 * big, y - 6 * big), (x, y + 22 * big), (x - 20 * big, y - 6 * big)]
         pygame.draw.polygon(surf, (6, 0, 10), pts)
         pygame.draw.polygon(surf, PINK if self.done else (150, 80, 200), pts, 3)
         if not self.done and self.charge > 0:
-            k = self.charge / self.CHARGE
-            pygame.draw.arc(surf, PINK, (x - 40, y - 56, 80, 80), math.pi / 2, math.pi / 2 + TAU * k, 4)
+            k = self.charge / self.need()
+            r = 40 * big
+            pygame.draw.arc(surf, PINK, (x - r, y - 56 * big, 2 * r, 2 * r), math.pi / 2, math.pi / 2 + TAU * k, 4)
 
 
 # =============================================================================== the fight

@@ -34,6 +34,7 @@ class Run(World):
         self.over = None  # "dead" | "victory"
         self.dealer_fight = False
         self.wave_delay = 0.0
+        self.pylon_event = None
         self.net_events = []   # gameplay events for clients (achievements / index)
         self.forced_boss = None
         self.boss_hits_start = {}
@@ -140,10 +141,6 @@ class Run(World):
     def start_floor(self):
         n_rooms = max(6, int(self.floor_def["rooms"] * 0.6)) + self.sub + self.loop + max(0, len(self.players) - 2) // 2
         self.rooms = generate_floor(n_rooms, self.floor_idx)
-        if self.floor_def.get("style") == "void" and self.sub < C.SUBFLOORS - 1:
-            combat = [r for r in self.rooms.values() if r.kind == "combat"]
-            for r in random.sample(combat, min(2, len(combat))):
-                r.pylon = True  # a reality pylon appears when the room is cleared
         if self.sub == 0 or not self.boss_order:
             pool = list(self.floor_def["bosses"])
             random.shuffle(pool)
@@ -320,10 +317,10 @@ class Run(World):
             if random.random() < 0.5:
                 room.interactables.append(Chest(c + V(220, 60), "small", cost_gold=25))
 
-    def spawn_wave(self):
+    def spawn_wave(self, budget_mult=1.0):
         room = self.room
         room.waves_left -= 1
-        budget = (5 + self.floor_idx * 3 + self.coef * 2.6) * random.uniform(0.85, 1.15)
+        budget = (5 + self.floor_idx * 3 + self.coef * 2.6) * random.uniform(0.85, 1.15) * budget_mult
         budget *= 1 + 0.45 * (len(self.players) - 1)
         pool = self.floor_def["enemies"]
         elite_chance = min(0.4, 0.03 + (self.coef - 1) * 0.06)
@@ -345,8 +342,9 @@ class Run(World):
             n += 1
 
     def stage_boss(self):
-        if self.floor_def.get("style") == "void" and self.sub >= C.SUBFLOORS - 1:
-            return "celestial"
+        if self.floor_def.get("style") == "void":
+            # The Celestial is The Void's only real boss; subfloors 1-2 end in a pylon survival room
+            return "celestial" if self.sub >= C.SUBFLOORS - 1 else "pylon"
         if self.is_final_floor():
             if self.sub >= C.SUBFLOORS - 1:
                 return "golden"
@@ -358,6 +356,16 @@ class Run(World):
         bid = self.forced_boss or self.stage_boss()
         self.forced_boss = None
         self.last_boss = bid
+        if bid == "pylon":
+            from .celestial import Pylon
+            self.pylon_event = dict(pylon=Pylon(V(ROOM.center), surv=1), t=0.0, next_wave=1.5)
+            self.room.interactables.append(self.pylon_event["pylon"])
+            self.room.waves_left = 0
+            self.wave_delay = 99
+            self.banner("THE PYLON", "charge it. survive.")
+            self.sound.play("cel/Celestial_Beacon_Fakeout")
+            self.boss_hits_start = {p.pid: p.hits_taken for p in self.players}
+            return
         if bid == "celestial":
             from .celestial import CelestialEngine
             self.final = CelestialEngine(self)
@@ -393,6 +401,34 @@ class Run(World):
         self.banner("BLACKJACK DEALER", "the house always wins")
         self.sound.play("boss")
         self.boss_hits_start = {p.pid: p.hits_taken for p in self.players}
+
+    def update_pylon_event(self, dt, pe):
+        """Hard wave survival while the pylon charges: waves keep topping the room up."""
+        pe["t"] += dt
+        pe["next_wave"] -= dt
+        alive = [e for e in self.enemies if not e.dead]
+        cap = 4 + 2 * len(self.players)
+        if pe["next_wave"] <= 0 and len(alive) < cap:
+            self.spawn_wave(budget_mult=1.5 + min(1.0, pe["t"] / 30))
+            pe["next_wave"] = max(3.0, 6.0 - pe["t"] / 15)
+
+    def pylon_awakened(self, pylon):
+        """The survival pylon is charged: reality breaks, the room's enemies are wiped, the room is won."""
+        self.pylon_event = None
+        self.sound.play("cel/Celestial_Beacon_Fakeout", pos=pylon.pos)
+        self.fx.ring(pylon.pos, 420, (255, 90, 200), 0.9)
+        self.fx.add_shake(14)
+        for e in list(self.enemies):
+            if not e.dead:
+                self.damage_enemy(e, e.hp + 99999, quiet=True)
+        n = getattr(self, "pylons_done", 0)
+        self.pylons_done = n + 1
+        from .celestial import PYLON_LINES
+        for line in PYLON_LINES[min(n, len(PYLON_LINES) - 1)]:
+            self.toast(line, (255, 90, 200))
+        for p in self.players:
+            p.essence += 4
+        self.clear_room()
 
     def boss_active(self):
         return any(e.boss and not e.dead for e in self.enemies)
@@ -435,14 +471,16 @@ class Run(World):
             random.shuffle(pool)
             if getattr(self, "last_boss", "") == "celestial":
                 pool = ["blossom"]
+            pylon_room = getattr(self, "last_boss", "") == "pylon"
+            dy = -200 if pylon_room else -90  # keep the rewards off the pylon in the middle
             for i in range(n):
                 x = (i - (n - 1) / 2) * 100 - 60
-                room.interactables.append(Pedestal(c + V(x, -90), "item", pool[i % len(pool)], group="boss"))
-            room.interactables.append(BoonOrb(c + V(170, 30), random.choice(list(C.GODS))))
-            room.interactables.append(Portal(c + V(0, 130)))
+                room.interactables.append(Pedestal(c + V(x, dy), "item", pool[i % len(pool)], group="boss"))
+            room.interactables.append(BoonOrb(c + V(260 if pylon_room else 170, 30), random.choice(list(C.GODS))))
+            room.interactables.append(Portal(c + V(0, 190 if pylon_room else 130)))
             for _ in range(n):
-                room.pickups.append(self.make_pickup(c + V(0, 20), "heart"))
-            self.toast("Boss defeated!", GOLD)
+                room.pickups.append(self.make_pickup(c + V(0, 110 if pylon_room else 20), "heart"))
+            self.toast("The pylon is awake." if pylon_room else "Boss defeated!", GOLD)
             return
         if getattr(room, "pylon", False):
             from .celestial import Pylon
@@ -936,7 +974,10 @@ class Run(World):
                 p.revive_t = max(0.0, p.revive_t - dt * 0.5)
 
         room = self.room
-        if room.started and not room.cleared:
+        pe = getattr(self, "pylon_event", None)
+        if pe is not None and room.started and not room.cleared:
+            self.update_pylon_event(dt, pe)
+        elif room.started and not room.cleared:
             alive = [e for e in self.enemies if not e.dead]
             if not alive:
                 if room.waves_left > 0:
