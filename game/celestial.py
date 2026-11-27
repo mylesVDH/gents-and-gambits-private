@@ -769,41 +769,59 @@ class CelestialEngine(AliEngine):
     def a_CEASE(self):
         yield from self.cease_on(self.tgt_pt())
 
+    # DEATH IN BLOOM timings follow its sounds: Death_in_Bloom_Charge is at full volume for ~5.0 s,
+    # Death_in_Bloom_Firing for ~13 s (both then fade out).
+    DIB_CHARGE = 5.0
+    DIB_FIRE = 13.0
+
     def a_DIB(self, crumble=False):
-        """DEATH IN BLOOM. - charges, then a massive beam that chases the target."""
+        """DEATH IN BLOOM. - charges for as long as its charge sound, then a massive beam that chases the target
+        for as long as its firing sound."""
         tg = self.tgt_pt()
         self.play("FinalSwing", 0.6, then="Idle")
         self.snd("Death_in_Bloom_Charge", 0.2)
         bx, by = self.bpos()
-        o = self.ray_px(bx, by, math.atan2(tg["y"] - by, tg["x"] - bx), 76, 1.9, 3.6, "p", one=True, trk=tg.p.pid,
-                        fb=1)
+        o = self.ray_px(bx, by, math.atan2(tg["y"] - by, tg["x"] - bx), 76, self.DIB_CHARGE, self.DIB_FIRE, "p",
+                        one=True, trk=tg.p.pid, fb=1)
         o["tact"], o["turn"] = 1, 0.42
-        if crumble:
-            for h in self.everyone():
-                self.spawn(self.crumble_on(h, 6, 2.4))
-        yield 1.9
+        yield self.DIB_CHARGE
         self.snd("Death_in_Bloom_Firing", 0.2)
         self.run.fx.add_shake(10)
-        yield 3.9
+        t = 0.0
+        while t < self.DIB_FIRE:
+            if crumble and t % 4.5 < 0.05:  # crumbles keep coming while the beam hunts you
+                for h in self.everyone():
+                    self.spawn(self.crumble_on(h, 6, 2.4))
+            step = min(0.5, self.DIB_FIRE - t)
+            yield step
+            t += step
+        yield 0.3
 
     def a_DIB_CRUMBLE(self):
         yield from self.a_DIB(crumble=True)
 
     def a_DIB360(self):
-        """360 DEATH IN BLOOM. - the beam sweeps a full circle; daggers & fall + crumbles; CEASE after."""
+        """360 DEATH IN BLOOM. - the beam sweeps around her (two full turns over the firing sound); daggers & fall +
+        crumbles + a short FUTILE; CEASE after."""
         tg = self.tgt_pt()
         self.snd("Death_in_Bloom_Charge", 0.2)
         bx, by = self.bpos()
-        rot = random.choice([-1, 1]) * TAU / 2.8
-        self.ray_px(bx, by, math.atan2(tg["y"] - by, tg["x"] - bx) - rot * 0.4, 70, 1.6, 2.8, "p", one=True, fb=1,
-                    rot=rot, wr=0.2)
+        rot = random.choice([-1, 1]) * 2 * TAU / self.DIB_FIRE
+        self.ray_px(bx, by, math.atan2(tg["y"] - by, tg["x"] - bx), 70, self.DIB_CHARGE, self.DIB_FIRE, "p",
+                    one=True, fb=1, rot=rot, wr=0.2)
+        yield self.DIB_CHARGE - 2.0
         self.spawn(self.daggers_on(tg))
-        for h in self.everyone():
-            self.spawn(self.crumble_on(h, 6, 2.6))
-        self.spawn(self.futile_on(tg, 2))
-        yield 1.6
+        yield 2.0
         self.snd("Death_in_Bloom_Firing", 0.2)
-        yield 3.0
+        self.spawn(self.futile_on(tg, 2))
+        t = 0.0
+        while t < self.DIB_FIRE:
+            if t % 4.5 < 0.05:
+                for h in self.everyone():
+                    self.spawn(self.crumble_on(h, 6, 2.6))
+            step = min(0.5, self.DIB_FIRE - t)
+            yield step
+            t += step
         yield from self.cease_on(tg)
 
     def a_MEMORY(self, reps=4):

@@ -328,7 +328,10 @@ class Audio:
             self.sounds[name] = []
             path = os.path.join(ROOT, "assets", "sounds", name.replace("cel/", "celestial/") + ".ogg")
             try:
-                self.sounds[name] = [pygame.mixer.Sound(path)]
+                snd = pygame.mixer.Sound(path)
+                if name.startswith("cel/"):
+                    snd.set_volume(0.85)  # The Celestial's sounds sit 15% below the rest of the mix
+                self.sounds[name] = [snd]
             except (pygame.error, FileNotFoundError):
                 pass
         if not self.sounds.get(name):
