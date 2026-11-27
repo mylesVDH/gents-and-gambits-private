@@ -51,6 +51,8 @@ class Run(World):
         if self.multiplayer:
             self.emit("coop", None, players=len(self.players))
         self.floor_idx = int(self.options.get("start_floor", 0))
+        self.sub = int(self.options.get("start_sub", 0))
+        self.boss_order = []
         boss = self.options.get("boss")
         if boss:
             self.floor_idx = next((i for i, f in enumerate(C.FLOORS) if boss in f["bosses"]), self.floor_idx)
@@ -58,6 +60,7 @@ class Run(World):
         self.final_beaten = False
         if boss == "ali_final":
             self.floor_idx = len(C.FLOORS) - 1
+            self.sub = C.SUBFLOORS - 1
             self.forced_boss = None
             boss = None
             self.start_floor()
@@ -76,8 +79,8 @@ class Run(World):
 
     @property
     def coef(self):
-        return (1 + (self.time / 60) * 0.11 * self.diff_mult + self.floor_idx * 0.4 * self.diff_mult
-                + self.loop * 1.6)
+        """Difficulty grows with depth (floor + subfloor), not with time."""
+        return 1 + self.stage() * 0.18 * self.diff_mult + self.loop * 1.6
 
     def hp_mult(self):
         return self.coef ** 0.92
@@ -131,8 +134,12 @@ class Run(World):
 
     # ================================================================ floors
     def start_floor(self):
-        self.rooms = generate_floor(self.floor_def["rooms"] + self.loop + max(0, len(self.players) - 2) // 2,
-                                    self.floor_idx)
+        n_rooms = max(6, int(self.floor_def["rooms"] * 0.6)) + self.sub + self.loop + max(0, len(self.players) - 2) // 2
+        self.rooms = generate_floor(n_rooms, self.floor_idx)
+        if self.sub == 0 or not self.boss_order:
+            pool = list(self.floor_def["bosses"])
+            random.shuffle(pool)
+            self.boss_order = pool
         gods = list(C.GODS)
         for r in self.rooms.values():
             r.group_claims = {}
@@ -147,10 +154,11 @@ class Run(World):
                 p.inv = 2.0
         self.place_players(V(ROOM.centerx, ROOM.centery + 120))
         self.enter_room(self.room, None)
-        sub = f"Floor {self.floor_idx + 1}" + (f"  -  Loop {self.loop}" if self.loop else "")
+        sub = f"Floor {self.floor_idx + 1}  -  Sub {self.sub + 1} of {C.SUBFLOORS}" + \
+            (f"  -  Loop {self.loop}" if self.loop else "")
         self.banner(self.floor_def["name"].upper(), sub)
         self.emit("floor", None, floor=self.floor_idx)
-        if self.floor_idx == 0 and self.loop == 0 and not self.options.get("boss"):
+        if self.floor_idx == 0 and self.sub == 0 and self.loop == 0 and not self.options.get("boss"):
             self.room.interactables.append(BoonOrb(V(ROOM.centerx, ROOM.centery - 60), random.choice(gods)))
 
     def place_players(self, center, axis=V(1, 0)):
@@ -164,38 +172,53 @@ class Run(World):
             p.dash_t = 0
 
     def start_final(self):
-        """6:00 AM. Ali Shalileh blocks the exit."""
-        from .finalboss import FinalFight
+        """6:00 AM. Ali Shalileh blocks the exit. A normal boss room that turns into his arena."""
+        from .finalboss import AliEngine
+        from .dungeon import Room
         self.clear_transients()
         self.banner_data = None
+        self.fade = 0.6
+        arena = Room(99, 99, "final")
+        arena.cleared = False
+        arena.started = True
+        arena.visited = True
+        self.room = arena
+        self.wave_delay = 99
         for p in self.players:
             p.downed = False
             p.boon_choice = None
-        self.final = FinalFight(self)
+            p.hp = max(p.hp, p.max_hp * 0.5)
+        self.place_players(V(ROOM.centerx, ROOM.bottom - 70))
+        self.final = AliEngine(self)
+        self.boss_hits_start = {p.pid: p.hits_taken for p in self.players}
         self.emit("seen", None, key="boss:ali_final")
+        self.sound.play("door")
 
     def final_done(self, won):
-        f = self.final
-        self.final = None
         if won:
             self.final_beaten = True
             self.stats["bosses"] += 1
             for p in self.players:
                 p.essence += 60
-                self.emit("boss_kill", p, bid="ali_final", hits=p.hits_taken - f.hits0.get(p.pid, 0) if f else 1)
-                self.emit("kill", p, key="boss:ali_final", elite=False)
             self.over = "victory"
         else:
             self.over = "dead"
 
+    def stage(self):
+        return self.floor_idx * C.SUBFLOORS + self.sub
+
     def next_floor(self):
-        if self.is_final_floor():
+        if self.is_final_floor() and self.sub >= C.SUBFLOORS - 1:
             if not self.final_beaten and not self.options.get("skip_final"):
                 self.start_final()
             else:
                 self.over = "victory"
             return
-        self.floor_idx += 1
+        if self.sub < C.SUBFLOORS - 1:
+            self.sub += 1
+        else:
+            self.sub = 0
+            self.floor_idx += 1
         for p in self.players:
             p.essence += 5
             p.heal(p.max_hp * 0.25, self)
@@ -206,8 +229,10 @@ class Run(World):
     def continue_loop(self):
         self.over = None
         self.final_beaten = False
+        self.final = None
         self.loop += 1
         self.floor_idx = 0
+        self.sub = 0
         self.fade = 0.6
         self.emit("loop", None)
         self.start_floor()
@@ -311,8 +336,16 @@ class Run(World):
             self.enemies.append(Enemy(self, eid, pos, elite))
             n += 1
 
+    def stage_boss(self):
+        if self.is_final_floor():
+            if self.sub >= C.SUBFLOORS - 1:
+                return "golden"
+            return random.choice(C.VAULT_GUARDS)
+        order = self.boss_order or list(self.floor_def["bosses"])
+        return order[self.sub % len(order)]
+
     def start_boss(self):
-        bid = self.forced_boss or random.choice(self.floor_def["bosses"])
+        bid = self.forced_boss or self.stage_boss()
         self.forced_boss = None
         b = Boss(self, bid, V(ROOM.centerx, ROOM.top + 160))
         self.enemies.append(b)
@@ -348,6 +381,8 @@ class Run(World):
     def clear_room(self):
         room = self.room
         room.cleared = True
+        if room.kind == "final":
+            return
         self.stats["rooms"] += 1
         self.sound.play("door")
         c = V(ROOM.center)
@@ -631,7 +666,7 @@ class Run(World):
 
     def damage_enemy(self, e, dmg, crit=False, color=None, proc=1.0, quiet=False, burn=0, chill=0, dot=False,
                      bullet=None, src=None):
-        if e.dead or not e.active:
+        if e.dead or not e.active or getattr(e, "invuln", False):
             return
         p = src if isinstance(src, Player) else None
         if p is not None:
@@ -816,12 +851,6 @@ class Run(World):
             return
         self.time += dt
         self.fade = max(0.0, self.fade - dt)
-        if self.final is not None:
-            for p in self.players:
-                p.tick_timers(dt, self)
-            self.final.update(dt, inputs)
-            self.fx.update(dt)
-            return
         timers, self.timers = self.timers, []
         for t in timers:
             t[0] -= dt
@@ -832,6 +861,10 @@ class Run(World):
 
         for p in self.players:
             p.update(dt, self, inputs.get(p.pid, EMPTY_INPUT))
+        if self.final is not None:
+            self.final.update(dt, inputs)
+            if self.over:
+                return
         if not self.alive_players():
             self.over = "dead"
             return
@@ -945,7 +978,7 @@ class Run(World):
                 continue
             if b.owner == "player":
                 for e in self.enemies:
-                    if not e.active or e.dead or id(e) in b.hit_ids:
+                    if not e.active or e.dead or id(e) in b.hit_ids or getattr(e, "invuln", False):
                         continue
                     if e.state == "air" or e.alpha < 90:
                         continue

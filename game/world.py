@@ -34,8 +34,9 @@ class World:
         self.stats = dict(kills=0, damage=0, rooms=0, hits_taken=0, bosses=0, elites=0, gold_earned=0, revives=0)
         self._coef = 1.0
         self.multiplayer = False
-        self.final = None        # host: FinalFight in progress
-        self.final_view = None   # client: mirrored final fight
+        self.final = None        # host: AliEngine (final boss) in progress
+        self.final_view = None   # client: mirrored AliEngine
+        self.sub = 0             # subfloor 0..SUBFLOORS-1
 
     def final_wants_strike(self):
         f = self.final or self.final_view
@@ -84,6 +85,16 @@ class World:
 
     def is_final_floor(self):
         return self.floor_idx >= len(C.FLOORS) - 1
+
+    def depth_text(self):
+        return f"F{self.floor_idx + 1}-{self.sub + 1}"
+
+    def portal_label(self):
+        if self.is_final_floor() and self.sub >= C.SUBFLOORS - 1:
+            return "It's almost 6:00 AM... go home"
+        if self.sub < C.SUBFLOORS - 1:
+            return f"Descend to Sub {self.sub + 2} of {C.SUBFLOORS}"
+        return f"Descend to {C.FLOORS[self.floor_idx + 1]['name']}"
 
     def price(self, base, player=None):
         player = player or self.player
@@ -215,13 +226,14 @@ class World:
 
     def draw_world(self, surf, speaking=()):
         f = self.final or self.final_view
-        if f is not None:
-            f.draw(surf, self)
-            self.fx.draw_world(surf, self.fx.offset())
-            return
+        if f is not None and self.room.kind != "final":
+            f = None
         off = self.fx.offset()
-        surf.blit(self.room_bg(self.room), off)
-        if self.floor_def.get("style") == "void":
+        if f is not None:
+            f.draw_arena(self, surf, off)
+        else:
+            surf.blit(self.room_bg(self.room), off)
+        if f is None and self.floor_def.get("style") == "void":
             if getattr(self, "_voidfx", None) is None:
                 from .voidart import VoidFX
                 self._voidfx = VoidFX()
@@ -234,6 +246,8 @@ class World:
             pygame.draw.circle(surf, col, (int(pos.x + off[0]), int(pos.y + off[1])), int(rad), 2)
             pygame.draw.circle(surf, col, (int(pos.x + off[0]), int(pos.y + off[1])),
                                max(1, int(rad * (1 - t / 0.75))), 1)
+        if f is not None:
+            f.draw_under(surf, off)
         for pk in self.room.pickups:
             pk.draw(surf, off, self.assets)
         drawables = []
@@ -248,7 +262,10 @@ class World:
                 drawables.append((p.pos.y, 3, p))
         drawables.sort(key=lambda d: (d[0], d[1]))
         for _, _, obj in drawables:
-            obj.draw(surf, off, self.assets)
+            if f is not None and getattr(obj, "key", "") == "boss:ali_final":
+                f.draw_boss(surf, obj, off, self.assets)
+            else:
+                obj.draw(surf, off, self.assets)
         if self.multiplayer:
             for p in self.players:
                 if not p.dead:
@@ -264,8 +281,12 @@ class World:
             b.draw(surf, off)
         for bm in self.beams:
             bm.draw(surf, off)
+        if f is not None:
+            f.draw_over(surf, off, self.assets)
         self.fx.draw_world(surf, off)
         self.fx.draw_texts(surf, off)
+        if f is not None:
+            f.draw_overlay(self, surf)
         me = self.player
         if me is None or not me.alive or me.boon_choice:
             return

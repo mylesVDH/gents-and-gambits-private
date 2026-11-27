@@ -32,7 +32,6 @@ cached in `assets/cache/` afterwards.
 | **V** (default) | **Push-to-talk** (rebind in Settings > Voice chat) |
 | Esc | Menu (stats, items, boons, leave) |
 
-Final boss: **Space / Z / click** to STRIKE, WASD to move your heart, hold **Shift / X** to move slowly.
 
 ## Co-op (1-8 players)
 
@@ -60,14 +59,18 @@ mute button.
 ## Content
 
 - 9 playable characters, 18 guns, 45 passive items, 6 actives, 30 boons from 6 "gods"
-- **5 floors:** The Classroom, David's Domain, Streur Storm, **The Void** (NULLSCAPE-inspired; floor art done,
-  its enemies/boss are placeholders for now), The Golden Vault
+- **5 floors x 3 subfloors:** The Classroom, David's Domain, Streur Storm, **The Void** (NULLSCAPE-inspired;
+  floor art done, its enemies/boss are placeholders for now), The Golden Vault. Every subfloor ends in a boss, so
+  you beat **3 bosses per floor** (F1-1 -> F1-2 -> F1-3 -> F2-1 ...). Difficulty rises with depth, not with time.
 - ~40 enemy types, 5 elite affixes, 10 bosses (incl. the new standalone **Maikel-Blaas** and the secret Blackjack Dealer)
-- **Final boss: ALI SHALILEH - ENRAGED.** After Golden Arnoud's portal it is "6:00 AM": a port of the Ali Shalileh
-  fight from *Five Nights at SWD4* (STRIKE timing bar + 5 phases of attacks in the fight box, same dialogue and
-  music), adapted for co-op. Your max HP, damage, Death Defiance and Spare Uniform all carry into it.
+- **Final boss: ALI SHALILEH - ENRAGED.** After Golden Arnoud (F5-3) it is "6:00 AM": you face him in a quiet
+  school hallway, he says his lines, then **enrages** - the room transforms into his arena (pulsing red, grid,
+  cracks, embers, his face looming in the floor; it gets worse every phase) and his boss tune from
+  *Five Nights at SWD4* kicks in. A normal shoot-him fight using his SWD4 attack set across 5 phases
+  (ties, doors, rulers, crush walls, eyes, tiles, bolts, crumble, FALL., FUTILE., pizza cutter, blasters, zone...).
 - **Enemy index** (everything you've encountered, with kill counts) and **29 achievements**
 - Hades-style meta progression: essence, the Mirror of Alles, character unlocks
+- HUD top-right shows your depth (e.g. **F2-3**) with a pip for every subfloor of the run
 
 ### Cheat menu
 

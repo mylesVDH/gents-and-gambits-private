@@ -121,11 +121,8 @@ class Bot:
     def __call__(self, w, inp):
         dt = 1 / 60
         self.t += dt
-        f = getattr(w, "final", None) or getattr(w, "final_view", None)
-        if f is not None:
-            return self.final_input(w, f, inp)
         p = w.player
-        if p is None or not w.room.doors:
+        if p is None or (not w.room.doors and w.room.kind != "final"):
             return inp
         if w.room is not self.room:
             self.room = w.room
@@ -185,7 +182,7 @@ class Bot:
                     pressed.add("interact")
                 else:
                     move = d
-            else:
+            elif w.room.doors:
                 if self.goal_door is None:
                     self.goal_door = self.choose_door(w)
                 if not self.waypoint_hit:
@@ -247,7 +244,7 @@ def solo(char_id, minutes, god, shots, seed, opts=None):
         if isinstance(app.scene, ResultScene):
             shot(app, shots, f"solo_{char_id}_result")
             break
-    print(f"  solo {char_id}: over={run.over} floor={run.floor_idx + 1} t={run.time:.0f}s kills={run.stats['kills']} "
+    print(f"  solo {char_id}: over={run.over} depth=F{run.floor_idx + 1}-{run.sub + 1} t={run.time:.0f}s kills={run.stats['kills']} "
           f"bosses={run.stats['bosses']} items={sum(run.player.items.values())} boons={len(run.player.boons)} "
           f"final={'beaten' if run.final_beaten else ('active' if run.final else 'no')}")
     return True

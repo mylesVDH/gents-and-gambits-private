@@ -367,6 +367,10 @@ class Audio:
         except pygame.error:
             return
         w = self.wanted_track
+        if w == "silence" and self.current_track != "silence":
+            pygame.mixer.music.fadeout(1200)
+            self.current_track = "silence"
+            return
         if w and w != self.current_track and w in self.music_ready:
             try:
                 pygame.mixer.music.fadeout(400)

@@ -42,16 +42,7 @@ def cooldown_icon(surf, assets, center, radius, frac_ready, label, key, col):
 def draw_hud(surf, run):
     a = run.assets
     p = run.player
-    if getattr(run, "final", None) is not None or getattr(run, "final_view", None) is not None:
-        # the final fight draws its own HUD; keep toasts + screen flash
-        for i, (text, col, t) in enumerate(p.toasts if p else []):
-            draw_text(surf, a.font(26, True), text, (W // 2, 600 + i * 28), col, "midtop")
-        if p is not None and p.screen_flash:
-            col, t, t0 = p.screen_flash
-            s = pygame.Surface((W, H), pygame.SRCALPHA)
-            s.fill((*col, int(90 * max(0, t) / max(0.01, t0))))
-            surf.blit(s, (0, 0))
-        return
+    in_final = getattr(run.room, "kind", "") == "final"
     f_small = a.font(20)
     f_med = a.font(24, True)
     f_big = a.font(30, True)
@@ -103,25 +94,33 @@ def draw_hud(surf, run):
             draw_text(surf, a.font(16, True), f"x{n}", (cx + 12, cy + 12), TEXT, "bottomright")
     if not p.item_order:
         draw_text(surf, f_small, "No items yet - clear rooms, open chests, visit shops", (ix, 26), TEXT_DIM)
-    # difficulty / timer
+    # depth (floor + subfloor) instead of a timer
     lab = run.diff_label()
     dr = pygame.Rect(W - 258, 6, 250, 62)
     panel(surf, dr, 230, lab[2])
-    mins, secs = divmod(int(run.time), 60)
-    draw_text(surf, f_big, f"{mins:02d}:{secs:02d}", (dr.x + 12, dr.y + 8), TEXT)
+    depth = "6:00 AM" if in_final else run.depth_text()
+    draw_text(surf, f_big, depth, (dr.x + 12, dr.y + 7), TEXT)
     draw_text(surf, f_med, lab[1], (dr.right - 12, dr.y + 10), lab[2], "topright")
-    # difficulty progress bar to next label
-    nxt = None
-    for entry in C.DIFF_LABELS:
-        if entry[0] > run.coef:
-            nxt = entry
-            break
-    frac = 1.0 if nxt is None else (run.coef - lab[0]) / (nxt[0] - lab[0])
-    bar(surf, pygame.Rect(dr.x + 12, dr.bottom - 16, dr.width - 24, 8), frac, lab[2], (40, 35, 50))
-    draw_text(surf, f_small, f"{run.floor_def['name']}  -  F{run.floor_idx + 1}" + (f" L{run.loop}" if run.loop else ""),
-              (dr.x - 14, dr.y + 22), TEXT_DIM, "topright")
+    # progress pips: every subfloor of every floor
+    nf, ns = len(C.FLOORS), C.SUBFLOORS
+    cur = run.floor_idx * ns + run.sub
+    pw = (dr.width - 24 - (nf - 1) * 6) / (nf * ns)
+    x = dr.x + 12
+    for fi in range(nf):
+        for si in range(ns):
+            idx = fi * ns + si
+            col = lab[2] if idx < cur else ((255, 255, 255) if idx == cur else (50, 45, 62))
+            if idx == cur and int(pygame.time.get_ticks() / 400) % 2:
+                col = lab[2]
+            pygame.draw.rect(surf, col, (int(x), dr.bottom - 15, max(2, int(pw) - 2), 7), border_radius=2)
+            x += pw
+        x += 6
+    name = "ALI SHALILEH - ENRAGED" if in_final else run.floor_def["name"]
+    draw_text(surf, f_small, f"{name}" + (f"  -  Sub {run.sub + 1}/{ns}" if not in_final else "")
+              + (f"  L{run.loop}" if run.loop else ""), (dr.x - 14, dr.y + 22), TEXT_DIM, "topright")
 
-    draw_minimap(surf, run, pygame.Rect(W - 196, ROOM_OUTER.top + 44, 160, 104), small=True)
+    if not in_final:
+        draw_minimap(surf, run, pygame.Rect(W - 196, ROOM_OUTER.top + 44, 160, 104), small=True)
 
     # bottom-left: abilities
     bx, by = ROOM.left + 34, ROOM.bottom - 34
@@ -315,7 +314,7 @@ def boon_value(bid, ri):
 
 def draw_team(surf, run, speaking=(), pings=None):
     """Teammate list (co-op): portrait, name, HP, downed, talking."""
-    if not run.multiplayer or getattr(run, "final", None) is not None or getattr(run, "final_view", None):
+    if not run.multiplayer:
         return
     a = run.assets
     x, y = ROOM.left + 8, ROOM.top + 8

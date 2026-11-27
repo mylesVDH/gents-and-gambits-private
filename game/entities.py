@@ -679,7 +679,7 @@ class Portal(Interactable):
     solid = False
 
     def prompt(self, run, player):
-        return "[E] Descend to the next floor" if not run.is_final_floor() else "[E] Claim victory"
+        return f"[E] {run.portal_label()}"
 
     def interact(self, run, player):
         run.next_floor()

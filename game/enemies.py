@@ -367,8 +367,8 @@ class Enemy:
         if self.st > 3.5:
             self.st = 0
             for e in run.enemies:
-                if e is not self and e.active and not e.dead and e.pos.distance_to(self.pos) < 280:
-                    e.hp = min(e.max_hp, e.hp + e.max_hp * 0.25)
+                if e is not self and e.active and not e.dead and not e.boss and e.pos.distance_to(self.pos) < 280:
+                    e.hp = min(e.max_hp, e.hp + e.max_hp * (0.02 if e.boss else 0.25))
                     run.fx.text(e.pos - V(0, e.height), "+", (120, 255, 140), 30)
                     run.heal_lines.append([V(self.pos), e, 0.4])
         self.shoot_t -= dt

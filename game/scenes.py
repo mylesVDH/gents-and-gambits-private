@@ -33,8 +33,9 @@ KEYMAP = {pygame.K_SPACE: "dash", pygame.K_LSHIFT: "dash", pygame.K_e: "interact
 
 
 def track_for(world):
-    if getattr(world, "final", None) is not None or getattr(world, "final_view", None) is not None:
-        return "final"
+    f = getattr(world, "final", None) or getattr(world, "final_view", None)
+    if f is not None:
+        return "final" if f.enraged > 0 else "silence"
     if any(getattr(e, "boss", False) and not e.dead for e in world.enemies):
         return "boss"
     return world.floor_def.get("music", "floor0")
@@ -243,7 +244,7 @@ class GameScene(PlayScene):
                         items=sum(p.items.values())) for p in run.players]
         if s.mode == "host":
             s.host.broadcast({"t": "end", "over": run.over, "results": results, "stats": run.stats,
-                              "time": run.time, "floor": run.floor_idx, "loop": run.loop,
+                              "time": run.time, "floor": run.floor_idx, "loop": run.loop, "sub": run.sub,
                               "difficulty": run.difficulty, "players": len(run.players)})
         self.app.sound.record = None
         run.fx.record = None
@@ -387,6 +388,7 @@ class ResultScene(Scene):
             self.results = [dict(pid=p.pid, name=p.name, char=p.char["id"], kills=p.kills, essence=p.essence,
                                  items=sum(p.items.values())) for p in run.players]
             self.stats, self.time, self.floor, self.loop = run.stats, run.time, run.floor_idx, run.loop
+            self.sub = run.sub
             self.difficulty, self.n_players = run.difficulty, len(run.players)
             my_ess = me.essence if me else 0
             my_kills = me.kills if me else 0
@@ -399,6 +401,7 @@ class ResultScene(Scene):
             self.stats, self.time, self.floor, self.loop = m.get("stats", {}), m.get("time", 0), m.get("floor", 0), \
                 m.get("loop", 0)
             self.difficulty, self.n_players = m.get("difficulty", 1), m.get("players", 1)
+            self.sub = m.get("sub", 0)
             mine = next((r for r in self.results if r["pid"] == s.local_pid), {})
             my_ess, my_kills = mine.get("essence", 0), mine.get("kills", 0)
         self.gained = app.meta.bank(my_ess, self.victory, self.floor + 1 + self.loop * len(C.FLOORS), my_kills)
@@ -479,7 +482,7 @@ class ResultScene(Scene):
         col = (255, 215, 90) if self.victory else (230, 60, 70)
         draw_text(surf, a.font(104, True), title, (W // 2, 26), col, "midtop")
         mins, secs = divmod(int(self.time), 60)
-        lines = [("Reached", f"{C.FLOORS[min(self.floor, len(C.FLOORS) - 1)]['name']} (F{self.floor + 1})"
+        lines = [("Reached", f"{C.FLOORS[min(self.floor, len(C.FLOORS) - 1)]['name']} (F{self.floor + 1}-{self.sub + 1})"
                   + (f" loop {self.loop}" if self.loop else "")), ("Time", f"{mins:02d}:{secs:02d}"),
                  ("Team kills", str(self.stats.get("kills", 0))), ("Bosses slain", str(self.stats.get("bosses", 0))),
                  ("Revives", str(self.stats.get("revives", 0))),

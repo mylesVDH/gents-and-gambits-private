@@ -364,6 +364,9 @@ FLOORS = [
          bosses=["golden"]),
 ]
 
+SUBFLOORS = 3  # every floor has 3 subfloors, each ending in a boss
+VAULT_GUARDS = ["arnoud", "maikel", "blaas", "shalileh", "ginkel", "marcel"]  # Golden Vault subs 1-2
+
 ELITES = {
     "blazing": dict(name="Blazing", color=(255, 90, 40)),
     "glacial": dict(name="Glacial", color=(140, 220, 255)),

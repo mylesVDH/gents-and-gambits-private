@@ -29,7 +29,7 @@ def floor_msg(run):
     for (gx, gy), r in run.rooms.items():
         rooms.append([gx, gy, r.kind, r.reward, r.god, {d: list(t) for d, t in r.doors.items()},
                       "".join(sorted(r.locked)), [[o.x, o.y, o.w, o.h] for o in r.obstacles]])
-    return {"t": "floor", "fl": run.floor_idx, "lp": run.loop, "rooms": rooms}
+    return {"t": "floor", "fl": run.floor_idx, "lp": run.loop, "sb": run.sub, "rooms": rooms}
 
 
 def _interactable(it):
@@ -94,7 +94,7 @@ def common_snapshot(run, events):
             "al": al, "pk": pk, "it": it, "mk": mk, "hl": hl, "zp": zp,
             "bn": run.banner_data, "fd": round(run.fade, 2), "ev": events, "st": run.stats,
             "ov": run.over, "ff": run.final.to_net() if run.final is not None else None,
-            "fs": [run.floor_idx, run.loop, len(run.rooms)]}
+            "fs": [run.floor_idx, run.loop, len(run.rooms), run.sub], "sb": run.sub}
 
 
 def me_snapshot(p):
@@ -209,6 +209,7 @@ class ClientWorld(World):
     def apply_floor(self, m):
         self.floor_idx = m["fl"]
         self.loop = m["lp"]
+        self.sub = m.get("sb", 0)
         self.rooms = {}
         for gx, gy, kind, reward, god, doors, locked, obs in m["rooms"]:
             r = Room(gx, gy, kind)
@@ -218,7 +219,7 @@ class ClientWorld(World):
             r.obstacles = [pygame.Rect(*o) for o in obs]
             self.rooms[(gx, gy)] = r
         self.room = self.rooms.get((0, 0)) or next(iter(self.rooms.values()))
-        self.floor_sig = [self.floor_idx, self.loop, len(self.rooms)]
+        self.floor_sig = [self.floor_idx, self.loop, len(self.rooms), self.sub]
 
     # ----------------------------------------------------------------- snap
     def apply_snap(self, s, local_input_dash=False):
@@ -228,13 +229,21 @@ class ClientWorld(World):
         self.time = s["tm"]
         self._coef = s["co"]
         self.floor_idx, self.loop = s["fl"], s["lp"]
+        self.sub = s.get("sb", self.sub)
         self.stats = s.get("st", self.stats)
         self.over = s.get("ov")
         for gx, gy, vis, clr, locked in s["rs"]:
             r = self.rooms.get((gx, gy))
             if r:
                 r.visited, r.cleared, r.locked = bool(vis), bool(clr), set(locked)
-        new_room = self.rooms.get(tuple(s["rm"]), self.room)
+        if tuple(s["rm"]) == (99, 99):  # the final boss arena is not part of the floor map
+            if self.room.kind != "final":
+                from .dungeon import Room
+                self.final_room = Room(99, 99, "final")
+                self.final_room.visited = True
+            new_room = getattr(self, "final_room", self.room)
+        else:
+            new_room = self.rooms.get(tuple(s["rm"]), self.room)
         room_changed = new_room is not self.room
         if room_changed:
             self.room = new_room
@@ -348,8 +357,8 @@ class ClientWorld(World):
         ff = s.get("ff")
         if ff:
             if self.final_view is None:
-                from .finalboss import FinalFight
-                self.final_view = FinalFight(self, view=True)
+                from .finalboss import AliEngine
+                self.final_view = AliEngine(self, view=True)
             self.final_view.load(ff)
         else:
             self.final_view = None
@@ -394,7 +403,7 @@ class ClientWorld(World):
             pk.t += dt
         if self.final_view is not None:
             self.final_view.client_update(dt, inp)
-        elif me is not None:
+        if me is not None:
             self.predict_local(me, dt, inp)
         self.fx.update(dt)
         if self.banner_data:
