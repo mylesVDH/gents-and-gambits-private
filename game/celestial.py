@@ -518,17 +518,17 @@ class CelestialEngine(AliEngine):
             self.play("Swing" if i % 2 == 0 else "SwingFlipped", 1.6)
             bx, by = self.bpos()
             lx, ly = self.lead(h, 0.35)
-            self.ray_px(bx, by, math.atan2(ly - by, lx - bx), 80, 0.6, 0.32, "r", one=True,
-                        trk=h.p.pid, lock=0.16, fb=1)
+            self.ray_px(bx, by, math.atan2(ly - by, lx - bx), 70, 0.68, 0.3, "r", one=True,
+                        trk=h.p.pid, lock=0.22, fb=1)
             self.snd(random.choice(["Fall_Variation_1", "Fall_Variation_2"]), 0.1)
-            yield 0.68
+            yield 0.78
         if final:
             self.play("FinalSwing", 1.3)
             bx, by = self.bpos()
             lx, ly = self.lead(h, 0.45)
             base = math.atan2(ly - by, lx - bx)
-            for d in (-0.42, -0.14, 0.14, 0.42):
-                self.ray_px(bx, by, base + d, 80, 0.8, 0.34, "r", one=True, fb=1)
+            for d in (-0.45, -0.15, 0.15, 0.45):
+                self.ray_px(bx, by, base + d, 70, 0.9, 0.32, "r", one=True, fb=1)
             self.snd("Fall_Final", 0.2)
             yield 1.05
 

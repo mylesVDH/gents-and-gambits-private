@@ -65,7 +65,7 @@ except for the cutters, which have no name card or voice line.
 
 | Attack | What happens in this game | Animation / sounds |
 |---|---|---|
-| **FALL.** [CS] | A wide red beam from her at each player aims ahead of your movement, tracks you during a short wind-up, locks a split second before firing, then fires. x3, then a finale of 4 beams at once (fanned). | Swing / SwingFlipped, then FinalSwing; `Fall_Variation_1/2`, `Fall_Final` |
+| **FALL.** [CS] | A wide red beam from her at each player aims ahead of your movement, tracks you during a short wind-up (0.68 s), locks 0.22 s before firing, then fires. x3, then a finale of 4 beams at once (fanned, with gaps you can stand in). | Swing / SwingFlipped, then FinalSwing; `Fall_Variation_1/2`, `Fall_Final` |
 | **Void implosion** (BOOM) [CS] | 5 pink spheres appear in a ring around every player, then burst into 8 spikes each. | `Boom_Charge`, `Boom_Explode_1-3` |
 | **CRUMBLE.** [CS] | About 20 pink circles of mixed sizes appear **all over the arena** (one always on you). Each slides in its own random direction at its own random speed, bouncing off the walls, so one can come from a far corner straight at you. They stop a moment before the beams slam down onto wherever they ended up. They do not chase. | `Crumble_Charge`, `Crumble_Fire` |
 | CUTTER (pizza cutter, no name card) | 3 lines through her body **spin very fast, slow down to a stop, then hit**; then it flips direction and repeats. 4x. | CutterStart, CutterLoop, CutterEnd; `Cutter_Charge(_Var)`, `Cutter_Impact`, `Cutter_Final` |
