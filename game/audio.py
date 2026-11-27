@@ -322,7 +322,16 @@ class Audio:
     def play(self, name, min_gap=0.03, pos=None):
         if self.record is not None:
             self.record.append(("snd", name, None if pos is None else (int(pos[0]), int(pos[1]))))
-        if not self.ok or not self.sounds.get(name):
+        if not self.ok:
+            return
+        if name not in self.sounds and "/" in name:
+            self.sounds[name] = []
+            path = os.path.join(ROOT, "assets", "sounds", name.replace("cel/", "celestial/") + ".ogg")
+            try:
+                self.sounds[name] = [pygame.mixer.Sound(path)]
+            except (pygame.error, FileNotFoundError):
+                pass
+        if not self.sounds.get(name):
             return
         now = pygame.time.get_ticks() / 1000
         if now - self.cool.get(name, -1) < min_gap:

@@ -168,6 +168,8 @@ ITEMS = {
     "bluepaint": dict(name="Blue Face Paint", rarity="boss", desc="Bullets always chill, +15% dmg",
                       stats=dict(dmg=0.15)),
     "goldtooth": dict(name="Gold Tooth", rarity="boss", desc="+1% damage per 10 gold (max +60%)"),
+    "blossom": dict(name="Blossom", rarity="boss", desc="TO MAKE THINGS EVEN. +1 dash, longer floaty dashes",
+                    stats=dict(dash=1), icon="Celestial/Portrait"),
     "deck": dict(name="Dealer's Deck", rarity="boss", desc="+15% crit. Crits chain to a nearby foe",
                  stats=dict(crit=0.15)),
 }
@@ -182,7 +184,8 @@ ACTIVES = {
 }
 
 ITEM_POOLS = {
-    r: [k for k, v in ITEMS.items() if v["rarity"] == r] for r in ("common", "uncommon", "legendary", "boss")
+    r: [k for k, v in ITEMS.items() if v["rarity"] == r and k != "blossom"]
+    for r in ("common", "uncommon", "legendary", "boss")
 }
 
 # --------------------------------------------------------------------------- boons (gods)
@@ -354,7 +357,8 @@ FLOORS = [
          enemies=["streur", "backpack", "bluestreur", "cinnamon", "elven", "greenstreur", "sack", "lighthouse",
                   "pinkstreur", "ripped", "trash", "whitestreur", "zwarte"],
          bosses=["maikel", "arnoud"]),
-    # Inspired by NULLSCAPE. Enemies + boss are placeholders until the real Void roster is designed.
+    # Inspired by NULLSCAPE. Sub 3 boss is always THE CELESTIAL (game/celestial.py); subs 1-2 bosses and the
+    # enemies are placeholders until the real Void roster is designed.
     dict(name="The Void", music="void", rooms=14, style="void", floor=(16, 8, 26), floor2=(22, 12, 34), wall=(10, 4, 18),
          enemies=["ripped", "whitestreur", "esvandavid", "foggy", "watching", "zwarte", "lighthouse", "elven",
                   "catboy", "trash", "pinkstreur", "invert", "sack"],

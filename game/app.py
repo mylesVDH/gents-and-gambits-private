@@ -26,6 +26,10 @@ class App:
         self.sound = Audio(self.meta.settings)
         if os.path.exists(FINAL_MUSIC):
             self.sound.music_ready["final"] = FINAL_MUSIC
+        cel = os.path.join(ROOT, "assets", "sounds", "celestial")
+        for track, fn in (("celestial_intro", "Celestial_Intro.ogg"), ("celestial", "Celestial_Cutscene_Music.ogg")):
+            if os.path.exists(os.path.join(cel, fn)):
+                self.sound.music_ready[track] = os.path.join(cel, fn)
         self.voice = Voice(self.meta.settings, self.sound)
         self.tracker = Tracker(self.meta, self.sound)
         self.running = True

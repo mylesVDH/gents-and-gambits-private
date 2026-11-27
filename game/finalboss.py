@@ -200,6 +200,12 @@ class AliEngine:
             run.enemies.append(self.boss)
             self.say, self.say_t = INTRO[0], self.line_time(INTRO[0])
 
+    def snd(self, name, gap=0.05):
+        pass
+
+    def owns_room(self, room):
+        return room.kind == "final"
+
     @property
     def speed(self):
         return CFG["speed"][self.phase - 1]
@@ -226,7 +232,7 @@ class AliEngine:
             objs.append({k: (_r(v, 2) if isinstance(v, float) else v) for k, v in o.items() if not k.startswith("_")})
         spc = {k: v for k, v in self.spc.items() if k in ("crush", "safe")}
         bp = self.boss.pos if self.boss is not None else V(self.boss_pos)
-        return dict(m=self.mode, t=_r(self.t, 2), T=_r(self.T, 2), ph=self.phase, en=_r(self.enraged, 2),
+        return dict(ty="ali", m=self.mode, t=_r(self.t, 2), T=_r(self.T, 2), ph=self.phase, en=_r(self.enraged, 2),
                     say=self.say, st=_r(self.say_t, 2), lb=self.label, lt=_r(self.label_t, 2), objs=objs, spc=spc,
                     fx=_r(self.flash, 2), gl=_r(self.glitch, 2), bp=[int(bp.x), int(bp.y)])
 
@@ -392,13 +398,20 @@ class AliEngine:
                 if o["life"] <= 0:
                     continue
             if k == "ray":
+                if o.get("fb") and self.boss is not None and not self.boss.dead:
+                    o["x"], o["y"] = self.boss.pos.x, self.boss.pos.y
+                if o.get("trk") is not None and (o["warn"] > o.get("lock", 0.4) or o.get("tact")):
+                    h = self.hearts.get(str(o["trk"]))
+                    if h and not h["down"]:
+                        want = math.atan2(h["y"] - o["y"], h["x"] - o["x"])
+                        if o.get("turn"):
+                            diff = (want - o["a"] + math.pi) % math.tau - math.pi
+                            o["a"] += max(-o["turn"] * dt, min(o["turn"] * dt, diff))
+                        else:
+                            o["a"] = want
                 if o["warn"] > 0:
                     o["warn"] -= dt
                     o["a"] += o.get("rot", 0.0) * dt * o.get("wr", 1.0)
-                    if o.get("trk") is not None and o["warn"] > o.get("lock", 0.4):
-                        h = self.hearts.get(str(o["trk"]))
-                        if h and not h["down"]:
-                            o["a"] = math.atan2(h["y"] - o["y"], h["x"] - o["x"])
                     if o["warn"] <= 0 and o["wd"] > 4:
                         self.run.sound.play("zap", 0.05, (o["x"], o["y"]))
                 else:
@@ -409,6 +422,15 @@ class AliEngine:
                 keep.append(o)
                 continue
             if k == "zone":
+                if o.get("drift") and o["warn"] > 0.35:
+                    if "dx" not in o or math.hypot(o["dx"] - o["x"], o["dy"] - o["y"]) < 8:
+                        o["dx"] = max(b.x + 30, min(b.right - 30, o.get("cx", o["x"]) + random.uniform(-260, 260)))
+                        o["dy"] = max(b.y + 30, min(b.bottom - 30, o.get("cy", o["y"]) + random.uniform(-200, 200)))
+                    d = V(o["dx"] - o["x"], o["dy"] - o["y"])
+                    if d.length() > 1:
+                        d.scale_to_length(min(d.length(), o["drift"] * dt))
+                        o["x"] += d.x
+                        o["y"] += d.y
                 if o.get("fol") is not None and o["warn"] > o.get("lock", 0.25):
                     h = self.hearts.get(str(o["fol"]))
                     if h:
@@ -442,6 +464,34 @@ class AliEngine:
                     if self.fire_mark(o):
                         keep.append(o)
                     continue
+                keep.append(o)
+                continue
+            if k == "dagger":
+                h = self.hearts.get(str(o.get("trk")))
+                if o["st"] == "orbit":
+                    o["oa"] += o["os"] * dt
+                    if h:
+                        o["cx"], o["cy"] = h["x"], h["y"]
+                    o["x"] = o["cx"] + math.cos(o["oa"]) * o["orad"]
+                    o["y"] = o["cy"] + math.sin(o["oa"]) * o["orad"]
+                    o["a"] = math.atan2(o["cy"] - o["y"], o["cx"] - o["x"])
+                    o["t1"] -= dt
+                    if o["t1"] <= 0:
+                        o["st"], o["t1"] = "aim", o.get("aim_t", 0.45)
+                        self.snd("Silence_Daggers_Aim", 0.15)
+                elif o["st"] == "aim":
+                    if h:
+                        o["a"] = math.atan2(h["y"] - o["y"], h["x"] - o["x"])
+                    o["t1"] -= dt
+                    if o["t1"] <= 0:
+                        o["st"] = "fly"
+                        o["vx"], o["vy"] = math.cos(o["a"]) * 760, math.sin(o["a"]) * 760
+                        self.snd("Silence_Daggers_Fire", 0.15)
+                else:
+                    o["x"] += o["vx"] * dt
+                    o["y"] += o["vy"] * dt
+                    if not bounds.collidepoint(o["x"], o["y"]):
+                        continue
                 keep.append(o)
                 continue
             # projectiles
@@ -1020,7 +1070,7 @@ class AliEngine:
         b = self.fbox
         c = self.spc.get("crush")
         z = self.spc.get("safe")
-        dmg = 16 * run.dmg_mult()
+        dmg = getattr(self, "hit_dmg", 16) * run.dmg_mult()
         for p in run.alive_players():
             if p.inv > 0 or p.dash_t > 0 or p.sick_t > 0 or p.boon_choice:
                 continue
@@ -1055,6 +1105,11 @@ class AliEngine:
                         hit = abs(o["x"] - hx) < o["w"] / 2 + 3 and abs(o["y"] - hy) < o["h"] / 2 + 4
                     continue
                 if k == "ruler" and ((o["c"] == "b" and not moving) or (o["c"] == "o" and moving)):
+                    continue
+                if k == "dagger":
+                    if o["st"] != "fly":
+                        continue
+                    hit = math.hypot(o["x"] - hx, o["y"] - hy) < 16 + HIT_R * 0.5
                     continue
                 if k in ("sword", "scythe"):
                     L, a = o["L"], o["a"]
@@ -1460,8 +1515,22 @@ class AliEngine:
             pygame.draw.polygon(surf, RED, pts)
         elif k == "ball":
             r = int(o["r"])
-            pygame.draw.circle(surf, (120, 0, 10), (x, y), r)
-            pygame.draw.circle(surf, (255, 60, 60), (x, y), r, 3)
+            col = tuple(o.get("col", (255, 60, 60)))
+            pygame.draw.circle(surf, tuple(c // 3 for c in col), (x, y), r)
+            pygame.draw.circle(surf, col, (x, y), r, 3)
+            pygame.draw.circle(surf, (255, 255, 255), (x, y), max(2, r // 4))
+        elif k == "dagger":
+            ang = o["a"]
+            tip = (x + math.cos(ang) * 26, y + math.sin(ang) * 26)
+            tail = (x - math.cos(ang) * 18, y - math.sin(ang) * 18)
+            side = (math.cos(ang + 1.57) * 6, math.sin(ang + 1.57) * 6)
+            col = (255, 255, 255) if o["st"] != "orbit" else (255, 140, 220)
+            pygame.draw.polygon(surf, col, [tip, (tail[0] + side[0], tail[1] + side[1]),
+                                            (tail[0] - side[0], tail[1] - side[1])])
+            pygame.draw.polygon(surf, (255, 60, 180), [tip, (tail[0] + side[0], tail[1] + side[1]),
+                                                       (tail[0] - side[0], tail[1] - side[1])], 2)
+            if o["st"] == "aim":
+                pygame.draw.line(surf, (255, 60, 180), (x, y), (x + math.cos(ang) * 600, y + math.sin(ang) * 600), 1)
 
     def draw_suit(self, surf, x, y, su):
         col = SUIT_COLS[su]

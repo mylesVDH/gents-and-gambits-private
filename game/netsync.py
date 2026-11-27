@@ -9,6 +9,7 @@ from .dungeon import Room
 from .player import Player, PLAYER_COLORS, BASE_STATS
 from .enemies import Enemy
 from .entities import Bullet, Pickup, Hazard, Beam, Turret, Decoy, INTERACTABLE_CLASSES
+from . import celestial as _celestial  # noqa: F401  (registers the Pylon interactable)
 from . import content as C
 
 KIND_CODE = {None: 0, "coin": 1, "card": 2, "rain": 3}
@@ -35,7 +36,7 @@ def floor_msg(run):
 def _interactable(it):
     d = {"c": type(it).__name__, "x": int(it.pos.x), "y": int(it.pos.y)}
     for k in ("kind", "ident", "price", "tier", "cost_gold", "cost_key", "cost", "wins", "spin", "anger", "say",
-              "say_t", "flash", "god", "claimed"):
+              "say_t", "flash", "god", "claimed", "charge", "done"):
         if hasattr(it, k):
             v = getattr(it, k)
             if isinstance(v, float):
@@ -107,6 +108,7 @@ def me_snapshot(p):
         "weapons": [[w.id, w.mag_left, w.mag_size(p), w.ammo, round(max(0, w.reload_t), 2), w.starter]
                     for w in p.weapons],
         "toasts": p.toasts, "itoast": p.item_toast, "flash": p.screen_flash, "boon": p.boon_choice,
+        "hs": p.hit_shield,
     }
 
 
@@ -156,6 +158,7 @@ class PlayerView(Player):
         self.boon_choice = None
         self.toasts, self.item_toast, self.screen_flash = [], None, None
         self.kills = 0
+        self.hit_shield = 0
         self.meta = {}
 
     def set_char(self, cid):
@@ -356,9 +359,13 @@ class ClientWorld(World):
         self.zaps = [[[V(p[0], p[1]) for p in pts], t, cu(col)] for pts, t, col in s["zp"]]
         ff = s.get("ff")
         if ff:
-            if self.final_view is None:
-                from .finalboss import AliEngine
-                self.final_view = AliEngine(self, view=True)
+            cls_name = "CelestialEngine" if ff.get("ty") == "cel" else "AliEngine"
+            if self.final_view is None or type(self.final_view).__name__ != cls_name:
+                if cls_name == "CelestialEngine":
+                    from .celestial import CelestialEngine as Eng
+                else:
+                    from .finalboss import AliEngine as Eng
+                self.final_view = Eng(self, view=True)
             self.final_view.load(ff)
         else:
             self.final_view = None
@@ -379,6 +386,7 @@ class ClientWorld(World):
         v.cur = min(me["cur"], len(v.weapons) - 1)
         v.toasts, v.item_toast, v.screen_flash = me["toasts"], me["itoast"], me["flash"]
         v.boon_choice = me["boon"]
+        v.hit_shield = me.get("hs", 0)
 
     # --------------------------------------------------------------- update
     def update(self, dt, inp):

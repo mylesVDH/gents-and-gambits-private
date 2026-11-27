@@ -631,6 +631,7 @@ class LobbyScene(MenuScene):
             for b in C.BOSSES:
                 m.see(f"boss:{b}")
             m.see("boss:ali_final")
+            m.see("boss:celestial")
 
         def all_ach():
             for aid, *_ in ACHIEVEMENTS:
@@ -679,8 +680,9 @@ class LobbyScene(MenuScene):
                           lambda v: c.update(items=v), "Bonus items")
             self.ui.cycle(surf, pygame.Rect(x2, y + 184, bw, 40), [0, 500, 2000, 9999], c["gold"],
                           lambda v: c.update(gold=v), "Bonus gold")
-            bosses = list(C.BOSSES) + ["ali_final"]
+            bosses = list(C.BOSSES) + ["celestial", "ali_final"]
             names = {b: C.BOSSES[b]["name"] if b in C.BOSSES else "ALI SHALILEH (final)" for b in bosses}
+            names["celestial"] = "THE CELESTIAL (Void)"
             names["davidmario"] = "David Mario (duo)"
             cur = c["boss"] or bosses[0]
             self.ui.cycle(surf, pygame.Rect(x2, y + 250, bw, 40), bosses, cur, lambda v: c.update(boss=v),
@@ -867,6 +869,7 @@ class IndexScene(MenuScene):
         out = []
         for b, d in C.BOSSES.items():
             out.append((f"boss:{b}", d["name"], d["sprite"], "BOSS", d))
+        out.append(("boss:celestial", "THE CELESTIAL", "Celestial/Portrait", "VOID BOSS", None))
         out.append(("boss:ali_final", "ALI SHALILEH - ENRAGED", "Final/Ali Enraged", "FINAL BOSS", None))
         for fi, f in enumerate(C.FLOORS):
             for eid in f["enemies"]:
@@ -924,6 +927,9 @@ class IndexScene(MenuScene):
             if key.startswith("enemy:"):
                 info = [AI_DESC.get(d["ai"], ""), f"Base HP {int(d['hp'] * 1.5)}   Damage {d['dmg']}",
                         f"Spawn cost {d['cost']}"]
+            elif key == "boss:celestial":
+                info = ["Boss of The Void (F4-3).", "Cocoon, 4 phases, fixed attack", "rotations. FALL. CRUMBLE. FUTILE.",
+                        "BITTER. CEASE. DEATH IN BLOOM.", "Grants shields. Drops Blossom."]
             elif key == "boss:ali_final":
                 info = ["The owner of ALLES. Final boss", "after F5-3, at the heart of the Vault.",
                         "5 phases. The Vault becomes his", "arena when he enrages.", "\"Everything has a price.\""]

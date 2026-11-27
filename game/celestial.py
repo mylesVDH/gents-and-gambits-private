@@ -1,0 +1,985 @@
+"""THE CELESTIAL - boss of The Void (floor 4, subfloor 3). Modelled on NULLSCAPE's Celestial.
+
+Structure (see docs/research/the_celestial.md):
+  * Cocoon intro with her monologue -> eyes open -> breaks free (scream). Shields are handed out by lobby size.
+  * Phases by HP (NULLSCAPE uses gift progress, this game has no gifts):
+        1   (100-85%)  FALL, void implosions, CUTTER, CRUMBLE ...
+        1.2 ( 85-55%)  FUTILE, BITTER, CEASE join in
+        1.6 ( 55-30%)  DEATH IN BLOOM, CUTTER+CRUMBLE, reality-break BEAMS
+        2   ( 30- 0%)  desperation: roar, skybox changes, NO ESCAPE, SUPER (triple) CUTTER, SILENCE daggers,
+                        BITTER 3 stars, 360 DEATH IN BLOOM
+    Each phase runs the exact attack rotation from the community guide, then repeats.
+  * She targets one player and switches every two attacks (or when the target goes down). [CS] attacks hit every
+    player individually; non-targeted players get the lighter variant (the parenthesised one in the guide).
+  * Reality-break pylons appear on The Void's first two subfloors.
+Dialogue is original (written in her voice), not copied from NULLSCAPE.
+"""
+import json
+import math
+import os
+import random
+import pygame
+from .settings import W, H, ROOM, ROOM_OUTER, SPRITE_DIR
+from .util import V, vec_from_angle, draw_text, wrap_text
+from .enemies import Enemy
+from .entities import Interactable, Beam
+from .finalboss import AliEngine, SZ, S
+
+PINK = (255, 90, 200)
+RED = (235, 40, 70)
+TAU = math.tau
+
+INTRO_LINES = ["...SO. THE INSECTS FOUND THEIR WAY DOWN.",
+               "YOU CRAWLED THROUGH EVERY FLOOR OF THIS DREAMING SCHOOL, CHASING LIGHT.",
+               "EVERY STEP ONLY SANK YOU DEEPER INTO THE VOID.",
+               "A FLOWER THAT BLOOMS IN THE DARK STILL WITHERS.",
+               "COME, THEN. WILT WITH ME."]
+PHASE2_LINES = ["ENOUGH."]
+DEFEAT_LINES = ["...SO YOUR PETALS DID NOT FALL.",
+                "THE LIGHT YOU CARRY BURNS BRIGHTER THAN I REMEMBERED.",
+                "TAKE IT. TAKE MY BLOSSOM.",
+                "BUT THE VOID DOES NOT FORGET A FLOWER THAT REFUSES TO WILT.",
+                "I REMAIN HERE.",
+                "STILL WATCHING."]
+PYLON_LINES = [["...", "WHO STIRS THE VOID FROM ITS SLUMBER?", "TURN BACK, LITTLE INSECTS."],
+               ["YOU AGAIN.", "EVERY PYLON YOU WAKE SHAKES MY GARDEN.", "DO NOT PERSIST."],
+               ["YOUR CURIOSITY IS A DISEASE.", "THE DEEPER YOU FALL, THE CLOSER I GROW."],
+               ["VERY WELL.", "IF YOU SEEK AN ANSWER, FIND IT AT THE BOTTOM."]]
+
+ROTATIONS = {
+    1: ["FALL", "VIMP", "CUTTER", "CRUMBLE", "VIMP", "FALL", "CUTTER", "CRUMBLE"],
+    2: ["FUTILE_MINIPC", "VIMP", "FALL", "CRUMBLE", "VIMP", "CUTTER", "BITTER_CRUMBLE", "VIMP", "CEASE"],
+    3: ["DIB", "VIMP", "FUTILE_FALL", "CEASE", "CUTTER_CRUMBLE", "VIMP", "BITTER_CRUMBLE", "BEAMS", "VIMP",
+        "FUTILE_MINIPC", "CEASE", "CUTTER_CRUMBLE", "BITTER_FALL", "VIMP"],
+    4: ["NO_ESCAPE_DF", "VIMP", "SUPER_CUTTER", "CEASE", "BITTER_FALL", "DAGGER_BEAM_SUPER", "VIMP",
+        "NO_ESCAPE_CRUMBLE", "CEASE", "SUPER_CUTTER", "BITTER3", "NO_ESCAPE_DF", "CEASE", "DIB_CRUMBLE",
+        "NO_ESCAPE_DF", "VIMP", "SUPER_CUTTER", "CEASE", "BITTER_FALL", "VIMP_DAGGER", "DIB360", "CEASE", "BITTER3",
+        "DIB_CRUMBLE"],
+}
+NAMES = {"FALL": "FALL.", "VIMP": "", "CUTTER": "CUTTER.", "CRUMBLE": "CRUMBLE.", "FUTILE": "FUTILE.",
+         "BITTER": "BITTER.", "CEASE": "CEASE.", "DIB": "DEATH IN BLOOM.", "BEAMS": "", "NO_ESCAPE": "NO ESCAPE.",
+         "SUPER_CUTTER": "CUTTER.", "DAGGER": "SILENCE.", "BITTER3": "BITTER.", "DIB360": "DEATH IN BLOOM."}
+PHASE_AT = [(0.85, 2), (0.55, 3), (0.30, 4)]
+
+
+# =============================================================================== sprite frames
+_FRAMES = {}
+
+
+def frames(name, size):
+    key = (name, size)
+    if key in _FRAMES:
+        return _FRAMES[key]
+    base = os.path.join(SPRITE_DIR, "Celestial")
+    try:
+        meta = json.load(open(os.path.join(base, "frames.json")))[name]
+        strip = pygame.image.load(os.path.join(base, name + ".png")).convert_alpha()
+        fs = strip.get_height()
+        out = []
+        for i in range(meta["frames"]):
+            fr = strip.subsurface((i * fs, 0, fs, fs))
+            out.append(pygame.transform.smoothscale(fr, (size, size)))
+        durs = meta["durs"]
+    except (OSError, KeyError, ValueError, pygame.error):
+        s = pygame.Surface((size, size), pygame.SRCALPHA)
+        pygame.draw.circle(s, PINK, (size // 2, size // 2), size // 3)
+        out, durs = [s], [0.05]
+    _FRAMES[key] = (out, durs)
+    return _FRAMES[key]
+
+
+def image(name, size=None):
+    key = ("img", name, size)
+    if key not in _FRAMES:
+        try:
+            im = pygame.image.load(os.path.join(SPRITE_DIR, "Celestial", name + ".png")).convert_alpha()
+            if size:
+                im = pygame.transform.smoothscale(im, size)
+        except (OSError, pygame.error):
+            im = pygame.Surface(size or (64, 64), pygame.SRCALPHA)
+        _FRAMES[key] = im
+    return _FRAMES[key]
+
+
+# =============================================================================== boss entity
+class CelestialBoss(Enemy):
+    boss = True
+
+    def __init__(self, run, engine):
+        from . import content as C
+        C.ENEMIES["_boss_celestial"] = dict(sprite="Celestial/Portrait", name="THE CELESTIAL", ai="boss", hp=1,
+                                            speed=90, dmg=20, height=260, cost=0, gold=0)
+        super().__init__(run, "_boss_celestial", V(ROOM.centerx, ROOM.top + 150))
+        self.engine = engine
+        self.bid = "celestial"
+        self.name = "THE CELESTIAL"
+        self.hp = self.max_hp = 3400 * run.hp_mult() * run.coop_boss_scale() * (1 + 0.25 * run.loop)
+        self.radius = 78
+        self.spawn_t = 0.0
+        self.active = True
+        self.invuln = True
+        self.home = V(ROOM.centerx, ROOM.top + 150)
+
+    def update(self, dt, run):
+        self.stun_t = 0.0
+        self.knock = V()
+        self.chill_t = 0.0
+        self.burn_t = 0.0
+        super().update(dt, run)
+
+    def contact_enabled(self):
+        return False  # she floats above the arena
+
+    def think(self, dt, run):
+        self.t += dt
+        tgt = self.home + V(math.sin(self.t * 0.7) * 40, math.sin(self.t * 1.1) * 14)
+        d = tgt - self.pos
+        if d.length() > 2:
+            self.steer(d.normalize() * min(self.speed, d.length() * 3), dt, 3)
+
+    def on_death(self, run):
+        self.engine.beaten()
+
+    def draw(self, surf, off, assets):
+        self.engine.draw_boss(surf, self, off, assets)
+
+
+# =============================================================================== pylons (The Void subs 1-2)
+class Pylon(Interactable):
+    """Stand near it to awaken it. Each awakening breaks reality for a moment and she speaks."""
+    radius = 30
+    solid = True
+    CHARGE = 6.0
+
+    def __init__(self, pos):
+        super().__init__(pos)
+        self.charge = 0.0
+        self.done = 0
+
+    def prompt(self, run, player):
+        if self.done:
+            return "The pylon hums. Something below is awake."
+        return f"Stand near the pylon to awaken it  ({int(100 * self.charge / self.CHARGE)}%)"
+
+    def update(self, dt, run):
+        super().update(dt, run)
+        if self.done:
+            return
+        near = [p for p in run.alive_players() if p.pos.distance_to(self.pos) < 90]
+        if near:
+            self.charge += dt * (1 + 0.3 * (len(near) - 1))
+            if int(self.t * 4) % 4 == 0:
+                run.fx.trail(self.pos + V(random.uniform(-14, 14), -40), PINK, 5, 0.6)
+            if self.charge >= self.CHARGE:
+                self.done = 1
+                n = getattr(run, "pylons_done", 0)
+                run.pylons_done = n + 1
+                run.sound.play("cel/Celestial_Beacon_Fakeout", pos=self.pos)
+                run.fx.ring(self.pos, 260, PINK, 0.8)
+                run.fx.add_shake(10)
+                for p in run.players:
+                    p.essence += 4
+                for line in PYLON_LINES[min(n, len(PYLON_LINES) - 1)]:
+                    run.toast(line, PINK)
+                for w in range(3):  # reality break: huge pink beams top to bottom
+                    for i in range(4):
+                        x = random.uniform(ROOM.left + 40, ROOM.right - 40)
+                        run.beams.append(Beam((x, ROOM.top), math.pi / 2, ROOM.h, 56, 18 * run.dmg_mult(), 0.35,
+                                              "enemy", telegraph=1.0 + w * 1.4, color=PINK))
+        else:
+            self.charge = max(0.0, self.charge - dt * 0.3)
+
+    def draw(self, surf, off, assets):
+        x, y = self.pos.x + off[0], self.pos.y + off[1]
+        if self.done:
+            beam = pygame.Surface((14, int(y)), pygame.SRCALPHA)
+            beam.fill((255, 90, 200, int(110 + 60 * math.sin(self.t * 4))))
+            surf.blit(beam, (x - 7, 0))
+        pts = [(x, y - 56), (x + 20, y - 6), (x, y + 22), (x - 20, y - 6)]
+        pygame.draw.polygon(surf, (6, 0, 10), pts)
+        pygame.draw.polygon(surf, PINK if self.done else (150, 80, 200), pts, 3)
+        if not self.done and self.charge > 0:
+            k = self.charge / self.CHARGE
+            pygame.draw.arc(surf, PINK, (x - 40, y - 56, 80, 80), math.pi / 2, math.pi / 2 + TAU * k, 4)
+
+
+# =============================================================================== the fight
+class CelestialEngine(AliEngine):
+    """Reuses the hazard engine (beams, zones, marks, daggers...) with her own scheduler, art and sound."""
+
+    def __init__(self, run, view=False):
+        super().__init__(run, view=True)  # base init without spawning Ali
+        self.view = view
+        self.mode = "cocoon"   # cocoon | awaken | fight | cue | beaten | done
+        self.phase = 1
+        self.hit_dmg = 24
+        self.anim, self.anim_t, self.anim_speed = "Cocoon", 0.0, 1.0
+        self.anim_next = None
+        self.lines = []
+        self.line = ""
+        self.line_c = 0.0
+        self.line_hold = 0.0
+        self.attack_name = ""
+        self.attack_name_t = 0.0
+        self.rot_i = 0
+        self.target = None
+        self.since_switch = 0
+        self.main = None
+        self.main_wait = 0.0
+        self.side = []
+        self.gap = 0.0
+        self.tp_count = 0
+        self.alpha = 255
+        self._sky = {}
+        self._floor = None
+        if not view:
+            self.boss = CelestialBoss(run, self)
+            run.enemies.append(self.boss)
+            self.say_lines(INTRO_LINES)
+            self.snd("Celestial_Foley")
+
+    # ---------------------------------------------------------------- utils
+    def owns_room(self, room):
+        return room.kind == "boss"
+
+    def snd(self, name, gap=0.05):
+        pos = self.boss.pos if (self.boss is not None and not self.view) else None
+        self.run.sound.play("cel/" + name, gap, pos)
+
+    def say_lines(self, lines):
+        self.lines = list(lines)
+        self.next_line(first=True)
+
+    def next_line(self, first=False):
+        if self.lines:
+            self.line = self.lines.pop(0)
+            self.line_c = 0.0
+            self.line_hold = 1.3 + len(self.line) / 30
+            self.snd("Dialogue_Start" if first else random.choice(
+                ["Celestial_Talk_1", "Celestial_Talk_2", "Celestial_Talk_3", "Celestial_Talk_4", "Celestial_Talk_5",
+                 "Celestial_Talk_7", "Celestial_Talk_8"]), 0.2)
+            if first:
+                self.snd(random.choice(["Celestial_Talk_1", "Celestial_Talk_2", "Celestial_Talk_3"]), 0.2)
+        else:
+            if self.line:
+                self.snd("Dialogue_End", 0.2)
+            self.line = ""
+
+    def play(self, anim, speed=1.0, then=None):
+        self.anim, self.anim_t, self.anim_speed, self.anim_next = anim, 0.0, speed, then
+
+    def pid_of(self, pt):
+        return pt.p.pid
+
+    def tgt_pt(self):
+        """Current target (switches every two attacks or when the target goes down)."""
+        al = self.alive_hearts()
+        if not al:
+            return None
+        ids = [pid for pid, _ in al]
+        if self.target not in ids:
+            self.target = random.choice(ids)
+            self.since_switch = 0
+        return dict(al)[self.target]
+
+    def others(self):
+        return [h for pid, h in self.alive_hearts() if pid != self.target]
+
+    def everyone(self):
+        return [h for _, h in self.alive_hearts()]
+
+    def ray_px(self, x, y, a, px, warn, act, col="p", fb=0, tact=0, turn=0.0, **kw):
+        o = self.ray(x, y, a, px / SZ, warn, act, col, **kw)
+        if fb:
+            o["fb"] = 1
+        if tact:
+            o["tact"] = 1
+        if turn:
+            o["turn"] = turn
+        return o
+
+    def lead(self, h, t=0.5):
+        p = h.p
+        return h["x"] + p.vel.x * t, h["y"] + p.vel.y * t
+
+    def bpos(self):
+        b = self.boss
+        if b is not None and not b.dead:
+            return (b.pos.x, b.pos.y)
+        return tuple(self.boss_pos)
+
+    def beaten(self):
+        self.mode, self.t = "beaten", 0.0
+        self.objs = []
+        self.side = []
+        self.main = None
+        self.spc = {}
+        self.flash = 1.0
+        self.play("Cocoon", 0.6)
+        self.snd("Celestial_screams_really_loudly", 1.0)
+        self.run.clear_enemy_bullets(V(self.bpos()), 3000)
+        for p in self.run.players:
+            p.hit_shield = 0
+        self.say_lines(DEFEAT_LINES)
+
+    # ================================================================ update
+    def update(self, dt, inputs):
+        run = self.run
+        self.T += dt
+        self.t += dt
+        self.flash = max(0.0, self.flash - dt)
+        self.attack_name_t = max(0.0, self.attack_name_t - dt)
+        self.anim_t += dt * self.anim_speed
+        fr, durs = frames(self.anim, 64)
+        if self.anim_next and self.anim_t >= sum(durs):
+            self.play(self.anim_next)
+        if self.line:
+            self.line_c += dt * 34
+            if self.line_c >= len(self.line):
+                self.line_hold -= dt
+                if self.line_hold <= 0:
+                    self.next_line()
+        skip = any("interact" in inputs.get(p.pid, {}).get("pressed", ()) for p in run.players)
+        getattr(self, "m_" + self.mode)(dt, skip)
+        self.update_embers(dt)
+
+    def m_cocoon(self, dt, skip):
+        if skip and self.line and self.line_c >= len(self.line):
+            self.line_hold = 0
+        if not self.line and not self.lines:
+            self.mode, self.t = "awaken", 0.0
+            self.play("EyesOpening", 1.0, then="BreakFree")
+            self.snd("Celestial_Chirp1")
+
+    def m_awaken(self, dt, skip):
+        if 1.5 <= self.t < 1.5 + dt * 1.5:
+            self.snd("Celestial_screams_really_loudly", 1.0)
+            self.flash = 0.5
+            self.run.fx.add_shake(16)
+        if self.t > 3.1:
+            self.play("Idle")
+            self.mode, self.t = "fight", 0.0
+            self.boss.invuln = False
+            n = len(self.run.players)
+            shields = 2 if n <= 2 else 1 if n <= 5 else 0
+            for p in self.run.players:
+                p.hit_shield = shields
+            if shields:
+                self.run.toast(f"THE CELESTIAL GRANTS YOU {shields} SHIELD{'S' if shields > 1 else ''}.", PINK)
+            self.gap = 0.8
+
+    def m_fight(self, dt, skip):
+        if self.boss is not None and not self.boss.dead:
+            self.boss_pos = (self.boss.pos.x, self.boss.pos.y)
+        self.check_cel_phase()
+        if self.mode != "fight":
+            return
+        self.step_gens(dt)
+        self.update_objs(dt)
+        self.update_special(dt)
+        self.check_hits()
+        if self.main is None:
+            self.gap -= dt
+            if self.gap <= 0:
+                self.start_next()
+
+    def m_cue(self, dt, skip):
+        """Phase change: she plays her cue - a safe moment to greed."""
+        self.step_gens(dt)
+        self.update_objs(dt)
+        self.check_hits()
+        if self.t > (3.2 if self.phase == 4 else 1.8):
+            self.mode, self.t = "fight", 0.0
+            self.gap = 0.3
+
+    def m_beaten(self, dt, skip):
+        self.update_objs(dt)
+        if skip and self.line and self.line_c >= len(self.line):
+            self.line_hold = 0
+        if not self.line and not self.lines and self.t > 1.0:
+            self.mode = "done"
+            self.run.final = None
+
+    def m_done(self, dt, skip):
+        pass
+
+    def check_cel_phase(self):
+        b = self.boss
+        if b is None or b.dead:
+            return
+        frac = b.hp / b.max_hp
+        new = 1
+        for thr, ph in PHASE_AT:
+            if frac < thr:
+                new = ph
+        if new > self.phase:
+            self.phase = new
+            self.rot_i = 0
+            self.main = None
+            self.side = []
+            self.objs = []
+            self.mode, self.t = "cue", 0.0
+            self.run.clear_enemy_bullets(b.pos, 3000)
+            if new == 4:
+                self.snd("Roar_Phase2", 1.0)
+                self.flash = 0.8
+                self.run.fx.add_shake(20)
+                self.say_lines(PHASE2_LINES)
+                self.play("BreakFree", 1.2, then="Idle")
+                self.hit_dmg = 28
+                for w in range(2):  # she seals the void: reality breaks
+                    for i in range(5):
+                        x = ROOM.left + (i + 0.5) * ROOM.w / 5 + random.uniform(-40, 40)
+                        self.ray_px(x, ROOM.top, math.pi / 2, 60, 1.2 + w * 1.0, 0.35, "p")
+            else:
+                self.snd("Scream_Variation_2", 1.0)
+                self.play("FinalSwing", 1.0, then="Idle")
+                self.run.fx.ring(b.pos, 300, PINK, 0.8)
+
+    # ------------------------------------------------------------ scheduler
+    def step_gens(self, dt):
+        if self.main is not None:
+            self.main_wait -= dt
+            while self.main is not None and self.main_wait <= 0:
+                try:
+                    self.main_wait += next(self.main)
+                except StopIteration:
+                    self.main = None
+                    self.gap = 0.7 if self.phase < 4 else 0.45
+                    self.since_switch += 1
+                    if self.since_switch >= 2:
+                        self.switch_target()
+                    self.play("Idle")
+        keep = []
+        for g in self.side:
+            g[1] -= dt
+            alive = True
+            while g[1] <= 0:
+                try:
+                    g[1] += next(g[0])
+                except StopIteration:
+                    alive = False
+                    break
+            if alive:
+                keep.append(g)
+        self.side = keep
+
+    def spawn(self, gen):
+        self.side.append([gen, 0.0])
+
+    def switch_target(self):
+        ids = [pid for pid, _ in self.alive_hearts()]
+        self.since_switch = 0
+        if len(ids) > 1:
+            others = [i for i in ids if i != self.target]
+            self.target = random.choice(others)
+            p = self.run.player_by_id(self.target)
+            if p is not None:
+                self.run.toast(f"SHE TURNS HER GAZE TO {p.name.upper()}.", PINK)
+
+    def start_next(self):
+        rot = ROTATIONS[self.phase]
+        name = rot[self.rot_i % len(rot)]
+        self.rot_i += 1
+        self.tp_count += 1
+        if self.tp_count % 4 == 0 and name not in ("CUTTER", "SUPER_CUTTER", "CUTTER_CRUMBLE"):
+            self.teleport()
+        base = name.split("_")[0] if not name.startswith(("NO_ESCAPE", "SUPER_CUTTER", "DAGGER_BEAM")) else name
+        label = NAMES.get(base, NAMES.get(name, ""))
+        if name.startswith("NO_ESCAPE"):
+            label = "NO ESCAPE."
+        elif name.startswith(("SUPER_CUTTER", "DAGGER_BEAM")):
+            label = "CUTTER."
+        if label:
+            self.attack_name, self.attack_name_t = label, 1.4
+        self.main = getattr(self, "a_" + name)()
+        self.main_wait = 0.0
+        if self.tgt_pt() is None:
+            self.main = None
+
+    def teleport(self):
+        b = self.boss
+        if b is None:
+            return
+        self.snd("Celestial_TP", 0.3)
+        self.run.fx.burst(b.pos, PINK, 30, 300)
+        b.home = V(random.uniform(ROOM.left + 220, ROOM.right - 220), random.uniform(ROOM.top + 110, ROOM.top + 200))
+        b.pos = V(b.home)
+        self.run.fx.burst(b.pos, PINK, 30, 300)
+        self.snd(random.choice(["Celestial_Chirp1", "Celestial_Chirp2", "Celestial_Chirp3", "Celestial_Chirp4"]), 0.3)
+
+    # ================================================================ attacks
+    # --- building blocks (each is a generator; yield = seconds to wait) ----
+    def fall_on(self, h, final=True, count=3):
+        """FALL. - a large red beam at the player, three times, then three at once. [CS]"""
+        for i in range(count):
+            self.play("Swing" if i % 2 == 0 else "SwingFlipped", 1.4)
+            bx, by = self.bpos()
+            self.ray_px(bx, by, math.atan2(h["y"] - by, h["x"] - bx), 58, 0.75, 0.28, "r", one=True,
+                        trk=h.p.pid, lock=0.28, fb=1)
+            self.snd(random.choice(["Fall_Variation_1", "Fall_Variation_2"]), 0.1)
+            yield 0.85
+        if final:
+            self.play("FinalSwing", 1.2)
+            bx, by = self.bpos()
+            base = math.atan2(h["y"] - by, h["x"] - bx)
+            for d in (-0.32, 0.0, 0.32):
+                self.ray_px(bx, by, base + d, 58, 0.95, 0.3, "r", one=True, fb=1)
+            self.snd("Fall_Final", 0.2)
+            yield 1.2
+
+    def crumble_on(self, h, n=9, warn=1.7):
+        """CRUMBLE. - pink circles scatter and reposition, then beams fall onto them. [CS]"""
+        self.snd("Crumble_Charge", 0.2)
+        for i in range(n):
+            x = h["x"] + random.uniform(-260, 260)
+            y = h["y"] + random.uniform(-200, 200)
+            self.zone("circ", x, y, warn, 0.32, col="p", r=48, drift=300, cx=h["x"], cy=h["y"])
+        self.zone("circ", h["x"], h["y"], warn + 0.15, 0.32, col="p", r=48)
+        yield warn
+        self.snd("Crumble_Fire", 0.2)
+        yield 0.45
+
+    def vimp_on(self, h, n=5):
+        """Void implosion (BOOM.) - spheres around you that burst into spikes. [CS]"""
+        for i in range(n):
+            a = TAU * i / n + random.uniform(-0.2, 0.2)
+            x, y = h["x"] + math.cos(a) * 120, h["y"] + math.sin(a) * 120
+            self.zone("circ", x, y, 1.0, 0.15, col="p", r=34)
+            self.mark("orbs", x, y, 1.0, hidden=1)
+        self.snd("Boom_Charge", 0.2)
+        yield 1.0
+        self.snd(random.choice(["Boom_Explode_1", "Boom_Explode_2", "Boom_Explode_3"]), 0.1)
+        yield 0.4
+
+    def cutter_lines(self, cx, cy, lines=3, reps=4, warn=1.1, px=28, anchor=False):
+        """CUTTER. - lines through a point rotate while charging, then fire. Repeats."""
+        rot = random.choice([-1, 1])
+        for r in range(reps):
+            base = random.uniform(0, math.pi)
+            for i in range(lines):
+                o = self.ray_px(cx, cy, base + i * math.pi / lines, px, warn, 0.3, "p", rot=0.8 * rot, wr=1.0)
+                if anchor:
+                    o["fb"] = 1
+            self.snd("Cutter_Charge" if r == 0 else "Cutter_Charge_Var", 0.1)
+            yield warn
+            self.snd("Cutter_Final" if r == reps - 1 else "Cutter_Impact", 0.1)
+            rot = -rot
+            yield 0.35
+
+    def daggers_on(self, h, fall=True):
+        """SILENCE. daggers - four daggers circle you, stop, aim and fire; FALL. follows."""
+        self.snd("Silence_Daggers_Spawn", 0.2)
+        for i in range(4):
+            self.objs.append(dict(k="dagger", trk=h.p.pid, st="orbit", oa=TAU * i / 4, os=3.2, orad=130,
+                                  cx=h["x"], cy=h["y"], x=h["x"], y=h["y"], a=0.0, t1=1.2, aim_t=0.45,
+                                  vx=0.0, vy=0.0))
+        yield 2.0
+        self.snd("Silence_Slash", 0.2)
+        if fall:
+            yield from self.fall_on(h, final=False, count=1)
+
+    def bitter_on(self, h):
+        """BITTER. - + then * then snowflake formations around you, rotating before they fire."""
+        for n in (4, 5, 6):
+            x, y = self.lead(h, 0.25)
+            base = random.uniform(0, math.pi)
+            rot = random.choice([-1.1, 1.1])
+            for i in range(n):
+                self.ray_px(x, y, base + i * math.pi / n, 24, 1.0, 0.28, "p", rot=rot)
+            self.snd("Bitter_Charge", 0.2)
+            yield 1.0
+            self.snd("Bitter_Shoot", 0.2)
+            yield 0.35
+
+    def cease_on(self, h):
+        """CEASE. - lines thrown across the path you are moving along + a circle on you; all fire at once."""
+        p = h.p
+        v = V(p.vel)
+        if v.length() < 40:
+            bx, by = self.bpos()
+            v = V(h["x"] - bx, h["y"] - by)
+        heading = math.atan2(v.y, v.x)
+        perp = heading + math.pi / 2
+        warn = 1.7
+        self.snd("Cease_Charge", 0.2)
+        for k, dist in enumerate((140, 280, 420)):
+            x, y = h["x"] + math.cos(heading) * dist, h["y"] + math.sin(heading) * dist
+            self.ray_px(x, y, perp + random.uniform(-0.25, 0.25), 34, warn - k * 0.08, 0.32, "p")
+            self.snd("Cease_Beam", 0.05)
+            yield 0.08
+        for i in range(3):
+            a = random.uniform(0, math.pi)
+            self.ray_px(h["x"] + random.uniform(-160, 160), h["y"] + random.uniform(-160, 160), a, 30, warn - 0.3, 0.32,
+                        "p")
+            self.snd("Cease_Beam", 0.05)
+            yield 0.08
+        self.zone("circ", h["x"], h["y"], warn - 0.5, 0.35, col="p", r=110)
+        bx, by = self.bpos()
+        self.ray_px(bx, by, math.atan2(h["y"] - by, h["x"] - bx), 40, warn - 0.5, 0.32, "p", one=True)
+        yield warn - 0.5
+        self.snd("Cease_Impact", 0.2)
+        yield 0.6
+
+    def futile_on(self, h, reps=4):
+        """FUTILE. - a crack opens where you are heading and bursts into curving explosions. x4"""
+        self.snd("Futile_Start", 0.2)
+        b = self.boss
+        if b is not None:
+            self.alpha = 120
+        for r in range(reps):
+            x, y = self.lead(h, 0.7)
+            x = max(ROOM.left + 20, min(ROOM.right - 20, x))
+            y = max(ROOM.top + 20, min(ROOM.bottom - 20, y))
+            self.mark("crackv", x, y, 0.55)
+            self.snd("Futile_Crack", 0.1)
+            yield 0.55
+            self.snd(random.choice(["Futile_Fire", "Futile_Variation_1", "Futile_Variation_2", "Futile_Variation_3"]),
+                     0.1)
+            for i in range(2):
+                a = random.uniform(0, TAU)
+                self.objs.append(dict(k="ball", x=x, y=y, r=20, vx=math.cos(a) * 240, vy=math.sin(a) * 240,
+                                      home=1.6, turn=2.4, trk=h.p.pid, col=list(PINK)))
+            yield 0.45
+        self.alpha = 255
+
+    def super_cutter(self, around):
+        """SUPER CUTTER - three giant swords stab the floor and radiate rotating beams + crumble circles."""
+        spots = []
+        for h in around[:1]:
+            spots.append((h["x"], h["y"]))
+        while len(spots) < 3:
+            x, y = random.uniform(ROOM.left + 120, ROOM.right - 120), random.uniform(ROOM.top + 100, ROOM.bottom - 100)
+            if all(math.hypot(x - sx, y - sy) > 260 for sx, sy in spots):
+                spots.append((x, y))
+        for i, (x, y) in enumerate(spots):
+            self.mark("gsword", x, y, 1.3)
+            self.snd(["Sword_Summons", "Sword_Summons_Variant_2", "Sword_Summons_Variant_3"][i], 0.05)
+            yield 0.15
+        yield 0.6
+        self.snd("Swordprep", 0.2)
+        yield 0.4
+        self.snd("Sword_Impact", 0.2)
+        self.run.fx.add_shake(12)
+        rot = random.choice([-0.9, 0.9])
+        for x, y in spots:
+            self.run.fx.ring((x, y), 160, PINK, 0.4)
+            base = random.uniform(0, math.pi)
+            for i in range(4):
+                self.ray_px(x, y, base + i * math.pi / 4, 26, 1.2, 0.3, "p", rot=rot)
+            for i in range(4):
+                self.zone("circ", x + random.uniform(-200, 200), y + random.uniform(-160, 160), 1.3, 0.3, col="p",
+                          r=46, drift=260, cx=x, cy=y)
+        yield 1.3
+        self.snd("Cutter_Impact", 0.1)
+        yield 0.5
+
+    # --- the rotation entries -------------------------------------------
+    def a_FALL(self):
+        tg = self.tgt_pt()
+        for h in self.everyone():  # [CS]
+            if h.p.pid != tg.p.pid:
+                self.spawn(self.fall_on(h))
+        yield from self.fall_on(tg)
+
+    def a_VIMP(self):
+        for h in self.everyone():
+            self.spawn(self.vimp_on(h))
+        yield 1.6
+
+    def a_CRUMBLE(self):
+        tg = self.tgt_pt()
+        for h in self.everyone():
+            if h.p.pid != tg.p.pid:
+                self.spawn(self.crumble_on(h))
+        yield from self.crumble_on(tg)
+
+    def a_CUTTER(self, crumble=False):
+        self.play("CutterStart", 2.0, then="CutterLoop")
+        bx, by = self.bpos()
+        if crumble:
+            for h in self.everyone():
+                self.spawn(self.crumble_on(h, 7, 2.2))
+        yield from self.cutter_lines(bx, by, 3, 4, 1.1, 30, anchor=True)
+        self.play("CutterEnd", 2.0, then="Idle")
+        yield 0.4
+
+    def a_CUTTER_CRUMBLE(self):
+        yield from self.a_CUTTER(crumble=True)
+
+    def a_FUTILE_MINIPC(self):
+        tg = self.tgt_pt()
+        for h in self.others():  # non-targets: three mini pizza cutters
+            self.spawn(self.cutter_lines(h["x"], h["y"], 2, 3, 1.0, 22))
+        yield from self.futile_on(tg)
+
+    def a_FUTILE_FALL(self):
+        tg = self.tgt_pt()
+        for h in self.others():
+            self.spawn(self.fall_on(h))
+        yield from self.futile_on(tg)
+
+    def a_BITTER_CRUMBLE(self):
+        tg = self.tgt_pt()
+        for h in self.others():
+            self.spawn(self.twice(self.crumble_on, h))
+        yield from self.bitter_on(tg)
+
+    def a_BITTER_FALL(self):
+        tg = self.tgt_pt()
+        for h in self.others():
+            self.spawn(self.fall_on(h))
+        yield from self.bitter_on(tg)
+
+    def twice(self, fn, h):
+        yield from fn(h)
+        yield from fn(h)
+
+    def a_CEASE(self):
+        yield from self.cease_on(self.tgt_pt())
+
+    def a_DIB(self, crumble=False):
+        """DEATH IN BLOOM. - charges, then a massive beam that chases the target."""
+        tg = self.tgt_pt()
+        self.play("FinalSwing", 0.6, then="Idle")
+        self.snd("Death_in_Bloom_Charge", 0.2)
+        bx, by = self.bpos()
+        o = self.ray_px(bx, by, math.atan2(tg["y"] - by, tg["x"] - bx), 76, 1.9, 3.6, "p", one=True, trk=tg.p.pid,
+                        fb=1)
+        o["tact"], o["turn"] = 1, 0.75
+        if crumble:
+            for h in self.everyone():
+                self.spawn(self.crumble_on(h, 6, 2.4))
+        yield 1.9
+        self.snd("Death_in_Bloom_Firing", 0.2)
+        self.run.fx.add_shake(10)
+        yield 3.9
+
+    def a_DIB_CRUMBLE(self):
+        yield from self.a_DIB(crumble=True)
+
+    def a_DIB360(self):
+        """360 DEATH IN BLOOM. - the beam sweeps a full circle; daggers & fall + crumbles; CEASE after."""
+        tg = self.tgt_pt()
+        self.snd("Death_in_Bloom_Charge", 0.2)
+        bx, by = self.bpos()
+        rot = random.choice([-1, 1]) * TAU / 2.8
+        self.ray_px(bx, by, math.atan2(tg["y"] - by, tg["x"] - bx) - rot * 0.4, 70, 1.6, 2.8, "p", one=True, fb=1,
+                    rot=rot, wr=0.2)
+        self.spawn(self.daggers_on(tg))
+        for h in self.everyone():
+            self.spawn(self.crumble_on(h, 6, 2.6))
+        self.spawn(self.futile_on(tg, 2))
+        yield 1.6
+        self.snd("Death_in_Bloom_Firing", 0.2)
+        yield 3.0
+        yield from self.cease_on(tg)
+
+    def a_BEAMS(self):
+        """Reality break: massive pink beams from top to bottom at random places."""
+        for w in range(2):
+            xs = [random.uniform(ROOM.left + 40, ROOM.right - 40) for _ in range(6)] + [h["x"] for h in self.everyone()]
+            for x in xs:
+                self.ray_px(x, ROOM.top, math.pi / 2, 62, 1.0, 0.35, "p")
+            self.snd("Celestial_Beacon_Fakeout", 0.3)
+            yield 1.5
+
+    def a_NO_ESCAPE_DF(self):
+        tg = self.tgt_pt()
+        for h in self.others():
+            self.spawn(self.daggers_on(h))
+        for h in self.everyone():
+            self.spawn(self.crumble_on(h, 6, 2.4))
+        yield from self.futile_on(tg)
+
+    def a_NO_ESCAPE_CRUMBLE(self):
+        tg = self.tgt_pt()
+        for h in self.others():
+            self.spawn(self.four_crumbles(h))
+        self.spawn(self.crumble_on(tg, 6, 2.4))
+        yield from self.futile_on(tg)
+
+    def four_crumbles(self, h):
+        for _ in range(4):
+            yield from self.crumble_on(h, 6, 1.3)
+
+    def a_SUPER_CUTTER(self):
+        self.play("CutterStart", 2.0, then="CutterLoop")
+        yield from self.super_cutter([self.tgt_pt()])
+        self.play("CutterEnd", 2.0, then="Idle")
+
+    def a_DAGGER_BEAM_SUPER(self):
+        tg = self.tgt_pt()
+        self.spawn(self.daggers_on(tg, fall=False))
+        self.spawn(self.delayed(1.2, self.fall_on(tg, final=False, count=2)))
+        for h in self.everyone():
+            self.spawn(self.crumble_on(h, 6, 2.6))
+        self.play("CutterStart", 2.0, then="CutterLoop")
+        yield from self.super_cutter([tg])
+        self.play("CutterEnd", 2.0, then="Idle")
+
+    def delayed(self, t, gen):
+        yield t
+        yield from gen
+
+    def a_BITTER3(self):
+        """BITTER. (3 stars) - three asterisks of neon lines follow you, lock in, then all erupt together."""
+        tg = self.tgt_pt()
+        total = 2.0
+        for k in range(3):
+            x, y = self.lead(tg, 0.2)
+            base = random.uniform(0, math.pi)
+            rot = random.choice([-1.2, 1.2])
+            for i in range(3):
+                self.ray_px(x, y, base + i * math.pi / 3, 26, total - k * 0.6, 0.35, "p", rot=rot, wr=1.0)
+            self.snd("Memory_Slash_Fire", 0.1)
+            yield 0.6
+        yield 0.2
+        self.snd("Memory_Slash_Impact", 0.2)
+        yield 0.6
+
+    def a_VIMP_DAGGER(self):
+        tg = self.tgt_pt()
+        self.spawn(self.daggers_on(tg))
+        for h in self.everyone():
+            self.spawn(self.vimp_on(h))
+        yield 2.4
+
+    # ================================================================ drawing
+    def sky(self):
+        key = "p2" if self.phase >= 4 else "p1"
+        if key not in self._sky:
+            img = image("Skybox", (W, H)).copy()
+            if key == "p1":  # before phase 2: a darker, colder sky
+                dark = pygame.Surface((W, H), pygame.SRCALPHA)
+                dark.fill((6, 4, 24, 150))
+                img.blit(dark, (0, 0))
+                pygame.draw.circle(img, (8, 4, 20), (W // 2, H // 2), 120)
+            self._sky[key] = img
+        return self._sky[key]
+
+    def floor(self):
+        if self._floor is None:
+            s = pygame.Surface((W, H), pygame.SRCALPHA)
+            for ty in range(ROOM.top, ROOM.bottom, 58):
+                for tx in range(ROOM.left, ROOM.right, 58):
+                    r = pygame.Rect(tx + 2, ty + 2, min(58, ROOM.right - tx) - 4, min(58, ROOM.bottom - ty) - 4)
+                    if r.w < 6 or r.h < 6:
+                        continue
+                    pygame.draw.rect(s, (14, 6, 24, 150), r)
+                    pygame.draw.rect(s, (255, 90, 200, 120), r, 1)
+            pygame.draw.rect(s, (255, 90, 200, 200), ROOM, 2)
+            self._floor = s
+        return self._floor
+
+    def draw_arena(self, world, surf, off):
+        surf.blit(self.sky(), (0, 0))
+        surf.blit(self.floor(), off)
+        if self.mode in ("cocoon", "awaken") and self.T < 4:  # the intro star
+            star = image("Star")
+            k = min(1.0, self.T / 1.5)
+            sz = int(80 + 380 * k)
+            st = pygame.transform.rotozoom(star, self.T * 40, sz / star.get_width())
+            st.set_alpha(int(255 * (1 - max(0, self.T - 2.5) / 1.5)))
+            bx, by = self.bpos()
+            surf.blit(st, st.get_rect(center=(bx + off[0], by + off[1])))
+
+    def draw_boss(self, surf, boss, off, assets):
+        fr, durs = frames(self.anim, 330)
+        total = sum(durs)
+        t = self.anim_t % total if self.anim in ("Idle", "Cocoon", "CutterLoop") else min(self.anim_t, total - 1e-3)
+        i, acc = 0, 0.0
+        for i, d in enumerate(durs):
+            acc += d
+            if acc > t:
+                break
+        img = fr[i]
+        x, y = boss.pos.x + off[0], boss.pos.y + off[1] + math.sin(self.T * 1.6) * 6
+        if self.alpha < 255:
+            img = img.copy()
+            img.set_alpha(self.alpha)
+        surf.blit(img, img.get_rect(center=(x, y)))
+        if getattr(boss, "flash", 0) > 0:
+            w = img.copy()
+            w.fill((255, 255, 255, 0), special_flags=pygame.BLEND_RGBA_MAX)
+            w.set_alpha(50)
+            surf.blit(w, w.get_rect(center=(x, y)))
+
+    def draw_overlay(self, world, surf):
+        a = world.assets
+        if self.attack_name_t > 0 and self.attack_name:
+            k = min(1.0, self.attack_name_t / 0.3)
+            f = a.font(44, True)
+            img = f.render(self.attack_name, True, PINK)
+            img.set_alpha(int(255 * k))
+            bx, by = self.bpos()
+            surf.blit(img, img.get_rect(center=(bx, max(ROOM.top + 20, by - 190))))
+        if self.line:
+            box = pygame.Rect(W // 2 - 420, ROOM.bottom - 170, 840, 96)
+            s = pygame.Surface(box.size, pygame.SRCALPHA)
+            s.fill((0, 0, 0, 215))
+            surf.blit(s, box)
+            pygame.draw.rect(surf, PINK, box, 2)
+            f = a.font(30, True)
+            txt = self.line[:int(self.line_c)]
+            for j, ln in enumerate(wrap_text(f, txt, box.w - 40)):
+                jit = (random.uniform(-1, 1), random.uniform(-1, 1))
+                draw_text(surf, f, ln, (box.x + 20 + jit[0], box.y + 16 + j * 32 + jit[1]), (255, 225, 245))
+            if self.mode == "cocoon":
+                draw_text(surf, a.font(20), "[E] skip", (box.right - 10, box.bottom - 8), (200, 160, 200), "bottomright")
+        if self.flash > 0:
+            fl = pygame.Surface((W, H))
+            fl.fill((255, 220, 245))
+            fl.set_alpha(int(255 * min(1.0, self.flash)))
+            surf.blit(fl, (0, 0))
+
+    def draw_under(self, surf, off):
+        super().draw_under(surf, off)
+
+    def draw_obj(self, surf, a, o, off):
+        if o["k"] == "mark" and o["m"] == "gsword":
+            x, y = int(o["x"] + off[0]), int(o["y"] + off[1])
+            k = 1 - max(0.0, o["trig"]) / o["t0"]
+            rise = int(220 * (1 - k))
+            blade = pygame.Rect(0, 0, 26, 170)
+            blade.midbottom = (x, y - rise)
+            pygame.draw.rect(surf, (240, 230, 255), blade)
+            pygame.draw.rect(surf, PINK, blade, 3)
+            pygame.draw.rect(surf, (60, 10, 60), (x - 34, blade.top - 10, 68, 12))
+            pygame.draw.circle(surf, PINK, (x, y), int(50 + 20 * math.sin(self.T * 12)), 2)
+            return
+        if o["k"] == "mark" and o["m"] == "crackv":
+            x, y = int(o["x"] + off[0]), int(o["y"] + off[1])
+            for i in range(7):
+                a2 = TAU * i / 7 + self.T
+                pygame.draw.line(surf, PINK, (x, y), (x + math.cos(a2) * 30, y + math.sin(a2) * 30), 3)
+            pygame.draw.circle(surf, (255, 255, 255), (x, y), 6)
+            return
+        super().draw_obj(surf, a, o, off)
+
+    # ================================================================== net
+    def to_net(self):
+        d = super().to_net()
+        d.update(ty="cel", an=self.anim, at=round(self.anim_t, 2), asp=self.anim_speed, ln=self.line,
+                 lc=round(self.line_c, 1), atn=self.attack_name, att=round(self.attack_name_t, 2), al=self.alpha)
+        return d
+
+    def load(self, d):
+        super().load(d)
+        self.anim, self.anim_t, self.anim_speed = d["an"], d["at"], d["asp"]
+        self.line, self.line_c = d["ln"], d["lc"]
+        self.attack_name, self.attack_name_t, self.alpha = d["atn"], d["att"], d["al"]
+
+    def client_update(self, dt, inp=None):
+        super().client_update(dt, inp)
+        self.anim_t += dt * self.anim_speed
+        if self.line:
+            self.line_c += dt * 34
+        self.attack_name_t = max(0.0, self.attack_name_t - dt)
+
+    def bpos_view(self):
+        return self.boss_pos
+
+
+from .entities import INTERACTABLE_CLASSES as _IC  # noqa: E402
+_IC["Pylon"] = Pylon

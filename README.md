@@ -67,6 +67,11 @@ mute button.
   F5-3. He talks, then **enrages**: the Vault transforms into his arena (pulsing red, grid, cracks, embers, his face
   looming in the floor; worse every phase) and his boss tune kicks in. 5 phases of attacks (ties, doors, rulers,
   crush walls, eyes, tiles, bolts, crumble, FALL., FUTILE., pizza cutter, blasters, zone...).
+- **THE CELESTIAL** - boss of The Void (F4-3), modelled on NULLSCAPE's Celestial using its own sprites, GIF
+  animations and sounds: cocoon intro + monologue, shields by lobby size, 4 phases by HP (1 / 1.2 / 1.6 / 2) each
+  with the community-documented attack rotation, target switching every two attacks, per-player [CS] attacks and
+  lighter variants for non-targets, phase-2 roar + skybox, reality-break pylons on Void subs 1-2, and the Blossom
+  reward. Full write-up: docs/celestial_bossfight.md. (Her dialogue is original, written in her voice.)
 - **Every enemy and boss is unique:** each of the 39 enemies has its own behaviour (lunger, drive-by, homework
   papers, coal lobs, pinball toilet, boomerang rings, slasher, cannonballs, royal decree, burrowing sack,
   searchlight lighthouse, ...) and every boss has its own attacks and way of approaching (Marcel bulldozes,
@@ -87,6 +92,9 @@ with cheats don't count for achievements.
 `assets/music/ali_boss_fight.mp3` is the same track as the Ali fight in Five Nights at SWD4, which credits it as
 "Boss Fight" from *Cory in the House* (Nintendo DS). It's third-party copyrighted music: fine for playing
 privately, but don't publish/distribute it. Everything else is synthesized in code (`game/audio.py`).
+
+`assets/sprites/Celestial/` and `assets/sounds/celestial/` are NULLSCAPE's Celestial art and sounds (owned by the
+NULLSCAPE developers) - same rule: fine for playing privately, don't publish them.
 
 ## Project layout
 

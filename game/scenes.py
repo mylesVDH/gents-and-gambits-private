@@ -34,6 +34,10 @@ KEYMAP = {pygame.K_SPACE: "dash", pygame.K_LSHIFT: "dash", pygame.K_e: "interact
 
 def track_for(world):
     f = getattr(world, "final", None) or getattr(world, "final_view", None)
+    if f is not None and type(f).__name__ == "CelestialEngine":
+        if f.mode in ("cocoon", "awaken"):
+            return "celestial_intro"
+        return "silence" if f.mode in ("beaten", "done") else "celestial"
     if f is not None:
         return "final" if f.enraged > 0 else "silence"
     if any(getattr(e, "boss", False) and not e.dead for e in world.enemies):

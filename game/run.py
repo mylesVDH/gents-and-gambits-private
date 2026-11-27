@@ -54,7 +54,11 @@ class Run(World):
         self.sub = int(self.options.get("start_sub", 0))
         self.boss_order = []
         boss = self.options.get("boss")
-        if boss:
+        if boss == "celestial":
+            self.floor_idx = next(i for i, f in enumerate(C.FLOORS) if f.get("style") == "void")
+            self.sub = C.SUBFLOORS - 1
+            self.forced_boss = "celestial"
+        elif boss:
             self.floor_idx = next((i for i, f in enumerate(C.FLOORS) if boss in f["bosses"]), self.floor_idx)
             self.forced_boss = boss
         self.final_beaten = False
@@ -136,6 +140,10 @@ class Run(World):
     def start_floor(self):
         n_rooms = max(6, int(self.floor_def["rooms"] * 0.6)) + self.sub + self.loop + max(0, len(self.players) - 2) // 2
         self.rooms = generate_floor(n_rooms, self.floor_idx)
+        if self.floor_def.get("style") == "void" and self.sub < C.SUBFLOORS - 1:
+            combat = [r for r in self.rooms.values() if r.kind == "combat"]
+            for r in random.sample(combat, min(2, len(combat))):
+                r.pylon = True  # a reality pylon appears when the room is cleared
         if self.sub == 0 or not self.boss_order:
             pool = list(self.floor_def["bosses"])
             random.shuffle(pool)
@@ -337,6 +345,8 @@ class Run(World):
             n += 1
 
     def stage_boss(self):
+        if self.floor_def.get("style") == "void" and self.sub >= C.SUBFLOORS - 1:
+            return "celestial"
         if self.is_final_floor():
             if self.sub >= C.SUBFLOORS - 1:
                 return "golden"
@@ -347,6 +357,15 @@ class Run(World):
     def start_boss(self):
         bid = self.forced_boss or self.stage_boss()
         self.forced_boss = None
+        self.last_boss = bid
+        if bid == "celestial":
+            from .celestial import CelestialEngine
+            self.final = CelestialEngine(self)
+            self.room.waves_left = 0
+            self.wave_delay = 99
+            self.boss_hits_start = {p.pid: p.hits_taken for p in self.players}
+            self.emit("seen", None, key="boss:celestial")
+            return
         b = Boss(self, bid, V(ROOM.centerx, ROOM.top + 160))
         self.enemies.append(b)
         partner = C.BOSSES[bid].get("partner")
@@ -414,6 +433,8 @@ class Run(World):
                 p.essence += 10 + 5 * self.floor_idx
             pool = list(C.ITEM_POOLS["boss"])
             random.shuffle(pool)
+            if getattr(self, "last_boss", "") == "celestial":
+                pool = ["blossom"]
             for i in range(n):
                 x = (i - (n - 1) / 2) * 100 - 60
                 room.interactables.append(Pedestal(c + V(x, -90), "item", pool[i % len(pool)], group="boss"))
@@ -423,6 +444,10 @@ class Run(World):
                 room.pickups.append(self.make_pickup(c + V(0, 20), "heart"))
             self.toast("Boss defeated!", GOLD)
             return
+        if getattr(room, "pylon", False):
+            from .celestial import Pylon
+            room.interactables.append(Pylon(random_room_point(120, c, 200, room.obstacles)))
+            room.pylon = False
         r = room.reward
         if r == "boon":
             room.interactables.append(BoonOrb(c, room.god or random.choice(list(C.GODS))))
@@ -479,6 +504,8 @@ class Run(World):
         self.timers.append([delay, fn])
 
     def on_player_downed(self, p):
+        if self.final is not None and type(self.final).__name__ == "CelestialEngine":
+            self.sound.play("cel/Celestial_Kill_Sound", pos=p.pos)
         self.toast(f"{p.name} is DOWN! Stand next to them to revive.", (255, 110, 110))
         self.sound.play("downed", pos=p.pos)
         self.fx.ring(p.pos, 120, (255, 80, 80), 0.6)

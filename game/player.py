@@ -161,6 +161,7 @@ class Player:
         self.item_toast = None
         self.screen_flash = None
         self.god = False
+        self.hit_shield = 0  # The Celestial's shields: each one absorbs a whole hit
 
     # ------------------------------------------------------------------ stats
     def recalc(self):
@@ -393,8 +394,9 @@ class Player:
     def start_dash(self, run, mv):
         self.dash_charges -= 1
         self.dash_dir = mv if mv.length_squared() > 0 else vec_from_angle(self.aim)
-        self.dash_t = 0.15
-        self.inv = max(self.inv, 0.22)
+        bl = self.items.get("blossom", 0)
+        self.dash_t = 0.15 + 0.07 * bl
+        self.inv = max(self.inv, 0.22 + 0.3 * bl)
         run.sound.play("dash", pos=self.pos)
         sd = self.slots["dash"]
         if sd == "bw_dash":
@@ -575,6 +577,13 @@ class Player:
         if self.dead or self.downed or dmg <= 0 or self.boon_choice or self.god:
             return False
         if self.inv > 0 or self.dash_t > 0 or self.sick_t > 0:
+            return False
+        if not soft and self.hit_shield > 0:
+            self.hit_shield -= 1
+            self.inv = 1.0
+            run.fx.ring(self.pos, 70, (255, 90, 200), 0.4)
+            run.fx.text(self.pos - V(0, 70), "SHIELD", (255, 120, 220), 24)
+            run.sound.play("blank", pos=self.pos)
             return False
         if not soft:
             block = 1 - 1 / (1 + self.stats["block"])

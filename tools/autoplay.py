@@ -347,7 +347,7 @@ def coop(n_players, minutes, god, shots, opts=None, label="coop"):
 
 def bosses(n_players):
     ok = True
-    for bid in list(C.BOSSES) + ["ali_final"]:
+    for bid in list(C.BOSSES) + ["celestial", "ali_final"]:
         if ARGS.boss and bid != ARGS.boss:
             continue
         random.seed(hash(bid) & 0xFFFF)
@@ -370,7 +370,7 @@ def bosses(n_players):
                 return False
             if f == 600:
                 shot(app, ARGS.shots, f"boss_{bid}")
-            if run.final is not None and f % 600 == 300:
+            if run.final is not None and f % 300 == 150:
                 shot(app, ARGS.shots, f"final_{f // 600:02d}")
             room = run.room
             if (bid == "ali_final" and run.over == "victory") or (bid != "ali_final" and room.kind == "boss"

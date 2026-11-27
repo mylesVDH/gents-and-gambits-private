@@ -65,6 +65,12 @@ def draw_hud(surf, run):
         pygame.draw.rect(surf, (255, 220, 90), br, border_radius=3)
     pygame.draw.rect(surf, (230, 230, 240), hp_rect, 2, border_radius=5)
     hp_txt = f"{int(max(0, p.hp))}/{p.max_hp}" + (f" +{int(p.shield_hp)}" if p.stats["shield"] else "")
+    for i in range(getattr(p, "hit_shield", 0)):
+        cx = hp_rect.right + 16 + i * 22
+        pts = [(cx, hp_rect.y), (cx + 9, hp_rect.y + 5), (cx + 7, hp_rect.bottom), (cx - 7, hp_rect.bottom),
+               (cx - 9, hp_rect.y + 5)]
+        pygame.draw.polygon(surf, (255, 90, 200), pts)
+        pygame.draw.polygon(surf, (255, 220, 245), pts, 2)
     draw_text(surf, f_small, hp_txt, hp_rect.center, TEXT, "center")
     # resources
     x = 78

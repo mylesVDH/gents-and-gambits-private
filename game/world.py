@@ -226,7 +226,7 @@ class World:
 
     def draw_world(self, surf, speaking=()):
         f = self.final or self.final_view
-        if f is not None and self.room.kind != "final":
+        if f is not None and not f.owns_room(self.room):
             f = None
         off = self.fx.offset()
         if f is not None:
