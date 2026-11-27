@@ -411,8 +411,11 @@ class AliEngine:
                             o["a"] = want
                 if o["warn"] > 0:
                     o["warn"] -= dt
-                    o["a"] += o.get("rot", 0.0) * dt * o.get("wr", 1.0)
-                    if o["warn"] <= 0 and o["wd"] > 4:
+                    spin = o.get("rot", 0.0) * dt * o.get("wr", 1.0)
+                    if o.get("ease"):  # spins fast, decelerates to a near stop right as it fires
+                        spin *= max(0.0, o["warn"] / o["w0"]) ** 2
+                    o["a"] += spin
+                    if o["warn"] <= 0 and o["wd"] > 4 and not o.get("q"):
                         self.run.sound.play("zap", 0.05, (o["x"], o["y"]))
                 else:
                     o["act"] -= dt
@@ -422,6 +425,19 @@ class AliEngine:
                 keep.append(o)
                 continue
             if k == "zone":
+                if o.get("mv"):  # slides in a straight line, bouncing off the walls, until it locks
+                    if o["warn"] > o.get("dlock", 0.2):
+                        o["x"] += o["vx"] * dt
+                        o["y"] += o["vy"] * dt
+                        r = o.get("r", 0)
+                        if not b.left + r < o["x"] < b.right - r:
+                            o["vx"] = -o["vx"]
+                            o["x"] = max(b.left + r, min(b.right - r, o["x"]))
+                        if not b.top + r < o["y"] < b.bottom - r:
+                            o["vy"] = -o["vy"]
+                            o["y"] = max(b.top + r, min(b.bottom - r, o["y"]))
+                    elif o["vx"] or o["vy"]:
+                        o["vx"] = o["vy"] = 0.0
                 if o.get("drift") and o["warn"] > 0.35:
                     if "dx" not in o or math.hypot(o["dx"] - o["x"], o["dy"] - o["y"]) < 8:
                         o["dx"] = max(b.x + 30, min(b.right - 30, o.get("cx", o["x"]) + random.uniform(-260, 260)))
@@ -499,7 +515,12 @@ class AliEngine:
                 o["home"] -= dt
                 h = self.hearts.get(str(o.get("trk")))
                 if h and not h["down"]:
-                    want = math.atan2(h["y"] - o["y"], h["x"] - o["x"])
+                    tx, ty = h["x"], h["y"]
+                    if o.get("icpt") and hasattr(h, "p"):
+                        sp0 = max(1.0, math.hypot(o["vx"], o["vy"]))
+                        lead = min(1.2, math.hypot(tx - o["x"], ty - o["y"]) / sp0)
+                        tx, ty = tx + h.p.vel.x * lead, ty + h.p.vel.y * lead
+                    want = math.atan2(ty - o["y"], tx - o["x"])
                     cur = math.atan2(o["vy"], o["vx"])
                     diff = (want - cur + math.pi) % math.tau - math.pi
                     cur += max(-o["turn"] * dt, min(o["turn"] * dt, diff))
@@ -604,8 +625,9 @@ class AliEngine:
     def btn(self, x, y, ang, v, r=6):
         self.objs.append(dict(k="btn", x=x, y=y, r=r, vx=math.cos(ang) * v, vy=math.sin(ang) * v))
 
-    def ray(self, x, y, a, wd, warn, act, col="r", rot=0.0, one=False, trk=None, lock=0.4, wr=1.0, hx=4):
+    def ray(self, x, y, a, wd, warn, act, col="r", rot=0.0, one=False, trk=None, lock=0.4, wr=1.0, hx=4, **kw):
         o = dict(k="ray", x=x, y=y, a=a, wd=wd, warn=warn, w0=max(0.01, warn), act=act, c=col, rot=rot, wr=wr, hx=hx)
+        o.update(kw)  # ease (spin slows to a stop), nd (harmless hit), q (no zap), held (stored indicator)
         if one:
             o["one"] = 1
         if trk is not None:
@@ -1088,7 +1110,7 @@ class AliEngine:
                 if k == "mark":
                     continue
                 if k == "ray":
-                    if o["warn"] > 0 or o["act"] <= 0 or o["wd"] <= 4:
+                    if o["warn"] > 0 or o["act"] <= 0 or o["wd"] <= 4 or o.get("nd"):
                         continue
                     ca, sa = math.cos(o["a"]), math.sin(o["a"])
                     dx, dy = hx - o["x"], hy - o["y"]
@@ -1276,7 +1298,17 @@ class AliEngine:
                 p1 = (x, y) if o.get("one") else (x - ca * L, y - sa * L)
                 p2 = (x + ca * L, y + sa * L)
                 wd = max(2, int(o["wd"] * SZ))
-                if o["warn"] > 0:
+                if o.get("shard"):  # FUTILE's black shards with glowing pink edges
+                    if o["warn"] > 0:
+                        kk = 1 - o["warn"] / o["w0"]
+                        pygame.draw.line(layer, (255, 70, 150, int(50 + 120 * kk)), p1, p2, max(2, wd // 3))
+                    else:
+                        pygame.draw.line(layer, (255, 60, 170, 235), p1, p2, wd + 10)
+                        pygame.draw.line(layer, (8, 0, 12, 255), p1, p2, wd)
+                elif o["warn"] > 0 and o.get("held"):  # a stored slash waiting in the arena
+                    pygame.draw.line(layer, (*col, int(95 + 30 * math.sin(T * 6))), p1, p2, wd)
+                    pygame.draw.line(layer, (255, 230, 250, 150), p1, p2, 1)
+                elif o["warn"] > 0:
                     kk = 1 - o["warn"] / o["w0"]
                     pygame.draw.line(layer, (*col, int(min(200, 35 + 95 * kk + 25 * kk * math.sin(T * 20)))), p1, p2, wd)
                 else:

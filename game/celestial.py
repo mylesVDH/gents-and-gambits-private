@@ -5,7 +5,7 @@ Structure (see docs/research/the_celestial.md):
   * Phases by HP (NULLSCAPE uses gift progress, this game has no gifts):
         1   (100-85%)  FALL, void implosions, CUTTER, CRUMBLE ...
         1.2 ( 85-55%)  FUTILE, BITTER, CEASE join in
-        1.6 ( 55-30%)  DEATH IN BLOOM, CUTTER+CRUMBLE, reality-break BEAMS
+        1.6 ( 55-30%)  DEATH IN BLOOM, CUTTER+CRUMBLE, IN VAIN. (memory slicers)
         2   ( 30- 0%)  desperation: roar, skybox changes, NO ESCAPE, SUPER (triple) CUTTER, SILENCE daggers,
                         BITTER 3 stars, 360 DEATH IN BLOOM
     Each phase runs the exact attack rotation from the community guide, then repeats.
@@ -49,16 +49,18 @@ PYLON_LINES = [["...", "WHO STIRS THE VOID FROM ITS SLUMBER?", "TURN BACK, LITTL
 ROTATIONS = {
     1: ["FALL", "VIMP", "CUTTER", "CRUMBLE", "VIMP", "FALL", "CUTTER", "CRUMBLE"],
     2: ["FUTILE_MINIPC", "VIMP", "FALL", "CRUMBLE", "VIMP", "CUTTER", "BITTER_CRUMBLE", "VIMP", "CEASE"],
-    3: ["DIB", "VIMP", "FUTILE_FALL", "CEASE", "CUTTER_CRUMBLE", "VIMP", "BITTER_CRUMBLE", "BEAMS", "VIMP",
+    3: ["DIB", "VIMP", "FUTILE_FALL", "CEASE", "CUTTER_CRUMBLE", "VIMP", "BITTER_CRUMBLE", "MEMORY", "VIMP",
         "FUTILE_MINIPC", "CEASE", "CUTTER_CRUMBLE", "BITTER_FALL", "VIMP"],
     4: ["NO_ESCAPE_DF", "VIMP", "SUPER_CUTTER", "CEASE", "BITTER_FALL", "DAGGER_BEAM_SUPER", "VIMP",
         "NO_ESCAPE_CRUMBLE", "CEASE", "SUPER_CUTTER", "BITTER3", "NO_ESCAPE_DF", "CEASE", "DIB_CRUMBLE",
         "NO_ESCAPE_DF", "VIMP", "SUPER_CUTTER", "CEASE", "BITTER_FALL", "VIMP_DAGGER", "DIB360", "CEASE", "BITTER3",
         "DIB_CRUMBLE"],
 }
-NAMES = {"FALL": "FALL.", "VIMP": "", "CUTTER": "CUTTER.", "CRUMBLE": "CRUMBLE.", "FUTILE": "FUTILE.",
-         "BITTER": "BITTER.", "CEASE": "CEASE.", "DIB": "DEATH IN BLOOM.", "BEAMS": "", "NO_ESCAPE": "NO ESCAPE.",
-         "SUPER_CUTTER": "CUTTER.", "DAGGER": "SILENCE.", "BITTER3": "BITTER.", "DIB360": "DEATH IN BLOOM."}
+# Attack name cards. The cutters have no name card or voice line, so they stay silent.
+NAMES = {"FALL": "FALL.", "VIMP": "", "CUTTER": "", "CRUMBLE": "CRUMBLE.", "FUTILE": "FUTILE.",
+         "BITTER": "BITTER.", "CEASE": "CEASE.", "DIB": "DEATH IN BLOOM.", "MEMORY": "IN VAIN.",
+         "NO_ESCAPE": "NO ESCAPE.", "SUPER_CUTTER": "", "DAGGER": "SILENCE.", "BITTER3": "BITTER.",
+         "DIB360": "DEATH IN BLOOM."}
 PHASE_AT = [(0.85, 2), (0.55, 3), (0.30, 4)]
 
 
@@ -489,7 +491,7 @@ class CelestialEngine(AliEngine):
         if name.startswith("NO_ESCAPE"):
             label = "NO ESCAPE."
         elif name.startswith(("SUPER_CUTTER", "DAGGER_BEAM")):
-            label = "CUTTER."
+            label = ""
         if label:
             self.attack_name, self.attack_name_t = label, 1.4
         self.main = getattr(self, "a_" + name)()
@@ -513,29 +515,36 @@ class CelestialEngine(AliEngine):
     def fall_on(self, h, final=True, count=3):
         """FALL. - a large red beam at the player, three times, then three at once. [CS]"""
         for i in range(count):
-            self.play("Swing" if i % 2 == 0 else "SwingFlipped", 1.4)
+            self.play("Swing" if i % 2 == 0 else "SwingFlipped", 1.6)
             bx, by = self.bpos()
-            self.ray_px(bx, by, math.atan2(h["y"] - by, h["x"] - bx), 58, 0.75, 0.28, "r", one=True,
-                        trk=h.p.pid, lock=0.28, fb=1)
+            lx, ly = self.lead(h, 0.35)
+            self.ray_px(bx, by, math.atan2(ly - by, lx - bx), 80, 0.6, 0.32, "r", one=True,
+                        trk=h.p.pid, lock=0.16, fb=1)
             self.snd(random.choice(["Fall_Variation_1", "Fall_Variation_2"]), 0.1)
-            yield 0.85
+            yield 0.68
         if final:
-            self.play("FinalSwing", 1.2)
+            self.play("FinalSwing", 1.3)
             bx, by = self.bpos()
-            base = math.atan2(h["y"] - by, h["x"] - bx)
-            for d in (-0.32, 0.0, 0.32):
-                self.ray_px(bx, by, base + d, 58, 0.95, 0.3, "r", one=True, fb=1)
+            lx, ly = self.lead(h, 0.45)
+            base = math.atan2(ly - by, lx - bx)
+            for d in (-0.42, -0.14, 0.14, 0.42):
+                self.ray_px(bx, by, base + d, 80, 0.8, 0.34, "r", one=True, fb=1)
             self.snd("Fall_Final", 0.2)
-            yield 1.2
+            yield 1.05
 
     def crumble_on(self, h, n=9, warn=1.7):
-        """CRUMBLE. - pink circles scatter and reposition, then beams fall onto them. [CS]"""
+        """CRUMBLE. - a swarm of pink circles all over the arena, each sliding in a random direction at a random
+        speed (one can come from a corner straight at you), then beams slam down wherever they ended up. [CS]"""
         self.snd("Crumble_Charge", 0.2)
-        for i in range(n):
-            x = h["x"] + random.uniform(-260, 260)
-            y = h["y"] + random.uniform(-200, 200)
-            self.zone("circ", x, y, warn, 0.32, col="p", r=48, drift=300, cx=h["x"], cy=h["y"])
-        self.zone("circ", h["x"], h["y"], warn + 0.15, 0.32, col="p", r=48)
+        count = int(n * (2.2 if len(self.run.players) <= 2 else 1.4))
+        spots = [(random.uniform(ROOM.left + 50, ROOM.right - 50), random.uniform(ROOM.top + 50, ROOM.bottom - 50))
+                 for _ in range(count)]
+        spots.append((h["x"], h["y"]))  # one always starts on top of you
+        for x, y in spots:
+            a = random.uniform(0, TAU)
+            sp = random.uniform(50, 340)
+            self.zone("circ", x, y, warn, 0.34, col="p", r=random.choice((46, 54, 62)), mv=1,
+                      vx=math.cos(a) * sp, vy=math.sin(a) * sp, dlock=0.22)
         yield warn
         self.snd("Crumble_Fire", 0.2)
         yield 0.45
@@ -558,7 +567,7 @@ class CelestialEngine(AliEngine):
         for r in range(reps):
             base = random.uniform(0, math.pi)
             for i in range(lines):
-                o = self.ray_px(cx, cy, base + i * math.pi / lines, px, warn, 0.3, "p", rot=0.8 * rot, wr=1.0)
+                o = self.ray_px(cx, cy, base + i * math.pi / lines, px, warn, 0.3, "p", rot=7.5 * rot, ease=1)
                 if anchor:
                     o["fb"] = 1
             self.snd("Cutter_Charge" if r == 0 else "Cutter_Charge_Var", 0.1)
@@ -626,32 +635,53 @@ class CelestialEngine(AliEngine):
         self.snd("Futile_Start", 0.2)
         b = self.boss
         if b is not None:
-            self.alpha = 120
+            self.alpha = 80
         for r in range(reps):
-            x, y = self.lead(h, 0.7)
-            x = max(ROOM.left + 20, min(ROOM.right - 20, x))
-            y = max(ROOM.top + 20, min(ROOM.bottom - 20, y))
-            self.mark("crackv", x, y, 0.55)
+            side = random.choice("LRTB")
+            if side == "L":
+                x, y = ROOM.left + 4, random.uniform(ROOM.top + 40, ROOM.bottom - 40)
+            elif side == "R":
+                x, y = ROOM.right - 4, random.uniform(ROOM.top + 40, ROOM.bottom - 40)
+            elif side == "T":
+                x, y = random.uniform(ROOM.left + 40, ROOM.right - 40), ROOM.top + 4
+            else:
+                x, y = random.uniform(ROOM.left + 40, ROOM.right - 40), ROOM.bottom - 4
+            self.mark("crackv", x, y, 1.5, sd=random.randint(0, 9999))  # the crack lingers after the ball leaves
             self.snd("Futile_Crack", 0.1)
-            yield 0.55
-            self.snd(random.choice(["Futile_Fire", "Futile_Variation_1", "Futile_Variation_2", "Futile_Variation_3"]),
-                     0.1)
-            for i in range(2):
-                a = random.uniform(0, TAU)
-                self.objs.append(dict(k="ball", x=x, y=y, r=20, vx=math.cos(a) * 240, vy=math.sin(a) * 240,
-                                      home=1.6, turn=2.4, trk=h.p.pid, col=list(PINK)))
-            yield 0.45
+            yield 0.7
+            self.snd("Futile_Fire", 0.1)
+            self.run.fx.add_shake(5)
+            lx, ly = self.lead(h, 0.8)
+            a = math.atan2(ly - y, lx - x)
+            ball = dict(k="ball", x=x, y=y, r=36, vx=math.cos(a) * 330, vy=math.sin(a) * 330,
+                        home=3.2, turn=2.0, trk=h.p.pid, icpt=1, col=list(PINK), fut=1)
+            self.objs.append(ball)
+            self.spawn(self.futile_burst(ball, 3.2))
+            yield 1.05
         self.alpha = 255
+
+    def futile_burst(self, ball, t):
+        """When the FUTILE orb stops steering it erupts into black shards (if it is still in the arena)."""
+        yield t
+        if ball not in self.objs:
+            return
+        self.objs.remove(ball)
+        x, y = ball["x"], ball["y"]
+        self.snd(random.choice(["Futile_Variation_1", "Futile_Variation_2", "Futile_Variation_3"]), 0.05)
+        self.run.fx.ring((x, y), 150, PINK, 0.35)
+        self.run.fx.add_shake(8)
+        base = random.uniform(0, TAU)
+        for i in range(5):
+            o = self.ray_px(x, y, base + i * TAU / 5 + random.uniform(-0.2, 0.2), 30, 0.35, 0.3, "p", one=True,
+                            q=1)
+            o["shard"] = 1
 
     def super_cutter(self, around):
         """SUPER CUTTER - three giant swords stab the floor and radiate rotating beams + crumble circles."""
-        spots = []
-        for h in around[:1]:
-            spots.append((h["x"], h["y"]))
-        while len(spots) < 3:
-            x, y = random.uniform(ROOM.left + 120, ROOM.right - 120), random.uniform(ROOM.top + 100, ROOM.bottom - 100)
-            if all(math.hypot(x - sx, y - sy) > 260 for sx, sy in spots):
-                spots.append((x, y))
+        bx, by = self.bpos()  # the swords land on and beside her
+        spots = [(bx, by + 40)]
+        for dx in (-300, 300):
+            spots.append((max(ROOM.left + 80, min(ROOM.right - 80, bx + dx)), min(ROOM.bottom - 80, by + 120)))
         for i, (x, y) in enumerate(spots):
             self.mark("gsword", x, y, 1.3)
             self.snd(["Sword_Summons", "Sword_Summons_Variant_2", "Sword_Summons_Variant_3"][i], 0.05)
@@ -709,8 +739,9 @@ class CelestialEngine(AliEngine):
 
     def a_FUTILE_MINIPC(self):
         tg = self.tgt_pt()
-        for h in self.others():  # non-targets: three mini pizza cutters
-            self.spawn(self.cutter_lines(h["x"], h["y"], 2, 3, 1.0, 22))
+        if self.others():  # non-targets: three mini pizza cutters, centred on her
+            bx, by = self.bpos()
+            self.spawn(self.cutter_lines(bx, by, 2, 3, 1.0, 22, anchor=True))
         yield from self.futile_on(tg)
 
     def a_FUTILE_FALL(self):
@@ -746,7 +777,7 @@ class CelestialEngine(AliEngine):
         bx, by = self.bpos()
         o = self.ray_px(bx, by, math.atan2(tg["y"] - by, tg["x"] - bx), 76, 1.9, 3.6, "p", one=True, trk=tg.p.pid,
                         fb=1)
-        o["tact"], o["turn"] = 1, 0.75
+        o["tact"], o["turn"] = 1, 0.42
         if crumble:
             for h in self.everyone():
                 self.spawn(self.crumble_on(h, 6, 2.4))
@@ -775,14 +806,39 @@ class CelestialEngine(AliEngine):
         yield 3.0
         yield from self.cease_on(tg)
 
-    def a_BEAMS(self):
-        """Reality break: massive pink beams from top to bottom at random places."""
-        for w in range(2):
-            xs = [random.uniform(ROOM.left + 40, ROOM.right - 40) for _ in range(6)] + [h["x"] for h in self.everyone()]
-            for x in xs:
-                self.ray_px(x, ROOM.top, math.pi / 2, 62, 1.0, 0.35, "p")
-            self.snd("Celestial_Beacon_Fakeout", 0.3)
-            yield 1.5
+    def a_MEMORY(self, reps=4):
+        """IN VAIN. (memory slicers) - FALL + a cutter centred on the target, four times. Each cutter hits
+        harmlessly and its slash stays in the arena; then every stored slash is fired off and all land at once."""
+        held = []
+        for r in range(reps):
+            tg = self.tgt_pt()
+            if tg is None:
+                break
+            self.spawn(self.fall_on(tg, final=False, count=1))
+            x, y = tg["x"], tg["y"]
+            rot = random.choice([-7.5, 7.5])
+            base = random.uniform(0, math.pi)
+            spin = [self.ray_px(x, y, base + i * math.pi / 3, 26, 1.1, 0.12, "p", rot=rot, ease=1, nd=1, q=1)
+                    for i in range(3)]
+            self.snd("Cutter_Charge" if r == 0 else "Cutter_Charge_Var", 0.1)
+            yield 1.1
+            self.snd("Cutter_Impact", 0.05)  # it "hits" but deals no damage...
+            held.append([self.ray_px(x, y, o["a"], 26, 99.0, 0.34, "p", q=1, held=1) for o in spin])  # ...and stays
+            yield 0.35
+        if not held:
+            return
+        step, tail = 0.16, 0.35
+        for i, group in enumerate(held):  # fire each stored cutter off; all of them land at the same moment
+            left = (len(held) - i) * step + tail
+            for o in group:
+                o["warn"] = o["w0"] = left
+                o.pop("held", None)
+            self.snd("Memory_Slash_Fire", 0.0)
+            yield step
+        yield tail
+        self.snd("Memory_Slash_Impact", 0.2)
+        self.run.fx.add_shake(12)
+        yield 0.7
 
     def a_NO_ESCAPE_DF(self):
         tg = self.tgt_pt()
@@ -896,6 +952,8 @@ class CelestialEngine(AliEngine):
         img = fr[i]
         x, y = boss.pos.x + off[0], boss.pos.y + off[1] + math.sin(self.T * 1.6) * 6
         if self.alpha < 255:
+            self.draw_rift(surf, x, y)
+        if self.alpha < 255:
             img = img.copy()
             img.set_alpha(self.alpha)
         surf.blit(img, img.get_rect(center=(x, y)))
@@ -934,7 +992,20 @@ class CelestialEngine(AliEngine):
             surf.blit(fl, (0, 0))
 
     def draw_under(self, surf, off):
+        self.draw_target_mark(surf, off)  # beneath the telegraphs so hazards stay readable
         super().draw_under(surf, off)
+
+    def draw_target_mark(self, surf, off):
+        if self.mode != "fight" or self.target is None:
+            return
+        p = next((q for q in self.run.players if q.pid == self.target and not getattr(q, "downed", False)), None)
+        if p is None:
+            return
+        x, y = p.pos.x + off[0], p.pos.y + off[1]
+        for size, speed, alpha in ((150, 55, 95), (110, -80, 120)):
+            img = pygame.transform.rotate(image("Star", (size, size)), (self.T * speed) % 360)
+            img.set_alpha(alpha)
+            surf.blit(img, img.get_rect(center=(x, y)))
 
     def draw_obj(self, surf, a, o, off):
         if o["k"] == "mark" and o["m"] == "gsword":
@@ -949,19 +1020,97 @@ class CelestialEngine(AliEngine):
             pygame.draw.circle(surf, PINK, (x, y), int(50 + 20 * math.sin(self.T * 12)), 2)
             return
         if o["k"] == "mark" and o["m"] == "crackv":
-            x, y = int(o["x"] + off[0]), int(o["y"] + off[1])
-            for i in range(7):
-                a2 = TAU * i / 7 + self.T
-                pygame.draw.line(surf, PINK, (x, y), (x + math.cos(a2) * 30, y + math.sin(a2) * 30), 3)
-            pygame.draw.circle(surf, (255, 255, 255), (x, y), 6)
+            self.draw_crack(surf, o, off)
+            return
+        if o["k"] == "ball" and o.get("fut"):
+            self.draw_futile_orb(surf, o, off)
             return
         super().draw_obj(surf, a, o, off)
+
+    def draw_crack(self, surf, o, off):
+        """A black ink-splat tear with jagged spikes and a thin white/pink rim, over a red glow."""
+        x, y = o["x"] + off[0], o["y"] + off[1]
+        age = o["t0"] - max(0.0, o["trig"])
+        grow = min(1.0, age / 0.45)
+        fade = min(1.0, max(0.0, o["trig"]) / 0.4)
+        R = 64 * grow * (0.85 + 0.15 * fade)
+        if R < 2:
+            return
+        rng = random.Random(o.get("sd", 0))
+        n = 13
+        pts = []
+        for i in range(n * 2):
+            a = TAU * i / (n * 2) + rng.uniform(-0.12, 0.12)
+            rr = R * (rng.uniform(0.75, 1.35) if i % 2 == 0 else rng.uniform(0.3, 0.45))
+            pts.append((x + math.cos(a) * rr, y + math.sin(a) * rr))
+        g = pygame.Surface((int(R * 5), int(R * 5)), pygame.SRCALPHA)
+        c = g.get_width() // 2
+        for k, al in ((2.3, 35), (1.6, 60), (1.1, 90)):
+            pygame.draw.circle(g, (235, 30, 70, int(al * fade * (0.8 + 0.2 * math.sin(self.T * 18)))), (c, c),
+                               int(R * k))
+        surf.blit(g, (x - c, y - c))
+        pygame.draw.polygon(surf, (6, 0, 10), pts)
+        pygame.draw.polygon(surf, (255, 235, 250), pts, 2)
+        pygame.draw.polygon(surf, PINK, [(x + (px - x) * 1.06, y + (py - y) * 1.06) for px, py in pts], 1)
+        for i in range(5):  # specks of debris thrown out of the tear
+            a = rng.uniform(0, TAU)
+            d = R * (1.2 + 1.3 * ((age * 1.7 + rng.random()) % 1.0))
+            pygame.draw.circle(surf, (20, 0, 20), (int(x + math.cos(a) * d), int(y + math.sin(a) * d)), 3)
+
+    def draw_futile_orb(self, surf, o, off):
+        """A black spiked core inside a translucent pink sphere, red glare rays, thin red streaks behind it."""
+        x, y = o["x"] + off[0], o["y"] + off[1]
+        r = o["r"]
+        T = self.T
+        sp = math.hypot(o["vx"], o["vy"]) or 1.0
+        bx, by = -o["vx"] / sp, -o["vy"] / sp
+        px, py = -by, bx
+        for i, (side, ln) in enumerate(((-0.55, 210), (0.0, 280), (0.55, 190), (-0.25, 140), (0.3, 160))):
+            sx, sy = x + px * r * side, y + py * r * side
+            pygame.draw.line(surf, (255, 40, 70) if i < 3 else (255, 120, 160), (sx, sy),
+                             (sx + bx * ln, sy + by * ln), 2 if i < 3 else 1)
+        size = int(r * 6)
+        g = pygame.Surface((size, size), pygame.SRCALPHA)
+        c = size // 2
+        for k, col in ((2.6, (235, 30, 70, 30)), (1.9, (255, 50, 110, 55)), (1.35, (255, 80, 170, 80))):
+            pygame.draw.circle(g, col, (c, c), int(r * k))
+        for i in range(10):  # flickering red glare rays
+            a = TAU * i / 10 + T * 0.7 + 0.2 * math.sin(T * 13 + i)
+            ln = r * (2.3 + 0.5 * math.sin(T * 9 + i * 1.7))
+            pygame.draw.line(g, (255, 40, 80, 150), (c, c), (c + math.cos(a) * ln, c + math.sin(a) * ln), 2)
+        pygame.draw.circle(g, (255, 120, 210, 95), (c, c), int(r))
+        pygame.draw.circle(g, (255, 210, 245, 170), (c, c), int(r), 2)
+        surf.blit(g, (x - c, y - c))
+        for i in range(12):  # long thin black spikes from the core
+            a = TAU * i / 12 + T * 1.6
+            ln = r * (2.4 if i % 2 == 0 else 1.6)
+            w = 0.14
+            tip = (x + math.cos(a) * ln, y + math.sin(a) * ln)
+            l1 = (x + math.cos(a + w) * r * 0.55, y + math.sin(a + w) * r * 0.55)
+            l2 = (x + math.cos(a - w) * r * 0.55, y + math.sin(a - w) * r * 0.55)
+            pygame.draw.polygon(surf, (255, 50, 110), [l1, tip, l2], 3)
+            pygame.draw.polygon(surf, (8, 0, 12), [l1, tip, l2])
+        pygame.draw.circle(surf, (8, 0, 12), (int(x), int(y)), int(r * 0.6))
+        pygame.draw.circle(surf, (255, 60, 120), (int(x), int(y)), int(r * 0.6), 2)
+
+    def draw_rift(self, surf, x, y):
+        """The vertical pink rift she sinks into during FUTILE."""
+        k = 1 - self.alpha / 255
+        w, h = int(150 * k + 20), int(360 * k + 40)
+        g = pygame.Surface((w * 2, h + 40), pygame.SRCALPHA)
+        cx, cy = w, (h + 40) // 2
+        for f, al in ((1.0, 40), (0.75, 70), (0.5, 120), (0.3, 190)):
+            ew, eh = int(w * f), int(h * (0.6 + 0.4 * f))
+            pygame.draw.ellipse(g, (255, 70, 200, int(al * k)), (cx - ew // 2, cy - eh // 2, ew, eh))
+        pygame.draw.ellipse(g, (20, 0, 25, int(220 * k)), (cx - w // 10, cy - h // 3, w // 5, int(h / 1.5)))
+        surf.blit(g, (x - cx, y - cy))
 
     # ================================================================== net
     def to_net(self):
         d = super().to_net()
         d.update(ty="cel", an=self.anim, at=round(self.anim_t, 2), asp=self.anim_speed, ln=self.line,
-                 lc=round(self.line_c, 1), atn=self.attack_name, att=round(self.attack_name_t, 2), al=self.alpha)
+                 lc=round(self.line_c, 1), atn=self.attack_name, att=round(self.attack_name_t, 2), al=self.alpha,
+                 tg=self.target)
         return d
 
     def load(self, d):
@@ -969,6 +1118,7 @@ class CelestialEngine(AliEngine):
         self.anim, self.anim_t, self.anim_speed = d["an"], d["at"], d["asp"]
         self.line, self.line_c = d["ln"], d["lc"]
         self.attack_name, self.attack_name_t, self.alpha = d["atn"], d["att"], d["al"]
+        self.target = d.get("tg")
 
     def client_update(self, dt, inp=None):
         super().client_update(dt, inp)
