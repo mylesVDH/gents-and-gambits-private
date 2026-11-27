@@ -6,6 +6,8 @@ import pygame
 from .settings import W, H, TITLE, TEXT, TEXT_DIM, GOLD, UI_EDGE
 from .util import draw_text, wrap_text, V
 from .widgets import UI, TextInput, panel, ACCENT
+from . import theme as T
+from .changelog import UPDATES
 from .net import local_ips, DEFAULT_PORT, MAX_PLAYERS
 from .session import Session, clean_name
 from .achievements import ACHIEVEMENTS
@@ -37,15 +39,14 @@ class Backdrop:
             it[1].y %= H + 200
 
     def draw(self, surf):
-        surf.fill((16, 12, 24))
-        for i in range(0, W, 64):
-            c = 22 + int(6 * math.sin(self.t + i * 0.01))
-            pygame.draw.line(surf, (c, c - 6, c + 10), (i + (self.t * 20) % 64, 0), (i + (self.t * 20) % 64, H))
+        T.grid_bg(surf, None, T.BG, (28, 21, 39), 48, (self.t * 6, self.t * 3))
         for key, pos, _, size in self.items:
             img = self.assets.get(key, size, variant="dark")
+            img.set_alpha(110)
             surf.blit(img, (pos.x - 100, pos.y - 100))
+            img.set_alpha(255)
             img2 = self.assets.get(key, size)
-            img2.set_alpha(40)
+            img2.set_alpha(14)
             surf.blit(img2, (pos.x - 100, pos.y - 100))
             img2.set_alpha(255)
         vign = self.assets.__dict__.setdefault("_vign", None)
@@ -78,13 +79,24 @@ class MenuScene:
         self.app.sound.music("menu")
 
     def header(self, surf, title, sub=None):
-        a = self.app.assets
-        draw_text(surf, a.font(56, True), title, (32, 16), ACCENT)
+        T.text(surf, T.display(36), title, (32, 20), T.TEXT)
         if sub:
-            draw_text(surf, a.font(24), sub, (36, 66), TEXT_DIM)
-        ess = a.token("DPack1/David van Essence", 40)
-        surf.blit(ess, (W - 200, 18))
-        draw_text(surf, a.font(38, True), f"{self.app.meta.essence}", (W - 152, 22), (210, 150, 255))
+            T.text(surf, T.body(15), sub, (34, 66), T.MUTED)
+        self.essence_chip(surf, (W - 32, 28))
+
+    def essence_chip(self, surf, topright):
+        x, y = topright
+        f = T.display(24)
+        val = str(self.app.meta.essence)
+        w = f.size(val)[0]
+        r = pygame.Rect(0, 0, w + 54, 40)
+        r.topright = (x, y)
+        T.box(surf, r, T.SURF, T.LINE_HI, 2)
+        c = (r.x + 20, r.centery)
+        pygame.draw.polygon(surf, T.VIOLET, [(c[0], c[1] - 11), (c[0] + 9, c[1]), (c[0], c[1] + 11), (c[0] - 9, c[1])], 2)
+        pygame.draw.polygon(surf, T.VIOLET, [(c[0], c[1] - 5), (c[0] + 4, c[1]), (c[0], c[1] + 5), (c[0] - 4, c[1])])
+        T.text(surf, f, val, (r.x + 38, r.centery), T.TEXT, "midleft")
+        return r
 
 
 # =============================================================================== main menu
@@ -95,6 +107,8 @@ class MainMenu(MenuScene):
         self.msg_t = 6.0 if message else 0
         self.t = 0.0
         self.name = TextInput(app.meta.settings.get("name", "Player"), 16)
+        self.show_log = False
+        self.log_scroll = 0
 
     def handle(self, e):
         if self.name.active:
@@ -103,6 +117,16 @@ class MainMenu(MenuScene):
                 self.commit_name()
             if r is not None:
                 return
+        if self.show_log:
+            if e.type == pygame.KEYDOWN and e.key in (pygame.K_ESCAPE, pygame.K_RETURN):
+                self.show_log = False
+                return
+            if e.type == pygame.MOUSEWHEEL:
+                self.log_scroll = max(0, self.log_scroll - e.y * 40)
+                return
+        elif e.type == pygame.KEYDOWN and e.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+            self.go_solo()
+            return
         super().handle(e)
 
     def commit_name(self):
@@ -130,43 +154,141 @@ class MainMenu(MenuScene):
             return
         self.app.set_scene(LobbyScene(self.app, s))
 
+    def open_mirror(self):
+        self.commit_name()
+        lob = LobbyScene(self.app, Session.solo(self.app))
+        lob.tab = "mirror"
+        self.app.set_scene(lob)
+
     def draw(self, surf):
         self.bg.draw(surf)
         self.ui.begin()
-        a = self.app.assets
-        s = 1 + 0.025 * math.sin(self.t * 2)
-        f = a.font(int(112 * s), True)
-        img = f.render(TITLE, True, (255, 215, 90))
-        sh = f.render(TITLE, True, (60, 20, 0))
-        r = img.get_rect(center=(W // 2 - 150, 120))
-        surf.blit(sh, r.move(5, 6))
-        surf.blit(img, r)
-        draw_text(surf, a.font(28), "guns, gods, co-op and very familiar faces", (W // 2 - 150, 182), TEXT, "center")
-        boss = a.get("Random shit/Golden Arnoud", 250)
-        surf.blit(boss, boss.get_rect(midbottom=(W - 190, H - 30)))
-        bx, by = 120, 240
-        items = [("PLAY SOLO", self.go_solo, (120, 255, 140)),
-                 ("HOST CO-OP", self.go_host, (90, 200, 255)),
-                 ("JOIN CO-OP", lambda: self.app.set_scene(JoinScene(self.app)), (90, 200, 255)),
-                 ("ENEMY INDEX", lambda: self.app.set_scene(IndexScene(self.app, self)), ACCENT),
-                 ("ACHIEVEMENTS", lambda: self.app.set_scene(AchievementsScene(self.app, self)), ACCENT),
-                 ("SETTINGS", lambda: self.app.set_scene(SettingsScene(self.app, self)), ACCENT),
-                 ("QUIT", self.app.quit, (255, 120, 120))]
-        for i, (label, act, col) in enumerate(items):
-            self.ui.button(surf, pygame.Rect(bx, by + i * 62, 380, 52), label, act, accent=col, size=32)
-        # name box
-        draw_text(surf, a.font(24), "Your name (click to edit)", (560, 250), TEXT_DIM)
-        nr = pygame.Rect(560, 278, 320, 44)
-        self.name.draw(surf, a, nr, "Player")
-        self.ui.regions.append((nr, lambda: setattr(self.name, "active", True)))
         m = self.app.meta
+        # ---- left: wordmark + navigation
+        x0 = 72
+        T.text(surf, T.display(96), "GENTS &", (x0 - 4, 44), T.GOLD)
+        T.text(surf, T.display(96), "GAMBITS", (x0 - 4, 132), T.GOLD)
+        ny = 268
+        self.ui.button(surf, pygame.Rect(x0, ny, 400, 60), "PLAY SOLO", self.go_solo, size=30, primary=True,
+                       hint="ENTER")
+        self.ui.button(surf, pygame.Rect(x0, ny + 70, 400, 52), "HOST CO-OP", self.go_host, size=27, hint="up to 8")
+        self.ui.button(surf, pygame.Rect(x0, ny + 132, 400, 52), "JOIN GAME",
+                       lambda: self.app.set_scene(JoinScene(self.app)), size=27, hint="IP or code")
+        bw = (400 - 20) // 3
+        for i, (label, scene) in enumerate([("INDEX", IndexScene), ("TROPHIES", AchievementsScene),
+                                            ("SETTINGS", SettingsScene)]):
+            self.ui.button(surf, pygame.Rect(x0 + i * (bw + 10), ny + 194, bw, 48), label,
+                           lambda sc=scene: self.app.set_scene(sc(self.app, self)), size=21)
+        self.ui.button(surf, pygame.Rect(x0, ny + 252, 120, 40), "QUIT", self.app.quit, size=19, color=T.RED)
+
+        # ---- right column
+        rx, rw = 600, W - 72 - 600
+        T.caps(surf, "PLAYER NAME", (rx, 52), T.MUTED, 13)
+        nr = pygame.Rect(rx, 74, rw, 46)
+        self.name.draw(surf, self.app.assets, nr, "Player")
+        self.ui.regions.append((nr, lambda: setattr(self.name, "active", True)))
+        if not self.name.active:
+            T.text(surf, T.body(12), "click to edit", (nr.right - 12, nr.centery), T.FAINT, "midright")
+
+        er = pygame.Rect(rx, 140, rw, 76)
+        T.box(surf, er)
+        c = (er.x + 34, er.centery)
+        pygame.draw.polygon(surf, T.VIOLET, [(c[0], c[1] - 15), (c[0] + 11, c[1]), (c[0], c[1] + 15), (c[0] - 11, c[1])], 2)
+        pygame.draw.polygon(surf, T.VIOLET, [(c[0], c[1] - 7), (c[0] + 5, c[1]), (c[0], c[1] + 7), (c[0] - 5, c[1])])
+        T.caps(surf, "ESSENCE", (er.x + 62, er.y + 14), T.MUTED, 12)
+        T.text(surf, T.display(28), str(m.essence), (er.x + 62, er.y + 32), T.TEXT)
+        self.ui.button(surf, pygame.Rect(er.right - 160, er.centery - 22, 140, 44), "UPGRADES", self.open_mirror,
+                       accent=T.VIOLET, size=21, color=(227, 210, 255))
+
+        lr = pygame.Rect(rx, 232, rw, 214)
+        T.box(surf, lr)
+        T.caps(surf, "LAST RUN", (lr.x + 22, lr.y + 18), T.MUTED, 13)
+        last = m.last_run
+        if last:
+            ch = next((c for c in C.CHARACTERS if c["id"] == last.get("char")), C.CHARACTERS[0])
+            T.text(surf, T.body(13), f"{ch['name']} · {last.get('weapon', '')}", (lr.right - 22, lr.y + 18), T.MUTED,
+                   "topright")
+            won = last.get("victory")
+            col = T.GOLD if won else T.PINK
+            tag = pygame.Rect(lr.x + 22, lr.y + 50, 72, 72)
+            T.box(surf, tag, T.SURF_HI, col, 2)
+            T.text(surf, T.display(22), f"F{last.get('floor', 0) + 1}-{last.get('sub', 0) + 1}", tag.center,
+                   col, "center")
+            T.text(surf, T.display(24), last.get("floor_name", ""), (tag.right + 18, tag.y + 10), T.TEXT)
+            T.text(surf, T.body(15), "Victory" if won else "Run over", (tag.right + 18, tag.y + 42), col)
+            mins, secs = divmod(int(last.get("time", 0)), 60)
+            stats = [("TIME", f"{mins:02d}:{secs:02d}"), ("KILLS", str(last.get("kills", 0))),
+                     ("BOSSES", str(last.get("bosses", 0)))]
+            cw = (lr.width - 44 - 20) // 3
+            for i, (k, v) in enumerate(stats):
+                b = pygame.Rect(lr.x + 22 + i * (cw + 10), lr.bottom - 74, cw, 56)
+                T.box(surf, b, T.BG, None, 0)
+                T.text(surf, T.body(12), k, (b.x + 12, b.y + 8), T.MUTED)
+                T.text(surf, T.display(20), v, (b.x + 12, b.y + 26), T.TEXT)
+        else:
+            T.text(surf, T.body(16), "No runs yet. Press ENTER to start one.", (lr.x + 22, lr.y + 60), T.TEXT_2)
+
+        fr = pygame.Rect(rx, 462, rw, 98)
+        T.box(surf, fr)
+        T.caps(surf, "DEEPEST REACHED", (fr.x + 22, fr.y + 18), T.MUTED, 13)
+        n = len(C.FLOORS)
+        best = min(m.best_floor, n)
+        cw = (fr.width - 44 - 8 * (n - 1)) / n
+        for i, fl in enumerate(C.FLOORS):
+            x = fr.x + 22 + i * (cw + 8)
+            col = T.GOLD if i < best - 1 else (T.PINK if i == best - 1 else T.LINE)
+            pygame.draw.rect(surf, col, (int(x), fr.y + 52, int(cw), 6))
+            name = fl["name"].replace("The ", "")
+            T.text(surf, T.body(12), T.fit(T.body(12), name, int(cw)), (int(x), fr.y + 66),
+                   T.PINK_SOFT if i == best - 1 else (T.TEXT_2 if i < best else T.FAINT))
         got = len(m.achievements)
-        stats = [f"Runs {m.runs}", f"Wins {m.wins}", f"Best floor {m.best_floor}",
-                 f"Achievements {got}/{len(ACHIEVEMENTS)}", f"Index {len(m.bestiary)}"]
-        for i, t in enumerate(stats):
-            draw_text(surf, a.font(24), t, (560, 350 + i * 30), TEXT_DIM)
+        line = f"Runs {m.runs}  ·  Wins {m.wins}  ·  Trophies {got}/{len(ACHIEVEMENTS)}  ·  Index {len(m.bestiary)}"
+        T.text(surf, T.body(14), line, (rx, 580), T.MUTED)
+        # ---- update log card
+        up = UPDATES[0]
+        cr = pygame.Rect(x0, 572, 400, 116)
+        T.box(surf, cr)
+        T.caps(surf, "WHAT'S NEW", (cr.x + 18, cr.y + 14), T.MUTED, 12)
+        T.text(surf, T.body(12), f"v{up['version']} · {up['date']}", (cr.right - 18, cr.y + 14), T.FAINT, "topright")
+        T.text(surf, T.display(17), up["title"], (cr.x + 18, cr.y + 34), T.GOLD)
+        for i, note in enumerate(up["notes"][:2]):
+            T.text(surf, T.body(13), T.fit(T.body(13), "· " + note, cr.width - 130), (cr.x + 18, cr.y + 62 + i * 19),
+                   T.TEXT_2)
+        self.ui.button(surf, pygame.Rect(cr.right - 108, cr.bottom - 44, 92, 32), "VIEW ALL",
+                       lambda: setattr(self, "show_log", True), size=16)
         if self.msg_t > 0 and self.message:
-            draw_text(surf, a.font(28, True), self.message, (W // 2, H - 40), (255, 150, 140), "center")
+            T.text(surf, T.body(18, True), self.message, (W // 2, H - 28), T.RED, "center")
+        if self.show_log:
+            self.draw_log(surf)
+
+    def draw_log(self, surf):
+        self.ui.regions = []
+        T.dim(surf, T.BG_DEEP, 225)
+        r = pygame.Rect(W // 2 - 380, 40, 760, H - 80)
+        T.box(surf, r, T.SURF, T.GOLD, 2)
+        T.text(surf, T.display(30), "UPDATE LOG", (r.x + 28, r.y + 20), T.TEXT)
+        self.ui.button(surf, pygame.Rect(r.right - 150, r.y + 18, 128, 40), "CLOSE [ESC]",
+                       lambda: setattr(self, "show_log", False), size=18)
+        view = pygame.Rect(r.x + 2, r.y + 76, r.width - 4, r.height - 78)
+        L = pygame.Surface((view.width, 3000), pygame.SRCALPHA)
+        y = 8
+        for i, up in enumerate(UPDATES):
+            col = T.GOLD if i == 0 else T.TEXT
+            T.text(L, T.display(20), f"v{up['version']}  ·  {up['title']}", (26, y), col)
+            T.text(L, T.body(13), up["date"], (view.width - 26, y + 6), T.FAINT, "topright")
+            y += 34
+            for note in up["notes"]:
+                for j, ln in enumerate(T.wrap(T.body(15), note, view.width - 80)):
+                    T.text(L, T.body(15), ("·  " if j == 0 else "   ") + ln, (34, y), T.TEXT_2)
+                    y += 22
+            y += 14
+            pygame.draw.line(L, T.LINE, (26, y - 6), (view.width - 26, y - 6))
+            y += 8
+        max_scroll = max(0, y - view.height)
+        self.log_scroll = min(self.log_scroll, max_scroll)
+        surf.blit(L, view.topleft, pygame.Rect(0, self.log_scroll, view.width, view.height))
+        if max_scroll:
+            T.text(surf, T.body(12, True), "scroll for more", (r.right - 20, r.bottom - 10), T.MUTED, "bottomright")
 
 
 # =============================================================================== join
@@ -268,6 +390,7 @@ class LobbyScene(MenuScene):
         self.msg = ""
         self.msg_t = 0.0
         self.confirm_reset = 0.0
+        self.hover_char = None
         session.in_game = False
         if session.mode == "host":
             session.host.accepting = True
@@ -392,93 +515,160 @@ class LobbyScene(MenuScene):
         s.voice_tick(dt)
 
     # --------------------------------------------------------------- draw
+    def copy_address(self):
+        s = self.session
+        txt = f"{(local_ips() or ['127.0.0.1'])[0]}:{s.host.port}"
+        try:
+            pygame.scrap.put_text(txt)
+            self.say("Address copied")
+        except Exception:
+            self.say(txt)
+
+    def set_voice_mode(self, mode):
+        self.app.meta.settings["voice_mode"] = mode
+        self.app.apply_settings()
+        self.app.meta.save()
+        try:
+            self.app.voice.start()
+        except Exception:
+            pass
+
     def draw(self, surf):
         self.bg.draw(surf)
         self.ui.begin()
-        a = self.app.assets
+        self.hover_char = None
         s = self.session
-        mode = {"solo": "SOLO RUN", "host": "CO-OP LOBBY  -  HOSTING", "client": "CO-OP LOBBY"}[s.mode]
-        self.header(surf, mode)
-        self.ui.button(surf, pygame.Rect(W - 470, 20, 120, 40), "SETTINGS",
-                       lambda: self.app.set_scene(SettingsScene(self.app, self)), size=22)
-        self.ui.button(surf, pygame.Rect(W - 610, 20, 130, 40), "INDEX",
-                       lambda: self.app.set_scene(IndexScene(self.app, self)), size=22)
-        self.ui.button(surf, pygame.Rect(W - 760, 20, 140, 40), "TROPHIES",
-                       lambda: self.app.set_scene(AchievementsScene(self.app, self)), size=22)
-        self.ui.button(surf, pygame.Rect(W - 860, 20, 90, 40), "LEAVE", self.leave, accent=(255, 120, 120), size=22)
-        self.draw_players(surf, pygame.Rect(20, 90, 400, 470))
-        self.draw_center(surf, pygame.Rect(440, 90, 470, 610))
-        self.draw_right(surf, pygame.Rect(930, 90, 330, 610))
-        if s.mode != "solo":
-            s.chat.draw(surf, a, pygame.Rect(20, 572, 400, 128), fade=False, max_lines=5)
-            if not s.chat.typing:
-                draw_text(surf, a.font(19), "ENTER to chat", (414, 690), TEXT_DIM, "bottomright")
+        # ---- header
+        self.ui.button(surf, pygame.Rect(32, 26, 110, 44), "<  BACK", self.leave, size=21)
+        T.text(surf, T.display(36), "LOBBY" if s.mode != "solo" else "SOLO RUN", (160, 24), T.TEXT)
+        hx = 160 + T.display(36).size("LOBBY" if s.mode != "solo" else "SOLO RUN")[0] + 18
+        if s.mode == "host":
+            ip = (local_ips() or ["127.0.0.1"])[0]
+            r = T.text(surf, T.body(14), "Hosting · ", (hx, 48), T.MUTED, "midleft")
+            r = T.text(surf, T.body(14, True), f"{ip}:{s.host.port}", (r.right, 48), T.TEXT, "midleft")
+            self.ui.button(surf, pygame.Rect(r.right + 12, 33, 64, 30), "COPY", self.copy_address, size=17)
+        elif s.mode == "client":
+            T.text(surf, T.body(14), "Connected to the host", (hx, 48), T.MUTED, "midleft")
+        else:
+            T.text(surf, T.body(14), "Just you", (hx, 48), T.MUTED, "midleft")
+        set_x = W - 32 - 140
+        self.ui.button(surf, pygame.Rect(set_x, 26, 140, 44), "SETTINGS",
+                       lambda: self.app.set_scene(SettingsScene(self.app, self)), size=21)
+        can = s.mode != "client"
+        widths = [70, 92, 70, 92]
+        x = set_x - 18 - sum(widths) - 6 * 3
+        T.text(surf, T.body(13), "DIFFICULTY", (x - 12, 48), T.MUTED, "midright")
+        for i, d in enumerate(C.DIFFICULTIES):
+            col = T.DIFF_COLORS[i % len(T.DIFF_COLORS)]
+            self.ui.button(surf, pygame.Rect(x, 30, widths[i], 36), d["name"].upper(), lambda i=i: s.set_difficulty(i),
+                           enabled=can or s.difficulty == i, selected=s.difficulty == i, accent=col, size=19,
+                           color=col)
+            x += widths[i] + 6
+        # ---- body
+        left = pygame.Rect(32, 96, W - 64 - 300 - 20, H - 96 - 24)
+        right = pygame.Rect(left.right + 20, 96, 300, H - 96 - 24)
+        top_h = 330 if s.online else 28 + 146
+        self.draw_players(surf, pygame.Rect(left.x, left.y, left.width, top_h))
+        cy = left.y + top_h + 18
+        self.draw_center(surf, pygame.Rect(left.x, cy, left.width, left.bottom - cy))
+        self.draw_right(surf, right)
         if self.msg_t > 0:
-            draw_text(surf, a.font(28, True), self.msg, (W // 2, H - 14), (255, 170, 140), "midbottom")
+            T.text(surf, T.body(18, True), self.msg, (left.centerx, H - 12), T.ORANGE, "midbottom")
+        if self.hover_char is not None and not self.cheats_open:
+            self.draw_char_tooltip(surf, *self.hover_char)
         if self.cheats_open:
             self.draw_cheats(surf)
 
     def draw_players(self, surf, r):
         a = self.app.assets
         s = self.session
-        panel(surf, r)
         n = len(s.players)
-        draw_text(surf, a.font(28, True), f"PLAYERS  {n}/{MAX_PLAYERS if s.online else 1}", (r.x + 14, r.y + 10), TEXT)
+        slots = MAX_PLAYERS if s.online else 1
+        T.caps(surf, f"SQUAD · {n} / {slots}", (r.x, r.y), T.MUTED, 14)
+        if s.online:
+            ready = sum(1 for p in s.players.values() if p["ready"])
+            T.text(surf, T.body(13), f"{ready} ready", (r.right, r.y + 2), T.MUTED, "topright")
         pings = s.pings()
         speaking = s.voice.speaking_set(list(s.players)) if s.online else set()
-        slots = MAX_PLAYERS if s.online else 1
-        for i in range(slots):
-            row = pygame.Rect(r.x + 10, r.y + 46 + i * 52, r.width - 20, 46)
-            plist = [p for _, p in sorted(s.players.items())]
+        plist = [p for _, p in sorted(s.players.items())]
+        cols, gap = 4, 12
+        cw = (r.width - gap * (cols - 1)) // cols
+        ch_ = 146
+        for i in range(max(slots, 4) if s.online else 1):
+            cell = pygame.Rect(r.x + (i % cols) * (cw + gap), r.y + 28 + (i // cols) * (ch_ + gap), cw, ch_)
             if i >= len(plist):
-                pygame.draw.rect(surf, (40, 36, 56), row, 2, border_radius=8)
-                draw_text(surf, a.font(22), "open slot", row.center, (80, 76, 100), "center")
+                T.dashed_rect(surf, cell, T.LINE, 8, 6, 2)
+                T.text(surf, T.body(13), "Open slot", cell.center, T.FAINT, "center")
                 continue
             p = plist[i]
-            col = s.color(p["pid"])
-            panel(surf, row, 200, col, 8)
-            ch = next((c for c in C.CHARACTERS if c["id"] == p["char"]), C.CHARACTERS[0])
-            tok = a.token(ch["sprite"], 40)
-            surf.blit(tok, tok.get_rect(center=(row.x + 26, row.centery)))
-            tag = " (you)" if p["pid"] == s.local_pid else ""
-            draw_text(surf, a.font(24, True), p["name"] + tag, (row.x + 52, row.y + 4), col)
-            draw_text(surf, a.font(19), ch["name"], (row.x + 52, row.y + 25), TEXT_DIM)
+            me = p["pid"] == s.local_pid
+            T.box(surf, cell, T.SURF, T.GOLD if me else T.LINE, 2)
+            pygame.draw.rect(surf, s.color(p["pid"]), (cell.x + 2, cell.y + 2, 3, cell.height - 4))
+            chd = next((c for c in C.CHARACTERS if c["id"] == p["char"]), C.CHARACTERS[0])
+            av = pygame.Rect(cell.x + 14, cell.y + 14, 46, 46)
+            talking = p["pid"] in speaking
+            pygame.draw.circle(surf, T.SURF_HI, av.center, 23)
+            surf.blit(T.portrait(a, chd["sprite"], 40, circle=True), av.inflate(-6, -6).topleft)
+            pygame.draw.circle(surf, T.GREEN if talking else T.LINE_HI, av.center, 23, 3)
+            name = p["name"] + (" (you)" if me else "")
+            T.text(surf, T.body(15, True), T.fit(T.body(15, True), name, cell.right - av.right - 18),
+                   (av.right + 10, av.y + 2), T.TEXT)
             if p["pid"] == 0 and s.online:
-                draw_text(surf, a.font(19, True), "HOST", (row.right - 10, row.y + 4), GOLD, "topright")
-            elif s.online:
-                rd = p["ready"]
-                draw_text(surf, a.font(19, True), "READY" if rd else "not ready", (row.right - 10, row.y + 4),
-                          (120, 255, 140) if rd else (255, 150, 120), "topright")
-            if p["pid"] in pings:
-                draw_text(surf, a.font(17), f"{pings[p['pid']]} ms", (row.right - 10, row.y + 26), TEXT_DIM,
-                          "topright")
-            if p["pid"] in speaking:
-                pygame.draw.circle(surf, (120, 255, 140), (row.x + 44, row.y + 10), 6)
+                role = "Host" + (" · you" if me else "")
+            elif talking:
+                role = "speaking"
+            elif s.online and p["pid"] in self.app.voice.muted:
+                role = "muted"
+            elif p["pid"] in pings:
+                role = f"{pings[p['pid']]} ms"
+            else:
+                role = "you" if me else ""
+            T.text(surf, T.body(12), role, (av.right + 10, av.y + 24), T.MUTED)
+            T.text(surf, T.display(15), T.fit(T.display(15), chd["name"], cell.width - 28), (cell.x + 14, cell.y + 72),
+                   T.TEXT)
+            T.text(surf, T.body(12), C.WEAPONS[chd["weapon"]]["name"], (cell.x + 14, cell.y + 92), T.MUTED)
+            if s.online:
+                if p["pid"] == 0:
+                    badge, bg, fg = "HOST", T.GOLD_DIM, T.GOLD
+                elif p["ready"]:
+                    badge, bg, fg = "READY", T.GREEN_DIM, T.GREEN
+                else:
+                    badge, bg, fg = "PICKING", T.LINE, T.TEXT_2
+                bf = T.display(12)
+                br = pygame.Rect(cell.x + 14, cell.bottom - 30, bf.size(badge)[0] + 16, 20)
+                pygame.draw.rect(surf, bg, br)
+                T.text(surf, bf, badge, br.center, fg, "center")
             if s.mode == "host" and p["pid"] != 0:
-                kb = pygame.Rect(row.right - 92, row.y + 22, 24, 20)
-                self.ui.button(surf, kb, "x", lambda pid=p["pid"]: s.kick(pid), accent=(255, 100, 100), size=18)
-            if s.online and p["pid"] != s.local_pid:
+                self.ui.button(surf, pygame.Rect(cell.right - 34, cell.bottom - 32, 24, 24), "x",
+                               lambda pid=p["pid"]: s.kick(pid), accent=T.RED, size=18, color=T.RED)
+            if s.online and not me:
                 v = self.app.voice
                 muted = p["pid"] in v.muted
-                mb = pygame.Rect(row.right - 150, row.y + 22, 52, 20)
 
                 def toggle(pid=p["pid"]):
                     v.muted.symmetric_difference_update({pid})
-                self.ui.button(surf, mb, "muted" if muted else "mute", toggle,
-                               accent=(255, 150, 120) if muted else ACCENT, size=16, selected=muted)
-        if s.mode == "host":
-            ips = local_ips()
-            y = r.bottom + 6 if not s.online else r.y + 46 + slots * 52
-            txt = f"Your IP: {', '.join(ips[:2])}   port {s.host.port}"
-            draw_text(surf, a.font(20, True), txt, (r.x + 14, r.bottom - 22), (150, 220, 255))
+                self.ui.button(surf, pygame.Rect(cell.right - 94, cell.bottom - 32, 56, 24),
+                               "MUTED" if muted else "MUTE", toggle, accent=T.ORANGE if muted else T.GOLD, size=15,
+                               selected=muted)
+        if not s.online:
+            info = pygame.Rect(r.x + cw + gap, r.y + 28, r.width - cw - gap, ch_)
+            T.box(surf, info, T.SURF, T.LINE, 2)
+            lines = ["Solo run: downed means dead, but Death Defiance", "and the Spare Uniform still save you.",
+                     "Host co-op from the main menu to play with up to 8."]
+            for i, ln in enumerate(lines):
+                T.text(surf, T.body(15), ln, (info.x + 20, info.y + 22 + i * 26), T.TEXT_2)
 
     def draw_center(self, surf, r):
-        a = self.app.assets
-        for i, (key, label) in enumerate([("character", "CHARACTER"), ("mirror", "MIRROR OF ALLES")]):
-            self.ui.button(surf, pygame.Rect(r.x + i * 236, r.y, 230, 40), label,
-                           lambda k=key: setattr(self, "tab", k), selected=self.tab == key, size=24)
-        body = pygame.Rect(r.x, r.y + 48, r.width, r.height - 48)
-        panel(surf, body)
+        tabs = [("character", "YOUR CHARACTER"), ("mirror", "MIRROR OF ALLES")]
+        x = r.x
+        for key, label in tabs:
+            on = self.tab == key
+            lr = T.caps(surf, label, (x, r.y), T.GOLD if on else T.MUTED, 14)
+            if on:
+                pygame.draw.line(surf, T.GOLD, (lr.x, lr.bottom + 3), (lr.right, lr.bottom + 3), 2)
+            self.ui.regions.append((lr.inflate(10, 12), lambda k=key: setattr(self, "tab", k)))
+            x = lr.right + 28
+        body = pygame.Rect(r.x, r.y + 30, r.width, r.height - 30)
         if self.tab == "character":
             self.draw_characters(surf, body)
         else:
@@ -487,58 +677,96 @@ class LobbyScene(MenuScene):
     def draw_characters(self, surf, r):
         a = self.app.assets
         m = self.app.meta
+        n = len(C.CHARACTERS)
+        gap = 8
+        cw = (r.width - gap * (n - 1)) // n
+        mouse = self.ui.mouse()
         for i, ch in enumerate(C.CHARACTERS):
-            cell = pygame.Rect(r.x + 12 + (i % 3) * 150, r.y + 12 + (i // 3) * 104, 142, 96)
+            cell = pygame.Rect(r.x + i * (cw + gap), r.y, cw, 104)
             locked = ch["id"] not in m.unlocked
             sel = i == self.sel
-            panel(surf, cell, 200, ACCENT if sel else UI_EDGE, 8)
-            if sel:
-                pygame.draw.rect(surf, ACCENT, cell, 3, border_radius=8)
-            img = a.token(ch["sprite"], 66)
+            hover = cell.collidepoint(mouse)
+            T.box(surf, cell, T.GOLD_DIM if sel else (T.SURF_HI if hover else T.SURF),
+                  T.GOLD if sel else (T.LINE_HI if hover else T.LINE), 2)
+            img = T.portrait(a, ch["sprite"], 52, circle=True)
             if locked:
-                img = a.get(ch["sprite"], img.get_height(), variant="dark")
-            surf.blit(img, img.get_rect(midtop=(cell.centerx, cell.y + 4)))
-            draw_text(surf, a.font(18, True), ch["name"].split()[0] + " " + ch["name"].split()[-1],
-                      (cell.centerx, cell.bottom - 20), TEXT, "midtop")
+                img = img.copy()
+                img.fill((40, 40, 40, 255), special_flags=pygame.BLEND_RGBA_MULT)
+            pygame.draw.circle(surf, T.SURF_HI, (cell.centerx, cell.y + 38), 28)
+            surf.blit(img, img.get_rect(center=(cell.centerx, cell.y + 38)))
             if locked:
-                draw_text(surf, a.font(24, True), f"{ch['cost']} E", (cell.centerx, cell.y + 36), (210, 150, 255),
-                          "center")
+                T.text(surf, T.display(15), f"{ch['cost']}", (cell.centerx, cell.y + 38), T.VIOLET, "center")
+            label = C.WEAPONS[ch["weapon"]]["name"]
+            T.text(surf, T.body(12), T.fit(T.body(12), label, cw - 8), (cell.centerx, cell.bottom - 12),
+                   T.FAINT if locked else T.TEXT_2, "center")
             self.ui.regions.append((cell, lambda i=i: self.pick(i)))
-        ch = C.CHARACTERS[self.sel]
-        y = r.y + 336
-        big = a.token(ch["sprite"], 150)
-        surf.blit(big, big.get_rect(topleft=(r.x + 14, y)))
-        x = r.x + 176
-        draw_text(surf, a.font(30, True), ch["name"], (x, y), ACCENT)
-        draw_text(surf, a.font(24), ch["title"], (x, y + 30), TEXT_DIM)
-        for j, line in enumerate(wrap_text(a.font(22), ch["desc"], r.right - x - 12)):
-            draw_text(surf, a.font(22), line, (x, y + 60 + j * 22), TEXT)
+            if hover:
+                self.hover_char = (i, cell)
+        T.text(surf, T.body(13), "Hover a character for stats · click to pick · locked ones unlock with essence",
+               (r.x, r.y + 116), T.FAINT)
+
+    def draw_char_tooltip(self, surf, i, cell):
+        """Stats & abilities of the hovered character."""
+        m = self.app.meta
+        ch = C.CHARACTERS[i]
         w = C.WEAPONS[ch["weapon"]]
-        draw_text(surf, a.font(21), f"Gun: {w['name']} ({w['dmg']:g} dmg, mag {w['mag']})", (x, y + 132), TEXT_DIM)
+        sp = C.SPECIALS[ch["special"]]
+        locked = ch["id"] not in m.unlocked
+        tw, th = 420, 262
+        tip = pygame.Rect(0, 0, tw, th)
+        tip.midbottom = (cell.centerx, cell.y - 10)
+        tip.clamp_ip(pygame.Rect(16, 16, W - 32, H - 32))
+        T.box(surf, tip, T.BG_DEEP, T.GOLD, 2, 248)
+        por = pygame.Rect(tip.x + 16, tip.y + 16, 72, 72)
+        T.box(surf, por, T.SURF_HI, T.LINE_HI, 2)
+        surf.blit(T.portrait(self.app.assets, ch["sprite"], 68), por.inflate(-4, -4).topleft)
+        T.text(surf, T.display(22), T.fit(T.display(22), ch["name"], tw - 120), (por.right + 14, por.y), T.GOLD)
+        T.text(surf, T.body(14), ch.get("title", ""), (por.right + 14, por.y + 30), T.MUTED)
+        desc = ch.get("desc", "").split(" Special:")[0]
+        for j, ln in enumerate(T.wrap(T.body(13), desc, tw - (por.right + 14 - tip.x) - 16)[:2]):
+            T.text(surf, T.body(13), ln, (por.right + 14, por.y + 52 + j * 17), T.TEXT_2)
+        y = por.bottom + 14
+        rows = [("WEAPON", f"{w['name']}"),
+                ("", f"{w['dmg']:g} dmg" + (f" x{w['pellets']}" if w.get("pellets", 1) > 1 else "") +
+                 f" · {1 / w['delay']:.1f} shots/s · mag {w['mag']} · reload {w['reload']:g}s"),
+                ("SPECIAL", f"{sp['name']} (right mouse) · {sp['cd']:g}s cooldown")]
+        if " Special:" in ch.get("desc", ""):
+            rows.append(("", ch["desc"].split(" Special:")[1].split(" - ", 1)[-1].strip()))
         bonus = ", ".join((f"+{int(v * 100)}% {k}" if isinstance(v, float) and v < 1 else f"+{v:g} {k}")
-                          for k, v in ch["stats"].items())
-        draw_text(surf, a.font(21), bonus, (x, y + 156), (150, 220, 160))
-        if ch["id"] not in m.unlocked:
-            self.ui.button(surf, pygame.Rect(x, y + 186, 250, 40), f"UNLOCK ({ch['cost']} E)",
-                           lambda: self.pick(self.sel), enabled=m.essence >= ch["cost"], size=24)
+                          for k, v in ch.get("stats", {}).items())
+        rows.append(("BONUS", bonus or "none"))
+        for label, val in rows:
+            if label:
+                T.caps(surf, label, (tip.x + 16, y + 2), T.MUTED, 11, 0.12)
+            T.text(surf, T.body(14, bool(label)), T.fit(T.body(14), val, tw - 112), (tip.x + 96, y),
+                   T.TEXT if label else T.TEXT_2)
+            y += 22
+        if locked:
+            T.text(surf, T.body(14, True), f"Locked · {ch['cost']} essence (click twice to unlock)",
+                   (tip.x + 16, tip.bottom - 26), T.VIOLET)
 
     def draw_mirror(self, surf, r):
-        a = self.app.assets
         m = self.app.meta
-        draw_text(surf, a.font(22), "Permanent upgrades - they apply to YOUR character in co-op too.",
-                  (r.x + 14, r.y + 10), TEXT_DIM)
-        for i, up in enumerate(C.META_UPGRADES):
-            y = r.y + 44 + i * 66
+        T.text(surf, T.body(13), "Permanent upgrades. They apply to YOUR character in co-op too.", (r.x, r.y - 2),
+               T.FAINT)
+        ups = C.META_UPGRADES
+        cols = 2
+        gap = 10
+        cw = (r.width - gap) // cols
+        for i, up in enumerate(ups):
+            cell = pygame.Rect(r.x + (i % cols) * (cw + gap), r.y + 22 + (i // cols) * 62, cw, 54)
+            if cell.bottom > r.bottom + 30:
+                break
+            T.box(surf, cell)
             rank = m.upgrades.get(up["id"], 0)
-            draw_text(surf, a.font(26, True), up["name"], (r.x + 14, y + 4), TEXT)
-            draw_text(surf, a.font(21), up["desc"], (r.x + 14, y + 30), TEXT_DIM)
+            T.text(surf, T.body(15, True), up["name"], (cell.x + 14, cell.y + 7), T.TEXT)
+            T.text(surf, T.body(12), up["desc"], (cell.x + 14, cell.y + 29), T.MUTED)
             for k in range(len(up["costs"])):
-                col = (210, 150, 255) if k < rank else (60, 50, 80)
-                pygame.draw.rect(surf, col, (r.x + 200 + k * 20, y + 10, 14, 14), border_radius=3)
+                pygame.draw.rect(surf, T.VIOLET if k < rank else T.LINE_HI, (cell.x + 150 + k * 16, cell.y + 12, 11, 11))
             cost = m.upgrade_cost(up["id"])
-            br = pygame.Rect(r.right - 130, y + 8, 116, 40)
+            br = pygame.Rect(cell.right - 104, cell.y + 9, 92, 36)
             if cost is None:
-                draw_text(surf, a.font(24, True), "MAX", br.center, GOLD, "center")
+                T.text(surf, T.display(16), "MAX", br.center, T.GOLD, "center")
             else:
                 def buy(uid=up["id"]):
                     if m.buy_upgrade(uid):
@@ -548,44 +776,64 @@ class LobbyScene(MenuScene):
                             self.session.me["upgrades"] = dict(m.upgrades)
                     else:
                         self.say("Not enough essence")
-                self.ui.button(surf, br, f"{cost} E", buy, enabled=m.essence >= cost, size=24)
+                self.ui.button(surf, br, f"{cost} E", buy, enabled=m.essence >= cost, size=20, accent=T.VIOLET)
 
     def draw_right(self, surf, r):
         a = self.app.assets
         s = self.session
-        panel(surf, pygame.Rect(r.x, r.y, r.width, 250))
-        draw_text(surf, a.font(28, True), "DIFFICULTY", (r.x + 14, r.y + 10), TEXT)
-        for i, d in enumerate(C.DIFFICULTIES):
-            br = pygame.Rect(r.x + 14, r.y + 48 + i * 50, r.width - 28, 42)
-            can = s.mode != "client"
-            self.ui.button(surf, br, d["name"], lambda i=i: s.set_difficulty(i), enabled=can,
-                           selected=s.difficulty == i, accent=(120, 255, 140), size=26)
-        draw_text(surf, a.font(20), C.DIFFICULTIES[s.difficulty]["desc"], (r.x + 14, r.y + 206), TEXT_DIM)
-        info = pygame.Rect(r.x, r.y + 262, r.width, 220)
-        panel(surf, info)
-        lines = []
-        if s.mode == "solo":
-            lines = ["Solo run. Downed = dead,", "but Death Defiance and the", "Spare Uniform still save you."]
+        start_h = 64
+        y = r.y
+        if s.mode != "solo":
+            voice_h = 128
+            chat = pygame.Rect(r.x, y, r.width, r.height - start_h - voice_h - 24)
+            T.box(surf, chat)
+            T.caps(surf, "CHAT", (chat.x + 16, chat.y + 14), T.MUTED, 14)
+            s.chat.draw(surf, a, pygame.Rect(chat.x + 4, chat.y + 38, chat.width - 8, chat.height - 100), fade=False,
+                        max_lines=14)
+            T.text(surf, T.body(12), "Message (Enter)", (chat.x + 16, chat.bottom - 72), T.MUTED)
+            ib = pygame.Rect(chat.x + 14, chat.bottom - 52, chat.width - 28, 38)
+            if s.chat.typing:
+                s.chat.input.draw(surf, a, ib, "Say something...", 22)
+            else:
+                T.box(surf, ib, T.BG, T.LINE_HI, 1)
+                T.text(surf, T.body(14), "Say something...", (ib.x + 12, ib.centery), T.FAINT, "midleft")
+                self.ui.regions.append((ib, s.chat.open))
+            vr = pygame.Rect(r.x, chat.bottom + 12, r.width, voice_h)
+            T.box(surf, vr)
+            T.caps(surf, "VOICE", (vr.x + 16, vr.y + 14), T.MUTED, 14)
+            v = self.app.voice
+            st = self.app.meta.settings
+            on = st.get("voice_mode") != "off" and not v.error
+            T.text(surf, T.body(12, True), "Mic on" if on else ("Mic error" if v.error else "Mic off"),
+                   (vr.right - 16, vr.y + 14), T.GREEN if on else T.MUTED, "topright")
+            modes = [("ptt", f"Push ({st.get('ptt_key', 'v').upper()})"), ("open", "Open mic"), ("off", "Off")]
+            bw = (vr.width - 32 - 12) // 3
+            for i, (mode, label) in enumerate(modes):
+                self.ui.button(surf, pygame.Rect(vr.x + 16 + i * (bw + 6), vr.y + 42, bw, 36), label,
+                               lambda md=mode: self.set_voice_mode(md), selected=st.get("voice_mode") == mode,
+                               size=18)
+            T.text(surf, T.body(12), "Input", (vr.x + 16, vr.y + 98), T.MUTED, "midleft")
+            T.meter(surf, (vr.x + 60, vr.y + 94, vr.width - 76, 8), min(1.0, v.level / 0.5), T.GREEN, T.BG, T.LINE, 0)
         else:
-            lines = ["Co-op: shared gold, own items", "and boons. Downed players are", "revived by standing next to",
-                     "them. Everyone down = run over.", "Enemies scale with team size."]
-        if self.app.voice.settings.get("voice_mode") != "off" and s.online:
-            key = self.app.meta.settings.get("ptt_key", "v").upper()
-            mode = self.app.meta.settings.get("voice_mode")
-            lines.append("")
-            lines.append(f"Voice: {'hold ' + key if mode == 'ptt' else 'open mic'}")
-            if self.app.voice.error:
-                lines.append("Mic: unavailable (see settings)")
-        for i, line in enumerate(lines):
-            draw_text(surf, a.font(22), line, (info.x + 14, info.y + 14 + i * 26), TEXT_DIM)
-        br = pygame.Rect(r.x, r.bottom - 100, r.width, 90)
+            info = pygame.Rect(r.x, y, r.width, r.height - start_h - 12)
+            T.box(surf, info)
+            T.caps(surf, "HOW IT WORKS", (info.x + 16, info.y + 14), T.MUTED, 14)
+            lines = ["Clear rooms, open chests and visit", "shops and shrines. Beat 3 bosses",
+                     "per floor across 5 floors.", "", "Press M in a run for the map", "and every upgrade you own.",
+                     "", f"Difficulty: {C.DIFFICULTIES[s.difficulty]['name']}",
+                     C.DIFFICULTIES[s.difficulty]["desc"]]
+            fy = info.y + 44
+            for ln in lines:
+                for sub in T.wrap(T.body(14), ln, info.width - 32) or [""]:
+                    T.text(surf, T.body(14), sub, (info.x + 16, fy), T.TEXT_2)
+                    fy += 20
+        br = pygame.Rect(r.x, r.bottom - start_h, r.width, start_h)
         if s.mode == "client":
             ready = s.me["ready"] if s.me else False
             self.ui.button(surf, br, "READY!" if not ready else "UNREADY", self.start,
-                           accent=(120, 255, 140) if not ready else (255, 150, 120), size=40, selected=ready)
+                           accent=T.GREEN if not ready else T.ORANGE, size=30, primary=not ready, selected=ready)
         else:
-            label = "START RUN" if s.mode == "solo" else "START GAME"
-            self.ui.button(surf, br, label, self.start, accent=(120, 255, 140), size=40)
+            self.ui.button(surf, br, "START RUN", self.start, size=30, primary=True)
 
     # --------------------------------------------------------------- cheats
     def draw_cheats(self, surf):

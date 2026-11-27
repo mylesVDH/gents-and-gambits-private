@@ -3,15 +3,14 @@ import time
 import pygame
 from .settings import TEXT, TEXT_DIM, UI_EDGE, UI_PANEL, W
 from .util import draw_text, wrap_text
+from . import theme as T
 
-ACCENT = (255, 215, 90)
+ACCENT = T.GOLD
 
 
 def panel(surf, rect, alpha=225, edge=UI_EDGE, radius=10):
-    s = pygame.Surface(rect.size, pygame.SRCALPHA)
-    pygame.draw.rect(s, (*UI_PANEL, alpha), s.get_rect(), border_radius=radius)
-    surf.blit(s, rect.topleft)
-    pygame.draw.rect(surf, edge, rect, 2, border_radius=radius)
+    """Flat square panel in the void-arcade style (radius kept for old call sites, ignored)."""
+    T.box(surf, rect, T.SURF, T.LINE if edge == UI_EDGE else edge, 2, max(alpha, 200))
 
 
 class UI:
@@ -30,22 +29,30 @@ class UI:
     def mouse(self):
         return pygame.mouse.get_pos()
 
-    def button(self, surf, rect, label, action, enabled=True, accent=ACCENT, size=28, selected=False, icon=None):
-        a = self.app.assets
+    def button(self, surf, rect, label, action, enabled=True, accent=ACCENT, size=28, selected=False, icon=None,
+               primary=False, color=None, hint=None):
+        """Flat square button. primary: filled with the accent (PLAY / START RUN). color: label colour.
+        hint: small right-aligned text (key hint like ENTER)."""
         hover = rect.collidepoint(self.mouse()) and enabled
-        edge = accent if (hover or selected) else UI_EDGE
-        panel(surf, rect, 240 if hover else 215, edge)
-        if selected:
-            pygame.draw.rect(surf, accent, rect, 3, border_radius=10)
-        if hover:
-            glow = pygame.Surface(rect.size, pygame.SRCALPHA)
-            glow.fill((*accent, 28))
-            surf.blit(glow, rect.topleft)
+        if primary and enabled:
+            fill = tuple(min(255, c + 18) for c in accent) if hover else accent
+            T.box(surf, rect, fill, accent, 2)
+            fg = T.BG
+        else:
+            fill = tuple(c // 6 for c in accent) if selected else (T.SURF_HI if hover else T.SURF)
+            T.box(surf, rect, fill, accent if (selected or hover) else T.LINE_HI, 2)
+            fg = (color or (accent if selected else T.TEXT)) if enabled else T.FAINT
+        f = T.display(max(11, int(size * 0.72)))
         x = rect.centerx
         if icon is not None:
             surf.blit(icon, icon.get_rect(midleft=(rect.x + 10, rect.centery)))
             x += icon.get_width() // 2
-        draw_text(surf, a.font(size, True), label, (x, rect.centery), TEXT if enabled else TEXT_DIM, "center")
+        if hint:
+            T.text(surf, T.display(max(11, int(size * 0.72)), True), label, (rect.x + 18, rect.centery), fg, "midleft")
+            T.text(surf, T.body(13, True), hint, (rect.right - 16, rect.centery), fg if primary else T.MUTED,
+                   "midright")
+        else:
+            T.text(surf, f, T.fit(f, label, rect.width - 12), (x, rect.centery), fg, "center")
         if enabled:
             self.regions.append((rect, action))
         if hover and self.last_hot != id(action) and enabled:
@@ -59,19 +66,20 @@ class UI:
             draw_text(surf, a.font(24), label, (rect.x, rect.y - 24), TEXT)
             draw_text(surf, a.font(22, True), fmt.format(value), (rect.right, rect.y - 24), ACCENT, "topright")
         track = pygame.Rect(rect.x, rect.centery - 4, rect.width, 8)
-        pygame.draw.rect(surf, (40, 36, 56), track, border_radius=4)
+        pygame.draw.rect(surf, T.LINE, track)
         if meter is not None:
             m = track.copy()
             m.width = int(track.width * max(0.0, min(1.0, meter)))
-            pygame.draw.rect(surf, (90, 220, 110), m, border_radius=4)
+            pygame.draw.rect(surf, T.GREEN, m)
         k = (value - lo) / (hi - lo)
         fill = track.copy()
         fill.width = int(track.width * k)
         if meter is None:
-            pygame.draw.rect(surf, ACCENT, fill, border_radius=4)
-        knob = (int(track.x + track.width * k), track.centery)
-        pygame.draw.circle(surf, (20, 18, 28), knob, 11)
-        pygame.draw.circle(surf, ACCENT, knob, 9)
+            pygame.draw.rect(surf, ACCENT, fill)
+        knob = pygame.Rect(0, 0, 14, 22)
+        knob.center = (int(track.x + track.width * k), track.centery)
+        pygame.draw.rect(surf, T.BG, knob.inflate(4, 4))
+        pygame.draw.rect(surf, ACCENT, knob)
 
         def drag(pos):
             kk = max(0.0, min(1.0, (pos[0] - track.x) / track.width))
@@ -82,8 +90,10 @@ class UI:
         a = self.app.assets
         draw_text(surf, a.font(24), label, (rect.x, rect.centery), TEXT, "midleft")
         sw = pygame.Rect(rect.right - 56, rect.centery - 13, 56, 26)
-        pygame.draw.rect(surf, (90, 200, 110) if value else (60, 55, 80), sw, border_radius=13)
-        pygame.draw.circle(surf, (240, 240, 245), (sw.right - 13 if value else sw.x + 13, sw.centery), 10)
+        T.box(surf, sw, T.GREEN_DIM if value else T.BG, T.GREEN if value else T.LINE_HI, 2)
+        k = pygame.Rect(0, 0, 18, 18)
+        k.center = (sw.right - 14 if value else sw.x + 14, sw.centery)
+        pygame.draw.rect(surf, T.GREEN if value else T.MUTED, k)
         self.regions.append((rect, lambda: on_change(not value)))
 
     def cycle(self, surf, rect, options, current, on_change, label, names=None):
@@ -165,10 +175,10 @@ class TextInput:
         return None
 
     def draw(self, surf, assets, rect, placeholder="", size=26):
-        panel(surf, rect, 235, ACCENT if self.active else UI_EDGE, 8)
-        f = assets.font(size)
+        T.box(surf, rect, T.BG, ACCENT if self.active else T.LINE_HI, 2 if self.active else 1)
+        f = T.body(max(12, int(size * 0.62)))
         txt = self.text or placeholder
-        col = TEXT if self.text else TEXT_DIM
+        col = T.TEXT if self.text else T.FAINT
         img = f.render(txt, True, col)
         clip = rect.inflate(-16, 0)
         x = clip.x
@@ -179,7 +189,7 @@ class TextInput:
         surf.blit(img, (x, rect.centery - img.get_height() // 2))
         if self.active and int(time.time() * 2) % 2 == 0:
             cx = x + (f.size(self.text)[0] if self.text else 0) + 2
-            pygame.draw.line(surf, TEXT, (cx, rect.y + 8), (cx, rect.bottom - 8), 2)
+            pygame.draw.line(surf, T.TEXT, (cx, rect.y + 8), (cx, rect.bottom - 8), 2)
         surf.set_clip(prev)
 
 
@@ -237,15 +247,15 @@ class Chat:
         shown = self.lines[-max_lines:]
         if fade and not self.typing:
             shown = [ln for ln in shown if now - ln[3] < 9]
-        if self.typing or not fade:
-            panel(surf, rect, 170, UI_EDGE, 8)
-        f = assets.font(22)
-        y = rect.bottom - (40 if self.typing or not fade else 8)
+        if self.typing and fade:
+            T.box(surf, rect, T.BG_DEEP, T.LINE_HI, 1, 200)
+        f = T.body(14)
+        y = rect.bottom - (40 if self.typing and fade else 8)
         for name, text, col, t in reversed(shown):
             alpha = 255 if (self.typing or not fade) else int(255 * max(0, min(1, (9 - (now - t)) / 1.5)))
             full = f"{name}: {text}" if name else text
             for line in reversed(wrap_text(f, full, rect.width - 20)):
-                y -= 22
+                y -= 19
                 if y < rect.y + 4:
                     break
                 img = f.render(line, True, col)
@@ -254,6 +264,6 @@ class Chat:
                 sh.set_alpha(alpha)
                 surf.blit(sh, (rect.x + 11, y + 1))
                 surf.blit(img, (rect.x + 10, y))
-        if self.typing:
+        if self.typing and fade:
             self.input.draw(surf, assets, pygame.Rect(rect.x + 6, rect.bottom - 36, rect.width - 12, 30),
                             "Type a message... (ENTER send, ESC cancel)", 22)

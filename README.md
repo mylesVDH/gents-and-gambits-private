@@ -1,4 +1,4 @@
-# ALLES OR NOTHING
+# Gents & Gambits
 
 A top-down twin-stick roguelite in Python/pygame-ce, built from the ALLES sprite pack, with up to **8-player
 online co-op**, voice chat and a final boss ported from *Five Nights at SWD4*.

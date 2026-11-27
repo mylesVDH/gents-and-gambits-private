@@ -381,9 +381,10 @@ ELITES = {
 }
 
 DIFFICULTIES = [
-    dict(name="Recess", mult=0.75, desc="Relaxed. Difficulty ramps slowly."),
-    dict(name="Class", mult=1.0, desc="The intended experience."),
-    dict(name="Detention", mult=1.45, desc="Enemies scale fast. Bring snacks."),
+    dict(name="Easy", mult=0.75, desc="Relaxed. Difficulty ramps slowly."),
+    dict(name="Medium", mult=1.0, desc="The intended experience."),
+    dict(name="Hard", mult=1.45, desc="Enemies scale fast. Bring snacks."),
+    dict(name="D Mode", mult=2.0, desc="Everything scales brutally. No mercy, no excuses."),
 ]
 
 DIFF_LABELS = [(1.0, "CHILL", (120, 220, 140)), (1.6, "WARM", (190, 220, 100)), (2.2, "SPICY", (240, 200, 80)),

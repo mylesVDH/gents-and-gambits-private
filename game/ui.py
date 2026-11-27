@@ -1,211 +1,257 @@
-"""HUD, minimap, boon picker, pause and map overlays."""
+"""HUD, minimap, upgrade picker, pause and the M map/upgrades screen (void-arcade theme, see theme.py)."""
 import math
 import pygame
-from .settings import W, H, ROOM, ROOM_OUTER, GOLD, TEXT, TEXT_DIM, UI_PANEL, UI_EDGE, BOON_RARITY, RARITY_COL
-from .util import draw_text, wrap_text
+from .settings import W, H, ROOM, ROOM_OUTER, BOON_RARITY, RARITY_COL
+from .util import draw_text
 from .entities import draw_item_icon
 from . import content as C
+from . import theme as T
+
+BAND_H = ROOM_OUTER.top - 2  # the strip above the room
 
 
-def panel(surf, rect, alpha=220, edge=UI_EDGE, radius=10):
-    s = pygame.Surface(rect.size, pygame.SRCALPHA)
-    pygame.draw.rect(s, (*UI_PANEL, alpha), s.get_rect(), border_radius=radius)
-    surf.blit(s, rect.topleft)
-    pygame.draw.rect(surf, edge, rect, 2, border_radius=radius)
+def panel(surf, rect, alpha=220, edge=None, radius=0):
+    T.box(surf, rect, T.SURF, edge or T.LINE, 2, alpha)
 
 
-def bar(surf, rect, frac, col, back=(30, 10, 15)):
-    pygame.draw.rect(surf, back, rect, border_radius=4)
-    if frac > 0:
-        r = rect.copy()
-        r.width = max(1, int(rect.width * min(1.0, frac)))
-        pygame.draw.rect(surf, col, r, border_radius=4)
+def bar(surf, rect, frac, col, back=T.BG):
+    T.meter(surf, rect, frac, col, back, width=0)
 
 
-def cooldown_icon(surf, assets, center, radius, frac_ready, label, key, col):
-    x, y = center
-    pygame.draw.circle(surf, (20, 18, 28), center, radius + 3)
-    pygame.draw.circle(surf, col if frac_ready >= 1 else tuple(c // 3 for c in col), center, radius)
+def _engine(run):
+    return getattr(run, "final", None) or getattr(run, "final_view", None)
+
+
+def _hp_block(surf, run, p):
+    """Bottom-left: portrait, HP bar, Celestial shields, resources."""
+    a = run.assets
+    x0, y1 = 20, H - 16
+    port = pygame.Rect(x0, y1 - 62, 62, 62)
+    T.box(surf, port, T.SURF_HI, T.GOLD, 2, 235)
+    tok = T.portrait(a, p.sprite, 58)
+    surf.blit(tok, tok.get_rect(center=port.center))
+    hp = pygame.Rect(port.right + 12, port.y + 2, 270, 24)
+    total = p.max_hp + p.stats["shield"]
+    pygame.draw.rect(surf, T.BG, hp)
+    inner = hp.inflate(-4, -4)
+    hp_w = int(inner.width * p.max_hp / total)
+    r = pygame.Rect(inner.x, inner.y, int(hp_w * max(0, p.hp) / p.max_hp), inner.h)
+    pygame.draw.rect(surf, T.HP_RED, r)
+    if p.stats["shield"] > 0:
+        sw = int((inner.width - hp_w) * p.shield_hp / p.stats["shield"])
+        pygame.draw.rect(surf, (90, 160, 255), (inner.x + hp_w, inner.y, sw, inner.h))
+    if p.barrier > 0:
+        pygame.draw.rect(surf, T.GOLD, (inner.x, inner.y, int(inner.width * min(1, p.barrier / total)), 4))
+    pygame.draw.rect(surf, T.LINE_HI, hp, 2)
+    txt = f"{int(max(0, p.hp))} / {p.max_hp}" + (f"  +{int(p.shield_hp)}" if p.stats["shield"] else "")
+    T.text(surf, T.body(14, True), txt, hp.center, T.TEXT, "center")
+    for i in range(getattr(p, "hit_shield", 0)):
+        cx, cy = hp.right + 14 + i * 22, hp.centery
+        pts = [(cx, cy - 11), (cx + 9, cy - 6), (cx + 7, cy + 10), (cx - 7, cy + 10), (cx - 9, cy - 6)]
+        pygame.draw.polygon(surf, T.PINK, pts)
+        pygame.draw.polygon(surf, (255, 221, 244), pts, 2)
+    res = [(T.GOLD, "circle", p.gold), ((207, 199, 220), "square", p.keys), ((140, 200, 255), "blank", p.blanks),
+           (T.VIOLET, "diamond", p.essence)]
+    if p.defiance:
+        res.append((T.RED, "heart", p.defiance))
+    x, y = hp.x, hp.bottom + 10
+    f = T.body(16, True)
+    for col, shape, val in res:
+        c = (x + 7, y + 10)
+        if shape == "circle":
+            pygame.draw.circle(surf, col, c, 7)
+        elif shape == "square":
+            pygame.draw.rect(surf, col, (c[0] - 6, c[1] - 6, 12, 12))
+        elif shape == "blank":
+            pygame.draw.circle(surf, col, c, 7, 3)
+        elif shape == "diamond":
+            pygame.draw.polygon(surf, col, [(c[0], c[1] - 8), (c[0] + 7, c[1]), (c[0], c[1] + 8), (c[0] - 7, c[1])])
+        else:
+            pygame.draw.polygon(surf, col, [(c[0], c[1] + 7), (c[0] - 7, c[1] - 1), (c[0] - 4, c[1] - 6),
+                                            (c[0], c[1] - 3), (c[0] + 4, c[1] - 6), (c[0] + 7, c[1] - 1)])
+        rr = T.text(surf, f, str(val), (x + 18, y), T.TEXT)
+        x = rr.right + 16
+    return port.y
+
+
+def _ability_tile(surf, rect, frac_ready, key, name, icon=None, col=T.ORANGE):
+    T.box(surf, rect, T.BG, T.LINE_HI if frac_ready < 1 else col, 2, 225)
+    if icon is not None:
+        surf.blit(icon, icon.get_rect(center=(rect.centerx, rect.centery - 6)))
+    else:
+        T.text(surf, T.display(20), name[:2].upper(), (rect.centerx, rect.centery - 6), col, "center")
+    T.text(surf, T.body(11), T.fit(T.body(11), name, rect.width - 6), (rect.centerx, rect.bottom - 5), T.TEXT_2,
+           "midbottom")
     if frac_ready < 1:
-        pts = [center]
-        steps = 24
-        for i in range(steps + 1):
-            a = -math.pi / 2 + math.tau * frac_ready * i / steps
-            pts.append((x + math.cos(a) * radius, y + math.sin(a) * radius))
-        if len(pts) > 2:
-            pygame.draw.polygon(surf, col, pts)
-    pygame.draw.circle(surf, (230, 230, 240), center, radius, 2)
-    draw_text(surf, assets.font(20, True), label, (x, y), (15, 15, 20), "center", shadow=False)
-    draw_text(surf, assets.font(18, True), key, (x, y + radius + 10), TEXT, "center")
+        sh = pygame.Surface((rect.width - 4, int((rect.height - 4) * (1 - frac_ready))), pygame.SRCALPHA)
+        sh.fill((8, 5, 12, 170))
+        surf.blit(sh, (rect.x + 2, rect.y + 2))
+    T.key_badge(surf, (rect.right - 3, rect.y + 3), key, T.GOLD, 17, "topright")
+
+
+def _abilities(surf, run, p, top):
+    """Above the HP block: special (RMB), active item (Q) and dash charges."""
+    a = run.assets
+    y = top - 12 - 64
+    sp = C.SPECIALS[p.special]
+    _ability_tile(surf, pygame.Rect(20, y, 64, 64), 1 - p.special_cd / sp["cd"], "RMB", sp["name"])
+    x = 96
+    if p.active:
+        ad = C.ACTIVES[p.active]
+        icon = pygame.Surface((36, 36), pygame.SRCALPHA)
+        draw_item_icon(icon, a, p.active, (18, 18), 30)
+        _ability_tile(surf, pygame.Rect(x, y, 64, 64), 1 - p.active_cd / ad["cd"], "Q", ad["name"], icon, T.RED)
+        x += 76
+    T.caps(surf, "DASH", (x, y + 30), T.MUTED, 12, 0.12)
+    for i in range(int(p.stats["dash"])):
+        fill = min(1.0, max(0.0, p.dash_charges - i))
+        r = pygame.Rect(x + i * 28, y + 48, 24, 10)
+        pygame.draw.rect(surf, T.LINE, r)
+        if fill > 0:
+            rr = r.copy()
+            rr.width = int(r.width * fill)
+            pygame.draw.rect(surf, T.CYAN if fill >= 1 else (70, 120, 140), rr)
+
+
+def _weapon_block(surf, run, p):
+    a = run.assets
+    w = p.weapon
+    wr = pygame.Rect(W - 20 - 240, H - 16 - 72, 240, 72)
+    T.box(surf, wr, T.BG, T.LINE_HI, 2, 225)
+    T.text(surf, T.display(19), T.fit(T.display(19), w.name, 150), (wr.x + 14, wr.y + 10), T.TEXT)
+    mag_n = w.mag_size(p)
+    reserve = "∞" if w.ammo is None else str(w.ammo)
+    T.text(surf, T.body(14), f"{w.mag_left} / {mag_n} · {reserve}", (wr.right - 12, wr.y + 13), T.TEXT_2, "topright")
+    pips = pygame.Rect(wr.x + 14, wr.y + 40, wr.width - 28, 8)
+    n = max(1, min(mag_n, 24))
+    gap = 3
+    pw = (pips.width - gap * (n - 1)) / n
+    filled = round(w.mag_left * n / max(1, mag_n))
+    for i in range(n):
+        pygame.draw.rect(surf, T.GOLD if i < filled else T.LINE_HI, (int(pips.x + i * (pw + gap)), pips.y,
+                                                                        max(2, int(pw)), 8))
+    if w.reload_t > 0:
+        T.meter(surf, (wr.x + 14, wr.bottom - 14, pips.width, 6), 1 - w.reload_t / w.d["reload"], T.TEXT,
+                T.LINE, 0)
+        T.text(surf, T.display(13), "RELOADING", (wr.right - 12, wr.bottom - 18), T.ORANGE, "bottomright")
+    for i, _ in enumerate(p.weapons):
+        pygame.draw.rect(surf, T.GOLD if i == p.cur else T.LINE_HI, (wr.x + 14 + i * 14, wr.bottom - 12, 10, 4))
+    # god upgrades owned, as coloured squares above the weapon
+    gods = []
+    for bid in getattr(p, "boons", {}):
+        g = C.BOONS.get(bid, {}).get("god")
+        if g and g not in gods:
+            gods.append(g)
+    for i, g in enumerate(gods[:8]):
+        col = C.GODS[g]["color"]
+        r = pygame.Rect(wr.right - 26 - i * 32, wr.y - 34, 26, 26)
+        T.box(surf, r, tuple(c // 5 for c in col), col, 2)
+        tok = T.portrait(run.assets, C.GODS[g]["sprite"], 22)
+        surf.blit(tok, tok.get_rect(center=r.center))
+
+
+def _boss_bar(surf, run, bosses):
+    eng = _engine(run)
+    marks, phase_txt = [], None
+    if eng is not None and type(eng).__name__ == "CelestialEngine":
+        marks = [0.85, 0.55, 0.30]
+        phase_txt = {1: "phase 1", 2: "phase 1.2", 3: "phase 1.6", 4: "phase 2"}.get(getattr(eng, "phase", 1))
+    elif eng is not None and getattr(eng, "phase", None):
+        phase_txt = f"phase {eng.phase}"
+    n = len(bosses)
+    total_w = 640
+    gap = 24
+    bw = (total_w - gap * (n - 1)) // n
+    x = W // 2 - total_w // 2
+    for b in bosses:
+        r = pygame.Rect(x, 44, bw, 16)
+        name = T.caps(surf, b.name, (r.centerx, 14), T.TEXT, 17 if n == 1 else 14, 0.12, "midtop")
+        if phase_txt and n == 1:
+            T.text(surf, T.body(13), phase_txt, (name.right + 12, name.y + 3), T.PINK_SOFT)
+        col = T.PINK if eng is not None and type(eng).__name__ == "CelestialEngine" else T.HP_RED
+        T.meter(surf, r, b.hp / max(1, b.max_hp), col, T.BG, T.LINE_HI, 2)
+        for m in marks:
+            mx = r.x + int(r.width * m)
+            pygame.draw.line(surf, T.TEXT, (mx, r.y - 4), (mx, r.bottom + 3), 2)
+        x += bw + gap
+
+
+def _depth_panel(surf, run, in_final):
+    lab = run.diff_label()
+    dr = pygame.Rect(W - 20 - 232, 6, 232, BAND_H - 10)
+    T.box(surf, dr, T.BG, T.GOLD, 2, 235)
+    depth = "FINAL" if in_final else run.depth_text()
+    T.text(surf, T.display(22), depth, (dr.x + 12, dr.y + 4), T.TEXT)
+    T.text(surf, T.display(14), lab[1], (dr.right - 12, dr.y + 9), lab[2], "topright")
+    name = "ALI SHALILEH" if in_final else run.floor_def["name"]
+    sub = "" if in_final else f" · Sub {run.sub + 1} of {C.SUBFLOORS}"
+    T.text(surf, T.body(12), T.fit(T.body(12), name + sub + (f" · L{run.loop}" if run.loop else ""), dr.width - 24),
+           (dr.x + 12, dr.y + 31), T.TEXT_2)
+    nf, ns = len(C.FLOORS), C.SUBFLOORS
+    cur = run.floor_idx * ns + run.sub
+    seg = (dr.width - 24 - (nf - 1) * 4) / nf
+    for fi in range(nf):
+        fx = dr.x + 12 + fi * (seg + 4)
+        for si in range(ns):
+            idx = fi * ns + si
+            col = T.GOLD if idx < cur else (T.PINK if idx == cur else T.LINE_HI)
+            if idx == cur and int(pygame.time.get_ticks() / 400) % 2:
+                col = T.PINK_SOFT
+            sw = (seg - 2 * (ns - 1)) / ns
+            pygame.draw.rect(surf, col, (int(fx + si * (sw + 2)), dr.bottom - 11, max(2, int(sw)), 5))
 
 
 def draw_hud(surf, run):
     a = run.assets
     p = run.player
     in_final = getattr(run.room, "kind", "") == "final"
-    f_small = a.font(20)
-    f_med = a.font(24, True)
-    f_big = a.font(30, True)
-    # top bar
-    pygame.draw.rect(surf, (14, 12, 20), (0, 0, W, ROOM_OUTER.top - 2))
-    portrait = a.token(p.sprite, 60)
-    surf.blit(portrait, portrait.get_rect(center=(38, 37)))
-    # health
-    hp_rect = pygame.Rect(76, 10, 300, 22)
-    total = p.max_hp + p.stats["shield"]
-    pygame.draw.rect(surf, (40, 12, 18), hp_rect, border_radius=5)
-    hp_w = int(hp_rect.width * p.max_hp / total)
-    bar(surf, pygame.Rect(hp_rect.x, hp_rect.y, hp_w, hp_rect.h), max(0, p.hp) / p.max_hp, (220, 50, 60),
-        (60, 18, 24))
-    if p.stats["shield"] > 0:
-        bar(surf, pygame.Rect(hp_rect.x + hp_w, hp_rect.y, hp_rect.width - hp_w, hp_rect.h),
-            p.shield_hp / p.stats["shield"], (90, 160, 255), (20, 30, 60))
-    if p.barrier > 0:
-        br = pygame.Rect(hp_rect.x, hp_rect.y, int(hp_rect.width * min(1, p.barrier / total)), 6)
-        pygame.draw.rect(surf, (255, 220, 90), br, border_radius=3)
-    pygame.draw.rect(surf, (230, 230, 240), hp_rect, 2, border_radius=5)
-    hp_txt = f"{int(max(0, p.hp))}/{p.max_hp}" + (f" +{int(p.shield_hp)}" if p.stats["shield"] else "")
-    for i in range(getattr(p, "hit_shield", 0)):
-        cx = hp_rect.right + 16 + i * 22
-        pts = [(cx, hp_rect.y), (cx + 9, hp_rect.y + 5), (cx + 7, hp_rect.bottom), (cx - 7, hp_rect.bottom),
-               (cx - 9, hp_rect.y + 5)]
-        pygame.draw.polygon(surf, (255, 90, 200), pts)
-        pygame.draw.polygon(surf, (255, 220, 245), pts, 2)
-    draw_text(surf, f_small, hp_txt, hp_rect.center, TEXT, "center")
-    # resources
-    x = 78
-    y = 46
-    res = [("$", f"{p.gold}", GOLD), ("K", f"{p.keys}", (230, 230, 240)), ("B", f"{p.blanks}", (140, 200, 255)),
-           ("E", f"{p.essence}", (200, 130, 255))]
-    if p.defiance:
-        res.append(("DD", f"{p.defiance}", (255, 120, 120)))
-    for icon, val, col in res:
-        pygame.draw.circle(surf, col, (x + 8, y + 9), 9)
-        draw_text(surf, a.font(17, True), icon, (x + 8, y + 9), (20, 20, 20), "center", shadow=False)
-        r = draw_text(surf, f_med, val, (x + 22, y), TEXT)
-        x = r.right + 16
-    # items strip
-    ix, iy = 400, 8
-    per_row = 15
-    for i, iid in enumerate(p.item_order):
-        if i >= per_row * 2:
-            draw_text(surf, a.font(20, True), f"+{len(p.item_order) - i}", (ix + per_row * 27, iy + 43), TEXT,
-                      "midleft")
-            break
-        cx = ix + (i % per_row) * 27
-        cy = iy + 13 + (i // per_row) * 30
-        draw_item_icon(surf, a, iid, (cx, cy), 22)
-        n = p.items.get(iid, 0)
-        if n > 1:
-            draw_text(surf, a.font(16, True), f"x{n}", (cx + 12, cy + 12), TEXT, "bottomright")
-    if not p.item_order:
-        draw_text(surf, f_small, "No items yet - clear rooms, open chests, visit shops", (ix, 26), TEXT_DIM)
-    # depth (floor + subfloor) instead of a timer
-    lab = run.diff_label()
-    dr = pygame.Rect(W - 258, 6, 250, 62)
-    panel(surf, dr, 230, lab[2])
-    depth = "FINAL" if in_final else run.depth_text()
-    draw_text(surf, f_big, depth, (dr.x + 12, dr.y + 7), TEXT)
-    draw_text(surf, f_med, lab[1], (dr.right - 12, dr.y + 10), lab[2], "topright")
-    # progress pips: every subfloor of every floor
-    nf, ns = len(C.FLOORS), C.SUBFLOORS
-    cur = run.floor_idx * ns + run.sub
-    pw = (dr.width - 24 - (nf - 1) * 6) / (nf * ns)
-    x = dr.x + 12
-    for fi in range(nf):
-        for si in range(ns):
-            idx = fi * ns + si
-            col = lab[2] if idx < cur else ((255, 255, 255) if idx == cur else (50, 45, 62))
-            if idx == cur and int(pygame.time.get_ticks() / 400) % 2:
-                col = lab[2]
-            pygame.draw.rect(surf, col, (int(x), dr.bottom - 15, max(2, int(pw) - 2), 7), border_radius=2)
-            x += pw
-        x += 6
-    name = "ALI SHALILEH - ENRAGED" if in_final else run.floor_def["name"]
-    draw_text(surf, f_small, f"{name}" + (f"  -  Sub {run.sub + 1}/{ns}" if not in_final else "")
-              + (f"  L{run.loop}" if run.loop else ""), (dr.x - 14, dr.y + 22), TEXT_DIM, "topright")
-
-    if not in_final:
-        draw_minimap(surf, run, pygame.Rect(W - 196, ROOM_OUTER.top + 44, 160, 104), small=True)
-
-    # bottom-left: abilities
-    bx, by = ROOM.left + 34, ROOM.bottom - 34
-    sp = C.SPECIALS[p.special]
-    cooldown_icon(surf, a, (bx, by), 22, 1 - p.special_cd / sp["cd"], "RMB", sp["name"][:12], (255, 170, 80))
-    if p.active:
-        ad = C.ACTIVES[p.active]
-        cooldown_icon(surf, a, (bx + 80, by), 22, 1 - p.active_cd / ad["cd"], "Q", ad["name"][:12], (255, 140, 40))
-    # dash pips
-    dx = bx + (160 if p.active else 80)
-    for i in range(int(p.stats["dash"])):
-        fill = min(1.0, max(0.0, p.dash_charges - i))
-        r = pygame.Rect(dx + i * 22, by - 8, 18, 18)
-        pygame.draw.rect(surf, (25, 25, 40), r, border_radius=4)
-        if fill > 0:
-            rr = r.copy()
-            rr.height = int(18 * fill)
-            rr.bottom = r.bottom
-            pygame.draw.rect(surf, (140, 200, 255) if fill >= 1 else (70, 100, 140), rr, border_radius=4)
-        pygame.draw.rect(surf, (200, 220, 255), r, 2, border_radius=4)
-    draw_text(surf, a.font(18, True), "DASH", (dx, by + 20), TEXT)
-
-    # bottom-right: weapon
-    w = p.weapon
-    wr = pygame.Rect(ROOM.right - 290, ROOM.bottom - 86, 280, 76)
-    panel(surf, wr, 190)
-    draw_item_icon(surf, a, w.id, (wr.x + 40, wr.centery), 54, "weapon")
-    draw_text(surf, f_med, w.name, (wr.x + 80, wr.y + 8), TEXT)
-    mag = f"{w.mag_left}/{w.mag_size(p)}"
-    reserve = "inf" if w.ammo is None else str(w.ammo)
-    draw_text(surf, f_med, f"{mag}   |  {reserve}", (wr.x + 80, wr.y + 34), (230, 220, 160))
-    if w.reload_t > 0:
-        bar(surf, pygame.Rect(wr.x + 80, wr.bottom - 12, 180, 6), 1 - w.reload_t / w.d["reload"], (255, 255, 255))
-        draw_text(surf, a.font(18, True), "RELOADING", (wr.right - 10, wr.y + 10), (255, 200, 120), "topright")
-    for i, ow in enumerate(p.weapons):
-        col = (255, 230, 120) if i == p.cur else (90, 90, 110)
-        pygame.draw.rect(surf, col, (wr.x + 80 + i * 26, wr.bottom - 26, 20, 8), border_radius=3)
-
-    # boss bars
+    # top band
+    pygame.draw.rect(surf, T.BG_DEEP, (0, 0, W, BAND_H))
+    pygame.draw.line(surf, T.LINE, (0, BAND_H - 1), (W, BAND_H - 1))
     bosses = [e for e in run.enemies if e.boss and not e.dead and e.spawn_t <= 0]
-    for i, b in enumerate(bosses):
-        br = pygame.Rect(W // 2 - 300, ROOM.bottom - 40 - i * 34, 600, 18)
-        pygame.draw.rect(surf, (0, 0, 0), br.inflate(6, 6), border_radius=6)
-        bar(surf, br, b.hp / b.max_hp, (220, 40, 60), (50, 10, 15))
-        draw_text(surf, f_med, b.name.upper(), (br.centerx, br.y - 4), TEXT, "midbottom")
+    if bosses:
+        _boss_bar(surf, run, bosses[:3])
+    else:
+        T.caps(surf, run.floor_def["name"] if not in_final else "THE HEART OF THE VAULT", (W // 2, 28), T.MUTED, 15,
+               0.2, "midtop")
+    T.key_badge(surf, (32, 30), "M", T.GOLD, 20)
+    T.text(surf, T.body(13), "map & upgrades", (48, 30), T.MUTED, "midleft")
+    _depth_panel(surf, run, in_final)
+    if not in_final:
+        mm = pygame.Rect(W - 20 - 232, ROOM_OUTER.top + 8, 232, 110)
+        draw_minimap(surf, run, mm, small=True)
+        T.key_badge(surf, (mm.right - 12, mm.bottom - 12), "M", T.GOLD, 18)
+
+    top = _hp_block(surf, run, p)
+    _abilities(surf, run, p, top)
+    _weapon_block(surf, run, p)
 
     # toasts
     ty = ROOM.top + 14
+    f = T.display(20)
     for text, col, t in p.toasts:
-        img = f_med.render(text, True, col)
-        img.set_alpha(int(255 * max(0.0, min(1, t / 0.4))))
-        surf.blit(img, img.get_rect(midtop=(W // 2, ty)))
+        T.text(surf, f, text, (W // 2, ty), col, "midtop", int(255 * max(0.0, min(1, t / 0.4))))
         ty += 28
     if p.item_toast:
         name, desc, col, t = p.item_toast
         alpha = int(255 * max(0.0, min(1, t / 0.4, (3.0 - t) / 0.2 + 0.2)))
-        box = pygame.Rect(0, 0, 620, 84)
-        box.midtop = (W // 2, ROOM.top + 70)
-        s = pygame.Surface(box.size, pygame.SRCALPHA)
-        s.fill((10, 8, 16, min(220, alpha)))
-        surf.blit(s, box)
-        pygame.draw.line(surf, col, box.topleft, box.topright, 3)
-        pygame.draw.line(surf, col, box.bottomleft, box.bottomright, 3)
-        draw_text(surf, a.font(40, True), name, (box.centerx, box.y + 8), col, "midtop")
-        draw_text(surf, a.font(24), desc, (box.centerx, box.y + 50), TEXT, "midtop")
+        fn, fd = T.display(22), T.body(15)
+        wtxt = fn.size("+ " + name)[0] + 14 + fd.size(desc)[0]
+        x, cy = W // 2 - wtxt // 2, ROOM.top + 93
+        for dx, dy in ((2, 2), (1, 2), (2, 1)):  # no box: a dark drop shadow keeps it readable on any floor
+            rr = T.text(surf, fn, "+ " + name, (x + dx, cy + dy), (0, 0, 0), "midleft", alpha)
+            T.text(surf, fd, desc, (rr.right + 14, cy + dy), (0, 0, 0), "midleft", alpha)
+        rr = T.text(surf, fn, "+ " + name, (x, cy), col, "midleft", alpha)
+        T.text(surf, fd, desc, (rr.right + 14, cy), T.TEXT, "midleft", alpha)
     if run.banner_data:
         title, sub, t = run.banner_data
         k = max(0.0, min(1.0, t / 0.5, (2.6 - t) / 0.3))
         band = pygame.Surface((W, 120), pygame.SRCALPHA)
-        band.fill((0, 0, 0, int(170 * k)))
+        band.fill((*T.BG_DEEP, int(200 * k)))
         surf.blit(band, (0, H // 2 - 80))
-        big = a.font(72, True)
-        img = big.render(title, True, (255, 240, 200))
-        img.set_alpha(int(255 * k))
-        surf.blit(img, img.get_rect(center=(W // 2, H // 2 - 32)))
+        T.text(surf, T.display(60), title, (W // 2, H // 2 - 32), (255, 240, 200), "center", int(255 * k))
         if sub:
-            img2 = a.font(30).render(sub, True, (220, 200, 255))
-            img2.set_alpha(int(255 * k))
-            surf.blit(img2, img2.get_rect(center=(W // 2, H // 2 + 14)))
+            T.text(surf, T.body(22), sub, (W // 2, H // 2 + 18), (220, 200, 255), "center", int(255 * k))
     if p.screen_flash:
         col, t, t0 = p.screen_flash
         s = pygame.Surface((W, H), pygame.SRCALPHA)
@@ -219,98 +265,306 @@ def draw_hud(surf, run):
         s = pygame.Surface((W, H), pygame.SRCALPHA)
         s.fill((60, 0, 0, 110))
         surf.blit(s, (0, 0))
-        draw_text(surf, a.font(56, True), "YOU ARE DOWN", (W // 2, H // 2 - 120), (255, 120, 120), "center")
-        draw_text(surf, a.font(28), "A teammate can revive you by standing next to you", (W // 2, H // 2 - 76),
-                  TEXT, "center")
-    # low hp vignette
+        T.text(surf, T.display(48), "YOU ARE DOWN", (W // 2, H // 2 - 120), T.RED, "center")
+        T.text(surf, T.body(20), "A teammate can revive you by standing next to you", (W // 2, H // 2 - 80),
+               T.TEXT, "center")
     if not p.downed and p.hp < p.max_hp * 0.3:
         k = 0.5 + 0.5 * math.sin(run.time * 6)
         pygame.draw.rect(surf, (200, 20, 30), (0, 0, W, H), int(6 + 6 * k))
 
 
-ROOM_COL = {"start": (120, 120, 140), "combat": (90, 85, 110), "boss": (220, 60, 60), "treasure": (230, 200, 60),
-            "shop": (90, 210, 120), "shrine": (180, 120, 255)}
+# ------------------------------------------------------------------ minimap / map screen
+ROOM_COL = {"start": T.MUTED, "combat": T.LINE_HI, "boss": T.PINK, "treasure": T.GOLD, "shop": T.GREEN,
+            "shrine": T.VIOLET}
+ROOM_LABEL = {"start": "START", "combat": "FIGHT", "boss": "BOSS", "treasure": "CHEST", "shop": "SHOP",
+              "shrine": "SHRINE"}
+
+
+def _known(run):
+    known = set()
+    for c, r in run.rooms.items():
+        if r.visited:
+            known.add(c)
+            known.update(r.doors.values())
+    return known
 
 
 def draw_minimap(surf, run, rect, small=True):
     rooms = run.rooms
-    known = set()
-    for c, r in rooms.items():
-        if r.visited:
-            known.add(c)
-            known.update(r.doors.values())
+    known = _known(run)
     if not known:
         return
     s = pygame.Surface(rect.size, pygame.SRCALPHA)
-    s.fill((10, 8, 16, 170))
+    s.fill((*T.BG, 215))
     xs = [c[0] for c in rooms]
     ys = [c[1] for c in rooms]
-    cw = min(rect.width / (max(xs) - min(xs) + 1.5), rect.height / (max(ys) - min(ys) + 1.5), 44 if not small else 22)
+    cw = min(rect.width / (max(xs) - min(xs) + 1.5), rect.height / (max(ys) - min(ys) + 1.5), 44 if not small else 24)
     ch = cw * 0.7
     ox = rect.width / 2 - (min(xs) + max(xs)) / 2 * cw
     oy = rect.height / 2 - (min(ys) + max(ys)) / 2 * ch
     for c in known:
         r = rooms[c]
-        rr = pygame.Rect(0, 0, cw - 3, ch - 3)
+        rr = pygame.Rect(0, 0, cw - 4, ch - 4)
         rr.center = (ox + c[0] * cw, oy + c[1] * ch)
         if r.visited:
-            col = (170, 165, 190) if r.kind in ("combat", "start") else ROOM_COL[r.kind]
+            col = (78, 66, 96) if r.kind in ("combat", "start") else ROOM_COL[r.kind]
             if not r.cleared:
-                col = (200, 120, 120)
+                col = (200, 90, 110)
+            pygame.draw.rect(s, col, rr)
         else:
-            col = (60, 56, 76) if r.kind in ("combat", "start") else tuple(c // 2 + 20 for c in ROOM_COL[r.kind])
-        pygame.draw.rect(s, col, rr, border_radius=3)
+            col = (70, 62, 88) if r.kind in ("combat", "start") else ROOM_COL[r.kind]
+            pygame.draw.rect(s, col, rr, 1)
         if r is run.room:
-            pygame.draw.rect(s, (255, 255, 255), rr, 2, border_radius=3)
-        if r.kind in ("boss", "treasure", "shop", "shrine"):
-            ch_ = {"boss": "!", "treasure": "T", "shop": "$", "shrine": "?"}[r.kind]
-            draw_text(s, run.assets.font(int(ch * 0.9), True), ch_, rr.center, (20, 20, 20), "center", shadow=False)
+            pygame.draw.rect(s, T.GOLD, rr.inflate(4, 4), 2)
     surf.blit(s, rect.topleft)
-    pygame.draw.rect(surf, (90, 80, 120), rect, 1)
+    pygame.draw.rect(surf, T.LINE_HI, rect, 2)
 
 
-def draw_boon_choice(surf, run, mouse):
+def draw_map_screen(surf, run, mouse=(0, 0), scroll=0):
+    """The M screen: every upgrade on the left (scrollable), the floor map in the middle.
+    Returns {'close': rect, 'list': rect, 'max_scroll': px}."""
     a = run.assets
-    bc = run.player.boon_choice
-    g = C.GODS[bc["god"]]
-    dim = pygame.Surface((W, H), pygame.SRCALPHA)
-    dim.fill((5, 3, 10, 200))
-    surf.blit(dim, (0, 0))
-    por = a.token(g["sprite"], 300)
-    surf.blit(por, por.get_rect(center=(220, H // 2 + 10)))
-    draw_text(surf, a.font(46, True), g["name"], (220, 120), g["color"], "center")
-    draw_text(surf, a.font(28), g["title"], (220, 158), TEXT_DIM, "center")
-    draw_text(surf, a.font(26), "Choose a blessing  [1-3 / click]", (220, H - 80), TEXT, "center")
-    rects = []
     p = run.player
-    for i, (bid, ri) in enumerate(bc["offers"]):
+    T.dim(surf, T.BG_DEEP, 238)
+    # ---- left: upgrades (scrolls with the mouse wheel)
+    lp = pygame.Rect(32, 28, 360, H - 56)
+    T.box(surf, lp, T.SURF, T.LINE, 2)
+    T.text(surf, T.display(20), "UPGRADES", (lp.x + 18, lp.y + 14), T.TEXT)
+    pygame.draw.line(surf, T.LINE, (lp.x, lp.y + 50), (lp.right - 1, lp.y + 50))
+    view = pygame.Rect(lp.x + 2, lp.y + 52, lp.width - 4, lp.height - 54)
+    L = pygame.Surface((view.width, 4000), pygame.SRCALPHA)
+    fn, fd = T.body(15, True), T.body(13)
+    x0 = 16
+
+    def row(y, icon_draw, name, desc, border=T.LINE_HI, tag=None, tag_col=T.MUTED):
+        ic = pygame.Rect(x0, y, 34, 34)
+        T.box(L, ic, T.BG, border, 2)
+        icon_draw(ic)
+        nr = T.text(L, fn, T.fit(fn, name, 200), (ic.right + 12, y - 1), T.TEXT)
+        if tag:
+            T.text(L, T.body(12), T.fit(T.body(12), tag, view.width - 12 - nr.right - 6), (nr.right + 6, y + 2),
+                   tag_col)
+        lines = T.wrap(fd, desc, view.width - 14 - (ic.right + 12))[:2]
+        for j, ln in enumerate(lines):
+            T.text(L, fd, ln, (ic.right + 12, y + 19 + j * 17), T.TEXT_2)
+        return y + max(40, 22 + 17 * len(lines)) + 6
+
+    def section(y, title):
+        T.caps(L, title, (x0, y), T.MUTED, 12, 0.14)
+        return y + 22
+
+    y = section(12, "ABILITIES")
+    sp = C.SPECIALS[p.special]
+    y = row(y, lambda r: T.text(L, T.display(13), "RMB", r.center, T.ORANGE, "center"), sp["name"],
+            f"Special · {sp['cd']:g} s cooldown", T.ORANGE)
+    if p.active:
+        ad = C.ACTIVES[p.active]
+        y = row(y, lambda r: draw_item_icon(L, a, p.active, r.center, 28), ad["name"],
+                f"{ad['desc']} · {ad['cd']:g} s", T.GOLD)
+    boons = list(getattr(p, "boons", {}).items())
+    if boons:
+        y = section(y + 6, f"GOD UPGRADES · {len(boons)}")
+        for bid, (val, lvl, ri) in boons:
+            d = C.BOONS[bid]
+            g = C.GODS[d["god"]]
+
+            def ic(r, g=g):
+                tok = T.portrait(a, g["sprite"], 30)
+                L.blit(tok, tok.get_rect(center=r.center))
+            y = row(y, ic, d["name"], d["desc"].format(v=f"{val:g}"), g["color"], f"{g['name']} · Lv{lvl}",
+                    g["color"])
+    items = list(p.item_order)
+    if items:
+        y = section(y + 6, f"ITEMS · {sum(p.items.values())}")
+        for iid in items:
+            d = C.ITEMS[iid]
+            n = p.items.get(iid, 0)
+
+            def ic(r, iid=iid, n=n):
+                draw_item_icon(L, a, iid, r.center, 28)
+                if n > 1:
+                    T.text(L, T.body(11, True), f"×{n}", (r.right - 2, r.bottom - 1), T.TEXT, "bottomright")
+            y = row(y, ic, d["name"], d["desc"], RARITY_COL.get(d["rarity"], T.LINE_HI))
+    if not boons and not items:
+        T.text(L, T.body(14), "Nothing yet — clear rooms, open chests,", (x0, y + 8), T.MUTED)
+        T.text(L, T.body(14), "visit shops and shrines.", (x0, y + 28), T.MUTED)
+        y += 50
+    content_h = y + 8
+    max_scroll = max(0, content_h - view.height)
+    scroll = max(0, min(max_scroll, scroll))
+    surf.blit(L, view.topleft, pygame.Rect(0, scroll, view.width, view.height))
+    if max_scroll:
+        track = pygame.Rect(lp.right - 7, view.y + 6, 3, view.height - 12)
+        pygame.draw.rect(surf, T.LINE, track)
+        th = max(30, int(track.height * view.height / content_h))
+        ty = track.y + int((track.height - th) * scroll / max_scroll)
+        pygame.draw.rect(surf, T.GOLD, (track.x, ty, 3, th))
+        if scroll < max_scroll:
+            T.text(surf, T.body(12, True), "scroll for more ↓", (lp.right - 16, lp.bottom - 8), T.MUTED,
+                   "bottomright")
+
+    # ---- right: map
+    mx = lp.right + 28
+    head_y = 34
+    T.text(surf, T.display(32), "MAP", (mx, head_y - 4), T.TEXT)
+    in_final = getattr(run.room, "kind", "") == "final"
+    sub = "The heart of the Vault" if in_final else \
+        f"{run.floor_def['name']} · {run.depth_text()} · Sub {run.sub + 1} of {C.SUBFLOORS}"
+    T.text(surf, T.body(15), sub, (mx + 86, head_y + 8), T.TEXT_2)
+    close = pygame.Rect(W - 32 - 130, head_y - 6, 130, 44)
+    hover = close.collidepoint(mouse)
+    T.box(surf, close, T.SURF_HI if hover else T.SURF, T.GOLD if hover else T.LINE_HI, 2)
+    T.text(surf, T.display(15), "CLOSE", (close.x + 18, close.centery), T.TEXT, "midleft")
+    T.key_badge(surf, (close.right - 24, close.centery), "M", T.GOLD, 22)
+    area = pygame.Rect(mx, head_y + 52, W - 32 - mx, H - 28 - 40 - (head_y + 52))
+    T.grid_bg(surf, area, T.BG, (23, 18, 31), 40)
+    pygame.draw.rect(surf, T.LINE, area, 2)
+    rooms = run.rooms
+    known = _known(run)
+    if known and not in_final:
+        xs = [c[0] for c in known]
+        ys = [c[1] for c in known]
+        cols, rows_ = max(xs) - min(xs) + 1, max(ys) - min(ys) + 1
+        cw = min(128, (area.width - 60) / cols)
+        rh = min(104, (area.height - 60) / rows_)
+        bw, bh = cw * 0.8, rh * 0.62
+        ox = area.centerx - (min(xs) + max(xs)) / 2 * cw
+        oy = area.centery - (min(ys) + max(ys)) / 2 * rh
+
+        def ctr(c):
+            return ox + c[0] * cw, oy + c[1] * rh
+        drawn = set()
+        for c in known:
+            for d in rooms[c].doors.values():
+                if d in known and (d, c) not in drawn:
+                    drawn.add((c, d))
+                    x1, y1 = ctr(c)
+                    x2, y2 = ctr(d)
+                    pygame.draw.line(surf, T.LINE_HI, (x1, y1), (x2, y2), 4)
+        lf = T.display(max(10, min(14, int(bh * 0.26))))
+        for c in known:
+            r = rooms[c]
+            rr = pygame.Rect(0, 0, bw, bh)
+            rr.center = ctr(c)
+            here = r is run.room
+            if r.kind == "boss":
+                fill, border, fg = (42, 15, 36), T.PINK, T.PINK_SOFT
+            elif here:
+                fill, border, fg = T.GOLD_DIM, T.GOLD, T.GOLD
+            elif r.visited:
+                fill, border, fg = (T.SURF_HI if r.cleared else (60, 24, 34)), T.LINE_HI, T.TEXT_2
+            else:
+                fill, border, fg = T.BG, None, T.MUTED
+            pygame.draw.rect(surf, fill, rr)
+            if border:
+                pygame.draw.rect(surf, border, rr, 3 if here else 2)
+            else:
+                T.dashed_rect(surf, rr, (90, 78, 108), 7, 5, 2)
+            if here and r.kind == "boss":
+                pygame.draw.rect(surf, T.GOLD, rr.inflate(8, 8), 2)
+            label = ROOM_LABEL.get(r.kind, "?") if (r.visited or r.kind != "combat") else "?"
+            T.text(surf, lf, label, (rr.centerx, rr.centery - (6 if here else 0)), fg, "center")
+            if here:
+                pygame.draw.circle(surf, T.GOLD, (rr.centerx, rr.centery + 12), 5)
+            if r.visited and not r.cleared and not here:
+                pygame.draw.circle(surf, T.RED, (rr.right - 8, rr.y + 8), 4)
+    elif in_final:
+        T.text(surf, T.display(22), "NO WAY OUT BUT THROUGH", area.center, T.PINK_SOFT, "center")
+    # legend
+    lx, ly = mx, area.bottom + 14
+    f = T.body(13)
+    for kind, label in (("here", "You are here"), ("cleared", "Cleared"), ("unknown", "Unexplored"),
+                        ("boss", "Boss"), ("hot", "Enemies left")):
+        sw = pygame.Rect(lx, ly + 3, 18, 13)
+        if kind == "here":
+            T.box(surf, sw, T.GOLD_DIM, T.GOLD, 2)
+        elif kind == "cleared":
+            T.box(surf, sw, T.SURF_HI, T.LINE_HI, 2)
+        elif kind == "unknown":
+            T.dashed_rect(surf, sw, (90, 78, 108), 4, 3, 2)
+        elif kind == "boss":
+            T.box(surf, sw, (42, 15, 36), T.PINK, 2)
+        else:
+            pygame.draw.circle(surf, T.RED, sw.center, 4)
+        rr = T.text(surf, f, label, (sw.right + 8, ly), T.TEXT_2)
+        lx = rr.right + 22
+    return {"close": close, "list": lp, "max_scroll": max_scroll}
+
+
+def draw_big_map(surf, run, mouse=(0, 0)):
+    return draw_map_screen(surf, run, mouse)
+
+
+# ------------------------------------------------------------------ upgrade choice
+def draw_boon_choice(surf, run, mouse, sel=None):
+    """Three upgrade cards. Returns {'cards': [rect, ...], 'accept': rect, 'picked': index}."""
+    a = run.assets
+    p = run.player
+    bc = p.boon_choice
+    g = C.GODS[bc["god"]]
+    T.dim(surf, T.BG_DEEP, 236)
+    T.text(surf, T.display(46), "CHOOSE AN UPGRADE", (W // 2, 54), T.GOLD, "midtop")
+    T.text(surf, T.body(16), f"{g['name']} — {g['title']}", (W // 2, 112), g["color"], "midtop")
+    offers = bc["offers"]
+    n = len(offers)
+    cw, gap = 360, 24
+    x0 = W // 2 - (n * cw + (n - 1) * gap) // 2
+    hover_i = None
+    cards = []
+    for i in range(n):
+        r = pygame.Rect(x0 + i * (cw + gap), 160, cw, 380)
+        if r.collidepoint(mouse):
+            hover_i = i
+        cards.append(r)
+    active = sel if sel is not None else hover_i
+    for i, (bid, ri) in enumerate(offers):
         d = C.BOONS[bid]
         rname, _, rcol = BOON_RARITY[ri]
-        r = pygame.Rect(440, 110 + i * 175, 780, 155)
-        hover = r.collidepoint(mouse)
-        panel(surf, r, 235, rcol if hover else UI_EDGE, 14)
-        if hover:
-            pygame.draw.rect(surf, rcol, r, 4, border_radius=14)
+        r = cards[i].move(0, -8 if i == active else 0)
+        on = i == active
+        T.box(surf, r, T.SURF, T.GOLD if on else T.LINE, 3)
+        head = pygame.Rect(r.x + 3, r.y + 3, r.width - 6, 48)
+        pygame.draw.rect(surf, tuple(c // 5 for c in g["color"]), head)
+        T.text(surf, T.display(17), g["name"].upper(), (head.x + 16, head.centery), g["color"], "midleft")
+        T.caps(surf, d["slot"], (head.right - 16, head.centery), T.TEXT, 12, 0.12, "midright")
+        ic = pygame.Rect(r.x + 18, head.bottom + 22, 84, 84)
+        T.box(surf, ic, tuple(c // 5 for c in g["color"]), g["color"], 2)
+        tok = T.portrait(a, g["sprite"], 80)
+        surf.blit(tok, tok.get_rect(center=ic.center))
+        T.text(surf, T.display(26), T.fit(T.display(26), d["name"], r.width - 36), (r.x + 18, ic.bottom + 16), T.TEXT)
         val = boon_value(bid, ri)
         owned = p.boons.get(bid)
-        if owned:
-            val_txt = d["desc"].format(v=f"{owned[0]:g} -> {owned[0] + val:g}")
-        else:
-            val_txt = d["desc"].format(v=f"{val:g}")
-        draw_text(surf, a.font(40, True), d["name"], (r.x + 24, r.y + 18), g["color"])
-        draw_text(surf, a.font(26, True), f"{rname}", (r.right - 24, r.y + 22), rcol, "topright")
-        draw_text(surf, a.font(24), d["slot"].upper() + " BOON", (r.x + 24, r.y + 58), TEXT_DIM)
-        draw_text(surf, a.font(30), val_txt, (r.x + 24, r.y + 88), TEXT)
+        val_txt = d["desc"].format(v=f"{owned[0]:g} → {owned[0] + val:g}" if owned else f"{val:g}")
+        fy = ic.bottom + 56
+        for j, ln in enumerate(T.wrap(T.body(16), val_txt, r.width - 36)[:3]):
+            T.text(surf, T.body(16), ln, (r.x + 18, fy + j * 22), T.TEXT_2)
         note = None
         if owned:
-            note = f"Level up -> Lv {owned[1] + 1}"
+            note = f"Level up → Lv {owned[1] + 1}"
         elif d["slot"] != "passive" and p.slots.get(d["slot"]):
             note = f"Replaces {C.BOONS[p.slots[d['slot']]]['name']}"
         if note:
-            draw_text(surf, a.font(24, True), note, (r.right - 24, r.bottom - 34), (255, 200, 120), "topright")
-        draw_text(surf, a.font(30, True), str(i + 1), (r.x - 26, r.centery), TEXT, "center")
-        rects.append(r)
-    return rects
+            T.text(surf, T.body(14, True), note, (r.x + 18, r.bottom - 76), T.ORANGE)
+        pygame.draw.line(surf, T.LINE, (r.x + 3, r.bottom - 44), (r.right - 4, r.bottom - 44))
+        T.text(surf, T.body(14, True), rname, (r.x + 18, r.bottom - 22), rcol, "midleft")
+        T.text(surf, T.body(14), f"Press {i + 1}", (r.right - 18, r.bottom - 22), T.MUTED, "midright")
+    # footer: owned upgrades + accept
+    fy = 580
+    T.text(surf, T.body(14), "Your upgrades", (x0, fy + 26), T.MUTED, "midleft")
+    x = x0 + 112
+    for bid in list(p.boons)[:16]:
+        col = C.GODS[C.BOONS[bid]["god"]]["color"]
+        T.box(surf, (x, fy + 13, 26, 26), tuple(c // 5 for c in col), col, 2)
+        x += 32
+    accept = pygame.Rect(x0 + n * cw + (n - 1) * gap - 300, fy, 300, 52)
+    can = active is not None
+    hover = accept.collidepoint(mouse)
+    T.box(surf, accept, (tuple(min(255, c + 18) for c in T.GOLD) if hover else T.GOLD) if can else T.SURF,
+          T.GOLD if can else T.LINE_HI, 2)
+    label = f"ACCEPT {C.BOONS[offers[active][0]]['name'].upper()}" if can else "PICK AN UPGRADE"
+    f = T.display(18)
+    T.text(surf, f, T.fit(f, label, accept.width - 20), accept.center, T.BG if can else T.MUTED, "center")
+    return {"cards": cards, "accept": accept, "active": active}
 
 
 def boon_value(bid, ri):
@@ -318,8 +572,9 @@ def boon_value(bid, ri):
     return round(v, 1) if isinstance(C.BOONS[bid]["v"], float) else int(round(v))
 
 
+# ------------------------------------------------------------------ team / mic / pause
 def draw_team(surf, run, speaking=(), pings=None):
-    """Teammate list (co-op): portrait, name, HP, downed, talking."""
+    """Teammate list (co-op), top-left of the room."""
     if not run.multiplayer:
         return
     a = run.assets
@@ -327,29 +582,34 @@ def draw_team(surf, run, speaking=(), pings=None):
     for q in run.players:
         if q.pid == run.local_pid:
             continue
-        r = pygame.Rect(x, y, 214, 34)
-        panel(surf, r, 170, q.color, 6)
-        tok = a.token(q.sprite, 28)
-        surf.blit(tok, tok.get_rect(center=(r.x + 18, r.centery)))
-        draw_text(surf, a.font(19, True), q.name[:14], (r.x + 36, r.y + 3), q.color)
+        r = pygame.Rect(x, y, 210, 40)
+        T.box(surf, r, T.BG, T.LINE_HI, 1, 215)
+        pygame.draw.rect(surf, q.color, (r.x, r.y, 3, r.height))
+        tok = T.portrait(a, q.sprite, 28, circle=True)
+        surf.blit(tok, tok.get_rect(center=(r.x + 20, r.centery)))
+        T.text(surf, T.body(13, True), T.fit(T.body(13, True), q.name, 110), (r.x + 38, r.y + 4), T.TEXT)
         if q.downed:
-            draw_text(surf, a.font(18, True), "DOWN", (r.right - 8, r.y + 4), (255, 110, 110), "topright")
+            tag, tc = "DOWNED · revive", T.PINK_SOFT
         elif q.dead:
-            draw_text(surf, a.font(18, True), "DEAD", (r.right - 8, r.y + 4), (160, 160, 160), "topright")
-        bar(surf, pygame.Rect(r.x + 36, r.y + 22, 140, 6), max(0, q.hp) / max(1, q.max_hp), (90, 220, 110))
+            tag, tc = "DEAD", T.FAINT
+        else:
+            tag, tc = f"{int(100 * max(0, q.hp) / max(1, q.max_hp))}%", T.TEXT_2
+        T.text(surf, T.body(12), tag, (r.right - 8, r.y + 5), tc, "topright")
+        T.meter(surf, (r.x + 38, r.y + 26, r.width - 48, 6), max(0, q.hp) / max(1, q.max_hp), T.HP_RED, T.LINE,
+                0)
         if pings and q.pid in pings:
-            draw_text(surf, a.font(16), f"{pings[q.pid]}ms", (r.right - 8, r.y + 18), TEXT_DIM, "topright")
+            T.text(surf, T.body(11), f"{pings[q.pid]}ms", (r.right + 6, r.y + 24), T.FAINT)
         if q.pid in speaking:
-            pygame.draw.circle(surf, (120, 255, 140), (r.right + 10, r.centery), 6)
-        y += 40
+            pygame.draw.circle(surf, T.GREEN, (r.right + 10, r.y + 12), 5)
+        y += 46
 
 
 def draw_mic(surf, assets, voice):
     """Own voice state, bottom centre."""
     if voice is None or voice.settings.get("voice_mode") == "off":
         return
-    x, y = ROOM.centerx, ROOM.bottom - 22
-    col = (120, 255, 140) if voice.speaking else (110, 105, 130)
+    x, y = ROOM.centerx, H - 22
+    col = T.GREEN if voice.speaking else T.FAINT
     pygame.draw.rect(surf, col, (x - 5, y - 12, 10, 16), border_radius=5)
     pygame.draw.arc(surf, col, (x - 10, y - 8, 20, 18), 3.3, 6.1, 2)
     pygame.draw.line(surf, col, (x, y + 9), (x, y + 13), 2)
@@ -358,19 +618,17 @@ def draw_mic(surf, assets, voice):
     hint = f"hold {key} to talk" if mode == "ptt" else "open mic"
     if voice.error:
         hint = "mic unavailable"
-    draw_text(surf, assets.font(17), hint, (x + 16, y - 2), col, "midleft")
+    T.text(surf, T.body(13), hint, (x + 16, y - 2), col, "midleft")
 
 
 def draw_pause(surf, run, mouse):
     a = run.assets
     p = run.player
-    dim = pygame.Surface((W, H), pygame.SRCALPHA)
-    dim.fill((5, 3, 10, 215))
-    surf.blit(dim, (0, 0))
-    draw_text(surf, a.font(64, True), "PAUSED", (W // 2, 40), TEXT, "midtop")
-    # stats column
+    T.dim(surf, T.BG_DEEP, 230)
+    T.text(surf, T.display(52), "PAUSED", (W // 2, 30), T.TEXT, "midtop")
     sr = pygame.Rect(40, 120, 360, 520)
-    panel(surf, sr)
+    T.box(surf, sr)
+    T.caps(surf, "STATS", (sr.x + 18, sr.y + 14), T.MUTED, 13)
     s = p.stats
     lines = [("Character", p.char["name"]), ("Damage", f"x{p.damage_mult():.2f}"),
              ("Fire rate", f"x{s['firerate']:.2f}"), ("Crit", f"{s['crit'] * 100:.0f}%"),
@@ -380,12 +638,11 @@ def draw_pause(surf, run, mouse):
              ("Kills", str(run.stats["kills"])), ("Rooms", str(run.stats["rooms"])),
              ("Difficulty", f"{run.coef:.2f}")]
     for i, (k, v) in enumerate(lines):
-        draw_text(surf, a.font(26), k, (sr.x + 18, sr.y + 16 + i * 32), TEXT_DIM)
-        draw_text(surf, a.font(26, True), v, (sr.right - 18, sr.y + 16 + i * 32), TEXT, "topright")
-    # items
+        T.text(surf, T.body(16), k, (sr.x + 18, sr.y + 44 + i * 30), T.MUTED)
+        T.text(surf, T.body(16, True), v, (sr.right - 18, sr.y + 44 + i * 30), T.TEXT, "topright")
     ir = pygame.Rect(420, 120, 480, 300)
-    panel(surf, ir)
-    draw_text(surf, a.font(28, True), "ITEMS", (ir.x + 16, ir.y + 10), TEXT)
+    T.box(surf, ir)
+    T.caps(surf, "ITEMS", (ir.x + 16, ir.y + 14), T.MUTED, 13)
     hover_txt = None
     entries = list(p.item_order) + ([p.active] if p.active else [])
     for i, iid in enumerate(entries):
@@ -394,43 +651,37 @@ def draw_pause(surf, run, mouse):
         draw_item_icon(surf, a, iid, (cx, cy), 36)
         n = p.items.get(iid, 0)
         if n > 1:
-            draw_text(surf, a.font(18, True), f"x{n}", (cx + 18, cy + 18), TEXT, "bottomright")
+            T.text(surf, T.body(12, True), f"×{n}", (cx + 18, cy + 18), T.TEXT, "bottomright")
         if pygame.Rect(cx - 20, cy - 20, 40, 40).collidepoint(mouse):
             d = C.ITEMS.get(iid) or C.ACTIVES.get(iid)
             hover_txt = (d["name"], d["desc"], RARITY_COL[d["rarity"]])
-    # boons
     br = pygame.Rect(420, 440, 480, 200)
-    panel(surf, br)
-    draw_text(surf, a.font(28, True), "BOONS", (br.x + 16, br.y + 10), TEXT)
+    T.box(surf, br)
+    T.caps(surf, "UPGRADES", (br.x + 16, br.y + 14), T.MUTED, 13)
     for i, (bid, (val, lvl, ri)) in enumerate(p.boons.items()):
         d = C.BOONS[bid]
         col = C.GODS[d["god"]]["color"]
         x = br.x + 16 + (i % 2) * 232
-        y = br.y + 46 + (i // 2) * 26
-        draw_text(surf, a.font(22, True), f"{d['name']} Lv{lvl}", (x, y), col)
+        y = br.y + 44 + (i // 2) * 26
+        T.text(surf, T.body(15, True), f"{d['name']} Lv{lvl}", (x, y), col)
         if pygame.Rect(x, y, 220, 22).collidepoint(mouse):
             hover_txt = (d["name"], d["desc"].format(v=f"{val:g}"), col)
     if hover_txt:
         hr = pygame.Rect(420, 650, 480, 56)
-        panel(surf, hr, 240, hover_txt[2])
-        draw_text(surf, a.font(24, True), hover_txt[0], (hr.x + 12, hr.y + 6), hover_txt[2])
-        draw_text(surf, a.font(22), hover_txt[1], (hr.x + 12, hr.y + 30), TEXT)
-    # map + buttons
+        T.box(surf, hr, T.BG, hover_txt[2], 2)
+        T.text(surf, T.body(15, True), hover_txt[0], (hr.x + 12, hr.y + 6), hover_txt[2])
+        T.text(surf, T.body(14), hover_txt[1], (hr.x + 12, hr.y + 30), T.TEXT)
     draw_minimap(surf, run, pygame.Rect(930, 120, 310, 300), small=False)
     buttons = {}
-    leave = "Leave game" if run.multiplayer else "Abandon run"
-    for i, (key, label) in enumerate([("resume", "Resume  [ESC]"), ("abandon", leave)]):
-        r = pygame.Rect(930, 460 + i * 80, 310, 60)
+    leave = "LEAVE GAME" if run.multiplayer else "ABANDON RUN"
+    for i, (key, label) in enumerate([("resume", "RESUME  [ESC]"), ("abandon", leave)]):
+        r = pygame.Rect(930, 460 + i * 76, 310, 60)
         hover = r.collidepoint(mouse)
-        panel(surf, r, 240, (255, 220, 120) if hover else UI_EDGE)
-        draw_text(surf, a.font(30, True), label, r.center, TEXT, "center")
+        if key == "resume":
+            T.box(surf, r, tuple(min(255, c + 18) for c in T.GOLD) if hover else T.GOLD, T.GOLD, 2)
+            T.text(surf, T.display(20), label, r.center, T.BG, "center")
+        else:
+            T.box(surf, r, T.SURF_HI if hover else T.SURF, T.RED if hover else T.LINE_HI, 2)
+            T.text(surf, T.display(20), label, r.center, T.TEXT, "center")
         buttons[key] = r
     return buttons
-
-
-def draw_big_map(surf, run):
-    dim = pygame.Surface((W, H), pygame.SRCALPHA)
-    dim.fill((5, 3, 10, 170))
-    surf.blit(dim, (0, 0))
-    draw_minimap(surf, run, pygame.Rect(W // 2 - 300, H // 2 - 220, 600, 440), small=False)
-    draw_text(surf, run.assets.font(30, True), run.floor_def["name"], (W // 2, H // 2 - 250), TEXT, "midbottom")

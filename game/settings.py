@@ -1,7 +1,7 @@
 import os
 import pygame
 
-TITLE = "ALLES OR NOTHING"
+TITLE = "Gents & Gambits"
 W, H = 1280, 720
 FPS = 60
 

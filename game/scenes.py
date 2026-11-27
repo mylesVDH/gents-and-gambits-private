@@ -2,9 +2,9 @@
 import math
 import random
 import pygame
-from .settings import W, H, TEXT, TEXT_DIM, GOLD, ROOM
+from .settings import W, H, TEXT, TEXT_DIM, GOLD, ROOM, RARITY_COL
 from .util import draw_text, V
-from .ui import draw_hud, draw_boon_choice, draw_pause, draw_big_map, draw_team, draw_mic, panel
+from .ui import draw_hud, draw_boon_choice, draw_pause, draw_map_screen, draw_team, draw_mic, panel
 from .netsync import common_snapshot, me_snapshot, floor_msg, ClientWorld
 from . import content as C
 
@@ -54,8 +54,11 @@ class PlayScene(Scene):
         self.pressed = set()
         self.paused = False
         self.show_map = False
-        self.boon_rects = []
+        self.boon_ui = {}
+        self.boon_sel = None
         self.pause_buttons = {}
+        self.map_buttons = {}
+        self.map_scroll = 0
         self.autopilot = None
         self.boon_pick = None
 
@@ -77,11 +80,24 @@ class PlayScene(Scene):
             return
         if e.type == pygame.KEYDOWN:
             if me is not None and me.boon_choice:
-                if e.key in (pygame.K_1, pygame.K_2, pygame.K_3):
+                n = len(me.boon_choice["offers"])
+                if e.key in (pygame.K_1, pygame.K_2, pygame.K_3) and e.key - pygame.K_1 < n:
                     self.boon_pick = e.key - pygame.K_1
+                elif e.key in (pygame.K_LEFT, pygame.K_a):
+                    self.boon_sel = ((self.boon_sel if self.boon_sel is not None else 0) - 1) % n
+                elif e.key in (pygame.K_RIGHT, pygame.K_d):
+                    self.boon_sel = ((self.boon_sel if self.boon_sel is not None else -1) + 1) % n
+                elif e.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE) and self.boon_sel is not None:
+                    self.boon_pick = self.boon_sel
                 return
             if e.key == pygame.K_ESCAPE:
+                if self.show_map:
+                    self.show_map = False
+                    return
                 self.paused = not self.paused
+                return
+            if e.key == pygame.K_m and not self.paused:
+                self.show_map = not self.show_map
                 return
             if e.key == pygame.K_TAB:
                 self.show_map = True
@@ -91,9 +107,18 @@ class PlayScene(Scene):
             self.show_map = False
         elif e.type == pygame.MOUSEBUTTONDOWN:
             if me is not None and me.boon_choice and e.button == 1:
-                for i, r in enumerate(self.boon_rects):
-                    if r.collidepoint(e.pos):
-                        self.boon_pick = i
+                ui = self.boon_ui
+                for i, r in enumerate(ui.get("cards", [])):
+                    if r.inflate(0, 16).collidepoint(e.pos):
+                        if self.boon_sel == i:
+                            self.boon_pick = i  # second click on the same card accepts it
+                        self.boon_sel = i
+                if ui.get("accept") and ui["accept"].collidepoint(e.pos) and ui.get("active") is not None:
+                    self.boon_pick = ui["active"]
+                return
+            if self.show_map and e.button == 1 and not self.paused:
+                if self.map_buttons.get("close") and self.map_buttons["close"].collidepoint(e.pos):
+                    self.show_map = False
                 return
             if self.paused and e.button == 1:
                 if self.pause_buttons.get("resume") and self.pause_buttons["resume"].collidepoint(e.pos):
@@ -107,6 +132,10 @@ class PlayScene(Scene):
             if e.button == 1 and getattr(self.world, "final_wants_strike", lambda: False)():
                 self.pressed.add("strike")
         elif e.type == pygame.MOUSEWHEEL:
+            if self.show_map:
+                mx = self.map_buttons.get("max_scroll", 0)
+                self.map_scroll = max(0, min(mx, self.map_scroll - e.y * 40))
+                return
             self.pressed.add("next" if e.y < 0 else "prev")
 
     def build_input(self):
@@ -118,7 +147,7 @@ class PlayScene(Scene):
             mv = V((keys[pygame.K_d] or keys[pygame.K_RIGHT]) - (keys[pygame.K_a] or keys[pygame.K_LEFT]),
                    (keys[pygame.K_s] or keys[pygame.K_DOWN]) - (keys[pygame.K_w] or keys[pygame.K_UP]))
         focus = bool(keys and (keys[pygame.K_LSHIFT] or keys[pygame.K_x]))
-        fire = pygame.mouse.get_pressed()[0] and not self.session.chat.typing and not self.paused
+        fire = pygame.mouse.get_pressed()[0] and not self.session.chat.typing and not self.paused and not self.show_map
         if keys and (keys[pygame.K_SPACE] or keys[pygame.K_z]) and "dash" in self.pressed:
             self.pressed.add("strike")
         inp = dict(move=mv, aim=V(pygame.mouse.get_pos()), fire=fire, pressed=set(self.pressed), focus=focus)
@@ -134,17 +163,19 @@ class PlayScene(Scene):
         draw_team(surf, w, speaking, s.pings())
         if s.online:
             draw_mic(surf, self.app.assets, s.voice)
-        s.chat.draw(surf, self.app.assets, pygame.Rect(ROOM.left + 6, ROOM.bottom - 330, 440, 230))
+        s.chat.draw(surf, self.app.assets, pygame.Rect(ROOM.left + 6, 300, 440, 230))
         mouse = pygame.mouse.get_pos()
+        if me is None or not me.boon_choice:
+            self.boon_sel = None
         if me is not None and me.boon_choice:
-            self.boon_rects = draw_boon_choice(surf, w, mouse)
+            self.boon_ui = draw_boon_choice(surf, w, mouse, self.boon_sel)
         elif self.paused:
             self.pause_buttons = draw_pause(surf, w, mouse)
             if s.online:
                 draw_text(surf, self.app.assets.font(24), "The game keeps running while this menu is open",
                           (W // 2, 96), (255, 200, 140), "midtop")
         elif self.show_map:
-            draw_big_map(surf, w)
+            self.map_buttons = draw_map_screen(surf, w, mouse, self.map_scroll)
         elif not s.chat.typing:
             x, y = mouse
             pygame.draw.circle(surf, (255, 255, 255), (x, y), 10, 2)
@@ -409,6 +440,23 @@ class ResultScene(Scene):
             mine = next((r for r in self.results if r["pid"] == s.local_pid), {})
             my_ess, my_kills = mine.get("essence", 0), mine.get("kills", 0)
         self.gained = app.meta.bank(my_ess, self.victory, self.floor + 1 + self.loop * len(C.FLOORS), my_kills)
+        # build + last-run summary for the menu
+        me = run.player if run is not None else (getattr(world, "player", None) if world is not None else None)
+        self.build = []
+        if me is not None:
+            for iid in getattr(me, "item_order", []):
+                d = C.ITEMS.get(iid)
+                if d:
+                    self.build.append((d["name"], d["rarity"], me.items.get(iid, 1)))
+            if getattr(me, "active", None):
+                self.build.append((C.ACTIVES[me.active]["name"], "active", 1))
+        mine_r = next((r for r in self.results if r["pid"] == s.local_pid), {})
+        ch = next((c for c in C.CHARACTERS if c["id"] == mine_r.get("char")), C.CHARACTERS[0])
+        fl = C.FLOORS[min(self.floor, len(C.FLOORS) - 1)]
+        app.meta.last_run = dict(char=ch["id"], weapon=C.WEAPONS[ch["weapon"]]["name"], floor=self.floor, sub=self.sub,
+                                 floor_name=fl["name"], victory=self.victory, time=int(self.time),
+                                 kills=self.stats.get("kills", 0), bosses=self.stats.get("bosses", 0))
+        app.meta.save()
         app.tracker.event("run_end", victory=self.victory, difficulty=self.difficulty, players=self.n_players)
         self.bg = Backdrop(app.assets, 20)
         self.buttons = {}
@@ -479,52 +527,123 @@ class ResultScene(Scene):
         s.voice_tick(dt)
 
     def draw(self, surf):
+        from . import theme as T
         self.bg.draw(surf)
         a = self.app.assets
         mouse = pygame.mouse.get_pos()
-        title = "VICTORY!" if self.victory else ("GAME OVER" if self.n_players > 1 else "YOU DIED")
-        col = (255, 215, 90) if self.victory else (230, 60, 70)
-        draw_text(surf, a.font(104, True), title, (W // 2, 26), col, "midtop")
-        mins, secs = divmod(int(self.time), 60)
-        lines = [("Reached", f"{C.FLOORS[min(self.floor, len(C.FLOORS) - 1)]['name']} (F{self.floor + 1}-{self.sub + 1})"
-                  + (f" loop {self.loop}" if self.loop else "")), ("Time", f"{mins:02d}:{secs:02d}"),
-                 ("Team kills", str(self.stats.get("kills", 0))), ("Bosses slain", str(self.stats.get("bosses", 0))),
-                 ("Revives", str(self.stats.get("revives", 0))),
-                 ("Essence banked", f"+{self.gained}")]
-        r = pygame.Rect(40, 140, 520, 330)
-        panel(surf, r)
-        for i, (k, v) in enumerate(lines):
-            draw_text(surf, a.font(30), k, (r.x + 24, r.y + 20 + i * 48), TEXT_DIM)
-            draw_text(surf, a.font(30, True), v, (r.right - 24, r.y + 20 + i * 48),
-                      (210, 150, 255) if k.startswith("Essence") else TEXT, "topright")
-        # team
-        tr = pygame.Rect(590, 140, 650, 330)
-        panel(surf, tr)
-        draw_text(surf, a.font(28, True), "TEAM", (tr.x + 16, tr.y + 10), TEXT)
-        for i, res in enumerate(self.results[:8]):
-            y = tr.y + 48 + i * 34
-            ch = next((c for c in C.CHARACTERS if c["id"] == res.get("char")), C.CHARACTERS[0])
-            tok = a.token(ch["sprite"], 30)
-            surf.blit(tok, tok.get_rect(center=(tr.x + 30, y + 12)))
-            draw_text(surf, a.font(24, True), res.get("name", "?"), (tr.x + 54, y), self.session.color(res["pid"]))
-            draw_text(surf, a.font(22), f"{res.get('kills', 0)} kills   {res.get('items', 0)} items", (tr.x + 300, y + 2),
-                      TEXT_DIM)
-        self.session.chat.draw(surf, a, pygame.Rect(40, 490, 520, 210), fade=False)
-        self.buttons = {}
-        from .widgets import UI
-        s = self.session
-        if s.mode == "client":
-            label = "Leave to menu"
-            draw_text(surf, a.font(26), "Waiting for the host to continue...", (900, 500), TEXT_DIM, "midtop")
+        sess = self.session
+        fl = C.FLOORS[min(self.floor, len(C.FLOORS) - 1)]
+        depth = f"F{self.floor + 1}-{self.sub + 1}" + (f" · LOOP {self.loop}" if self.loop else "")
+        if self.victory:
+            kicker, title, col = f"RUN COMPLETE · {depth} · {fl['name'].upper()}", "ALLES IS YOURS", T.GOLD
+            sub = "Everything has a price. You paid it."
         else:
-            label = "Back to lobby"
-        hb = pygame.Rect(590, 560, 320, 64)
-        self.buttons["lobby"] = hb
-        _btn(surf, a, hb, label, mouse)
-        if self.victory and s.mode != "client" and self.run is not None:
-            lb = pygame.Rect(930, 560, 310, 64)
+            kicker = f"RUN OVER · {depth} · {fl['name'].upper()}"
+            title = "SQUAD WIPED" if self.n_players > 1 else "YOU DIED"
+            col = T.PINK_SOFT
+            sub = f"Reached {fl['name']}, subfloor {self.sub + 1} of {C.SUBFLOORS}."
+        T.caps(surf, kicker, (48, 40), col, 14, 0.2)
+        T.text(surf, T.display(58), title, (46, 60), T.TEXT)
+        T.text(surf, T.body(16), sub, (48, 128), T.TEXT_2)
+        # buttons
+        self.buttons = {}
+        x = W - 48
+        if self.victory and sess.mode != "client" and self.run is not None:
+            lb = pygame.Rect(x - 230, 52, 230, 52)
+            hov = lb.collidepoint(mouse)
+            T.box(surf, lb, tuple(min(255, c + 18) for c in T.GOLD) if hov else T.GOLD, T.GOLD, 2)
+            T.text(surf, T.display(18), "LOOP · KEEP GOING [L]", lb.center, T.BG, "center")
             self.buttons["loop"] = lb
-            _btn(surf, a, lb, "LOOP - keep going [L]", mouse, (255, 120, 120))
+            x = lb.x - 12
+        label = "LEAVE TO MENU" if sess.mode == "client" else "BACK TO LOBBY"
+        hb = pygame.Rect(x - 210, 52, 210, 52)
+        hov = hb.collidepoint(mouse)
+        primary = "loop" not in self.buttons
+        if primary:
+            T.box(surf, hb, tuple(min(255, c + 18) for c in T.GOLD) if hov else T.GOLD, T.GOLD, 2)
+        else:
+            T.box(surf, hb, T.SURF_HI if hov else T.SURF, T.GOLD if hov else T.LINE_HI, 2)
+        T.text(surf, T.display(18), label, hb.center, T.BG if primary else T.TEXT, "center")
+        self.buttons["lobby"] = hb
+        if sess.mode == "client":
+            T.text(surf, T.body(13), "or wait for the host to continue", (hb.centerx, hb.bottom + 8), T.MUTED,
+                   "midtop")
+        # depth bar: every subfloor of every floor
+        n, ns = len(C.FLOORS), C.SUBFLOORS
+        cur = self.floor * ns + self.sub
+        gap = 12
+        cw = (W - 96 - gap * (n - 1)) / n
+        for fi, f in enumerate(C.FLOORS):
+            fx = 48 + fi * (cw + gap)
+            sw = (cw - 3 * (ns - 1)) / ns
+            for si in range(ns):
+                idx = fi * ns + si
+                c = T.GOLD if idx < cur else (T.PINK if idx == cur else T.LINE)
+                if self.victory and idx <= cur:
+                    c = T.GOLD
+                pygame.draw.rect(surf, c, (int(fx + si * (sw + 3)), 168, int(sw), 8))
+            here = fi == self.floor
+            T.text(surf, T.body(12), f["name"], (int(fx), 182),
+                   T.PINK_SOFT if here and not self.victory else (T.TEXT_2 if fi <= self.floor else T.FAINT))
+        # squad table
+        tr = pygame.Rect(48, 220, W - 96 - 420, H - 220 - 40)
+        T.box(surf, tr)
+        T.caps(surf, "SQUAD" if self.n_players > 1 else "YOU", (tr.x + 18, tr.y + 16), T.MUTED, 14)
+        cols = [("Player", tr.x + 18, "topleft"), ("Character", tr.x + 200, "topleft"),
+                ("Kills", tr.right - 200, "topright"), ("Items", tr.right - 110, "topright"),
+                ("Essence", tr.right - 18, "topright")]
+        for name, cx, anc in cols:
+            T.text(surf, T.body(12, True), name, (cx, tr.y + 48), T.MUTED, anc)
+        best = max(self.results, key=lambda r: r.get("kills", 0)) if self.results else None
+        for i, res in enumerate(self.results[:8]):
+            y = tr.y + 72 + i * 42
+            pygame.draw.line(surf, T.LINE, (tr.x + 18, y - 6), (tr.right - 18, y - 6))
+            ch = next((c for c in C.CHARACTERS if c["id"] == res.get("char")), C.CHARACTERS[0])
+            surf.blit(T.portrait(a, ch["sprite"], 26, circle=True), (tr.x + 18, y + 2))
+            T.text(surf, T.body(15, True), T.fit(T.body(15, True), res.get("name", "?"), 120), (tr.x + 52, y + 6),
+                   sess.color(res["pid"]))
+            T.text(surf, T.body(14), T.fit(T.body(14), ch["name"], 180), (tr.x + 200, y + 7), T.TEXT_2)
+            T.text(surf, T.body(15), str(res.get("kills", 0)), (tr.right - 200, y + 6), T.TEXT, "topright")
+            T.text(surf, T.body(15), str(res.get("items", 0)), (tr.right - 110, y + 6), T.TEXT, "topright")
+            T.text(surf, T.body(15), str(res.get("essence", 0)), (tr.right - 18, y + 6), T.VIOLET, "topright")
+        if best and self.n_players > 1:
+            T.text(surf, T.body(13), "MVP: ", (tr.x + 18, tr.bottom - 30), T.MUTED)
+            T.text(surf, T.body(13, True), f"{best.get('name', '?')} · most kills", (tr.x + 56, tr.bottom - 30),
+                   T.GOLD)
+        if sess.online:
+            sess.chat.draw(surf, a, pygame.Rect(tr.x + 8, tr.bottom - 150, tr.width - 16, 110), fade=True)
+        # rewards + build
+        rr = pygame.Rect(tr.right + 20, 220, 400, 176)
+        T.box(surf, rr)
+        T.caps(surf, "EARNED", (rr.x + 18, rr.y + 16), T.MUTED, 14)
+        mins, secs = divmod(int(self.time), 60)
+        cells = [("ESSENCE", f"+{self.gained}", T.VIOLET), ("TIME", f"{mins:02d}:{secs:02d}", T.TEXT),
+                 ("KILLS", str(self.stats.get("kills", 0)), T.TEXT),
+                 ("BOSSES", str(self.stats.get("bosses", 0)), T.TEXT)]
+        for i, (k, v, c) in enumerate(cells):
+            b = pygame.Rect(rr.x + 18 + (i % 2) * 186, rr.y + 46 + (i // 2) * 62, 176, 54)
+            pygame.draw.rect(surf, T.BG, b)
+            T.text(surf, T.body(12), k, (b.x + 12, b.y + 7), T.MUTED)
+            T.text(surf, T.display(20), v, (b.x + 12, b.y + 24), c)
+        br = pygame.Rect(rr.x, rr.bottom + 16, 400, H - 40 - rr.bottom - 16)
+        T.box(surf, br)
+        T.caps(surf, "YOUR BUILD", (br.x + 18, br.y + 16), T.MUTED, 14)
+        x, y = br.x + 18, br.y + 46
+        f = T.body(13)
+        for name, rar, cnt in self.build:
+            label = name + (f" ×{cnt}" if cnt > 1 else "")
+            w = f.size(label)[0] + 20
+            if x + w > br.right - 18:
+                x, y = br.x + 18, y + 34
+            if y > br.bottom - 34:
+                break
+            chip = pygame.Rect(x, y, w, 26)
+            pygame.draw.rect(surf, T.BG, chip)
+            pygame.draw.rect(surf, RARITY_COL.get(rar, T.LINE_HI) if rar != "common" else T.LINE_HI, chip, 1)
+            T.text(surf, f, label, chip.center, T.TEXT, "center")
+            x += w + 6
+        if not self.build:
+            T.text(surf, T.body(14), "No items this run.", (br.x + 18, br.y + 48), T.MUTED)
 
 
 def _btn(surf, a, rect, label, mouse, accent=(255, 220, 120)):

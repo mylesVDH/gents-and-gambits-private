@@ -38,7 +38,7 @@ ACHIEVEMENTS = [
      None),
     ("graduate", "Graduation Day", "Win a run", "Everyoen/Myles van der Ham", lambda m: m.life["wins"] >= 1, None),
     ("loop", "Held Back a Year", "Start a loop after winning", "Pack2/Egg", lambda m: m.life["loops"] >= 1, None),
-    ("detention", "Survived Detention", "Win a run on Detention", "Pack1/Demon",
+    ("detention", "Survived Detention", "Win a run on Hard or D Mode", "Pack1/Demon",
      lambda m: m.life["detention_wins"] >= 1, None),
     ("hoarder", "Backpack Full", "Hold 20 items in one run", "StreurPack1/Backpack", lambda m: m.life["max_items"] >= 20,
      lambda m: (m.life["max_items"], 20)),
@@ -113,7 +113,7 @@ class Tracker:
             life["runs"] += 1
             if d.get("victory"):
                 life["wins"] += 1
-                if d.get("difficulty") == 2:
+                if d.get("difficulty", 0) >= 2:
                     life["detention_wins"] += 1
             else:
                 life["deaths"] += 1

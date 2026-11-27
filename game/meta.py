@@ -43,10 +43,11 @@ class Meta:
         self.bestiary = {}      # key -> {"seen": 1, "kills": n}
         self.achievements = {}  # id -> unix time unlocked
         self.life = json.loads(json.dumps(LIFE_KEYS))
+        self.last_run = None    # summary of the most recent run, shown on the main menu
         self.load()
 
     FIELDS = ("essence", "upgrades", "unlocked", "runs", "wins", "best_floor", "best_kills", "last_char",
-              "difficulty", "settings", "bestiary", "achievements", "life")
+              "difficulty", "settings", "bestiary", "achievements", "life", "last_run")
 
     def load(self):
         if not os.path.exists(self.path):
