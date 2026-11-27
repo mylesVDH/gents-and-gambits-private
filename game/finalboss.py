@@ -419,7 +419,8 @@ class AliEngine:
                         self.run.sound.play("zap", 0.05, (o["x"], o["y"]))
                 else:
                     o["act"] -= dt
-                    o["a"] += o.get("rot", 0.0) * dt
+                    if not (o.get("ease") or o.get("fz")):  # eased/frozen beams stay exactly where they were drawn
+                        o["a"] += o.get("rot", 0.0) * dt
                     if o["act"] <= 0:
                         continue
                 keep.append(o)

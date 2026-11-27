@@ -595,7 +595,7 @@ class CelestialEngine(AliEngine):
             base = random.uniform(0, math.pi)
             rot = random.choice([-1.1, 1.1])
             for i in range(n):
-                self.ray_px(x, y, base + i * math.pi / n, 24, 1.0, 0.28, "p", rot=rot)
+                self.ray_px(x, y, base + i * math.pi / n, 24, 1.0, 0.28, "p", rot=rot, fz=1)
             self.snd("Bitter_Charge", 0.2)
             yield 1.0
             self.snd("Bitter_Shoot", 0.2)
@@ -696,7 +696,7 @@ class CelestialEngine(AliEngine):
             self.run.fx.ring((x, y), 160, PINK, 0.4)
             base = random.uniform(0, math.pi)
             for i in range(4):
-                self.ray_px(x, y, base + i * math.pi / 4, 26, 1.2, 0.3, "p", rot=rot)
+                self.ray_px(x, y, base + i * math.pi / 4, 26, 1.2, 0.3, "p", rot=rot, fz=1)
             for i in range(4):
                 self.zone("circ", x + random.uniform(-200, 200), y + random.uniform(-160, 160), 1.3, 0.3, col="p",
                           r=46, drift=260, cx=x, cy=y)
@@ -887,7 +887,7 @@ class CelestialEngine(AliEngine):
             base = random.uniform(0, math.pi)
             rot = random.choice([-1.2, 1.2])
             for i in range(3):
-                self.ray_px(x, y, base + i * math.pi / 3, 26, total - k * 0.6, 0.35, "p", rot=rot, wr=1.0)
+                self.ray_px(x, y, base + i * math.pi / 3, 26, total - k * 0.6, 0.35, "p", rot=rot, wr=1.0, fz=1)
             self.snd("Memory_Slash_Fire", 0.1)
             yield 0.6
         yield 0.2
