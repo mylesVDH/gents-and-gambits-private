@@ -1,0 +1,746 @@
+"""Enemy AI (Isaac / Gungeon style behaviours), elites (RoR2 affixes) and bosses (Hades style patterns)."""
+import math
+import random
+import pygame
+from .settings import ROOM
+from .util import V, vec_from_angle, angle_to, keep_in_room, circle_rect_resolve, random_room_point
+from .entities import Hazard, Beam, Bullet
+from . import content as C
+
+E_BULLET = (255, 60, 110)
+
+
+class Enemy:
+    boss = False
+
+    def __init__(self, run, eid, pos, elite=None, scale=1.0, minion=False):
+        d = C.ENEMIES[eid]
+        self.run = run
+        self.eid = eid
+        self.d = d
+        self.name = d["name"]
+        self.sprite = d["sprite"]
+        self.ai = d["ai"]
+        self.pos = V(pos)
+        self.vel = V()
+        self.knock = V()
+        self.scale = scale
+        self.minion = minion
+        self.elite = elite
+        hp = d["hp"] * 1.5 * run.hp_mult() * scale
+        self.dmg = d["dmg"] * run.dmg_mult()
+        self.height = d["height"] * (0.6 + 0.4 * scale)
+        self.speed = d["speed"] * (1.15 if scale < 1 else 1.0)
+        self.gold = d.get("gold", 1) * (0.3 if minion else 1)
+        if elite:
+            hp *= 3.2
+            self.dmg *= 1.4
+            self.height *= 1.18
+            self.gold *= 4
+        self.hp = self.max_hp = hp
+        self.radius = self.height * 0.36
+        self.elite_shield = hp * 0.5 if elite == "overloading" else 0
+        self.max_elite_shield = self.elite_shield
+        self.since_hit = 9.0
+        self.spawn_t = 0.75
+        self.active = False
+        self.dead = False
+        self.flash = 0.0
+        self.burn_t = 0.0
+        self.burn_dps = 0.0
+        self.burn_tick = 0.0
+        self.chill_t = 0.0
+        self.stun_t = 0.0
+        self.state = "idle"
+        self.st = 0.0  # state timer
+        self.shoot_t = random.uniform(0.8, 2.0)
+        self.t = random.uniform(0, 10)
+        self.spin = random.uniform(0, math.tau)
+        self.target = V(pos)
+        self.facing = 1
+        self.alpha = 255
+        self.elite_t = 0.0
+        self.lock_ang = 0.0
+        self.minions = []
+
+    # -------------------------------------------------------------- helpers
+    def tpos(self):
+        return self.run.target_pos()
+
+    def dist(self):
+        return self.pos.distance_to(self.tpos())
+
+    def aim(self, lead=0.0, speed=280):
+        """Angle to the target; with lead > 0 it predicts where a moving player will be."""
+        tgt = V(self.tpos())
+        if lead > 0 and random.random() < lead:
+            p = self.run.player
+            t = self.pos.distance_to(tgt) / max(1, speed * self.run.enemy_bullet_speed())
+            tgt = tgt + p.vel * min(0.9, t)
+        return angle_to(self.pos, tgt)
+
+    def shoot(self, ang, speed=260, size=8, dmg=None, **kw):
+        run = self.run
+        sp = speed * run.enemy_bullet_speed()
+        b = Bullet(self.pos + V(0, -self.height * 0.35), vec_from_angle(ang, sp), dmg or self.dmg, "enemy",
+                   kw.pop("color", E_BULLET), size, 1600, **kw)
+        if self.elite == "glacial" or self.ai == "frostshooter":
+            b.chill = 1
+            b.color = (140, 220, 255)
+        run.bullets.append(b)
+        return b
+
+    def ring(self, n, speed=200, offset=0.0, **kw):
+        for i in range(n):
+            self.shoot(offset + math.tau * i / n, speed, **kw)
+
+    def fan(self, n, spread_deg, speed=260, ang=None, **kw):
+        ang = self.aim() if ang is None else ang
+        if n == 1:
+            self.shoot(ang, speed, **kw)
+            return
+        sp = math.radians(spread_deg)
+        for i in range(n):
+            self.shoot(ang - sp / 2 + sp * i / (n - 1), speed, **kw)
+
+    def steer(self, desired_vel, dt, rate=8.0):
+        self.vel += (desired_vel - self.vel) * min(1.0, rate * dt)
+
+    def keep_range(self, near, far):
+        d = self.tpos() - self.pos
+        dist = d.length()
+        if dist < 1:
+            return V()
+        n = d / dist
+        if dist > far:
+            return n * self.speed
+        if dist < near:
+            return -n * self.speed
+        perp = V(-n.y, n.x) * (1 if int(self.t / 2.5) % 2 == 0 else -1)
+        return perp * self.speed * 0.6
+
+    # ---------------------------------------------------------------- update
+    def update(self, dt, run):
+        if self.spawn_t > 0:
+            self.spawn_t -= dt
+            if self.spawn_t <= 0:
+                self.active = True
+                run.fx.burst(self.pos, (255, 255, 255), 12, 180)
+            return
+        self.t += dt
+        self.flash -= dt
+        self.since_hit += dt
+        if self.burn_t > 0:
+            self.burn_t -= dt
+            self.burn_tick -= dt
+            if self.burn_tick <= 0:
+                self.burn_tick = 0.33
+                run.damage_enemy(self, self.burn_dps * 0.33, color=(255, 140, 50), proc=0.0, quiet=True,
+                                 dot=True)
+                run.fx.trail(self.pos + V(random.uniform(-10, 10), -self.height * 0.5), (255, 140, 40), 5, 0.4)
+            if self.dead:
+                return
+        self.chill_t = max(0.0, self.chill_t - dt)
+        if self.elite_shield < self.max_elite_shield and self.since_hit > 3:
+            self.elite_shield = min(self.max_elite_shield, self.elite_shield + self.max_elite_shield * 0.3 * dt)
+        slow = 0.55 if self.chill_t > 0 else 1.0
+        if self.stun_t > 0:
+            self.stun_t -= dt
+            self.vel *= 0.8
+        else:
+            self.think(dt * slow, run)
+            self.elite_update(dt, run)
+        self.pos += (self.vel * slow + self.knock) * dt
+        self.knock *= max(0.0, 1 - 9 * dt)
+        if self.ai != "ghost" and not self.boss:
+            for o in run.room.obstacles:
+                circle_rect_resolve(self.pos, self.radius * 0.8, o)
+        keep_in_room(self.pos, self.radius * 0.8)
+        if abs(self.vel.x) > 5:
+            self.facing = 1 if self.vel.x > 0 else -1
+        # contact damage
+        p = run.player
+        if self.contact_enabled() and self.pos.distance_to(p.pos) < self.radius + p.radius:
+            if p.hurt(self.dmg, run) and self.elite == "gilded" and p.gold > 0:
+                p.gold = max(0, p.gold - 3)
+
+    def contact_enabled(self):
+        return self.state != "air" and self.alpha > 120
+
+    def elite_update(self, dt, run):
+        if not self.elite:
+            return
+        self.elite_t -= dt
+        if self.elite_t > 0:
+            return
+        if self.elite == "blazing":
+            self.elite_t = 0.45
+            run.hazards.append(Hazard(self.pos, 26, 12 * run.dmg_mult(), 2.5, "enemy", "fire", (255, 100, 40)))
+        elif self.elite == "malachite":
+            self.elite_t = 2.6
+            self.ring(6, 150, self.t, color=(70, 220, 120), size=9)
+        else:
+            self.elite_t = 99
+
+    # ------------------------------------------------------------------- AI
+    def think(self, dt, run):
+        getattr(self, "ai_" + self.ai, self.ai_chaser)(dt, run)
+
+    def ai_chaser(self, dt, run):
+        d = self.tpos() - self.pos
+        if d.length() > 1:
+            self.steer(d.normalize() * self.speed, dt)
+
+    def ai_brute(self, dt, run):
+        if self.state == "idle":
+            self.ai_chaser(dt, run)
+            self.st += dt
+            if self.st > 3.5 and self.dist() < 380:
+                self.state, self.st = "windup", 0.0
+        elif self.state == "windup":
+            self.vel *= 0.85
+            self.st += dt
+            self.lock_ang = self.aim()
+            if self.st > 0.6:
+                self.state, self.st = "charge", 0.0
+        elif self.state == "charge":
+            self.vel = vec_from_angle(self.lock_ang, self.speed * 4.2)
+            self.st += dt
+            if self.st > 0.45:
+                self.state, self.st = "idle", 0.0
+                self.ring(8, 180)
+
+    def ai_shooter(self, dt, run):
+        self.steer(self.keep_range(220, 330), dt)
+        self.shoot_t -= dt
+        if self.shoot_t <= 0:
+            self.shoot_t = random.uniform(1.2, 1.8)
+            self.shoot(self.aim(0.5 + 0.3 * bool(self.elite), 290), 290)
+            run.sound.play("enemy_shot", 0.05)
+
+    ai_frostshooter = ai_shooter
+
+    def ai_spreader(self, dt, run):
+        self.steer(self.keep_range(200, 320), dt)
+        self.shoot_t -= dt
+        if self.shoot_t <= 0:
+            self.shoot_t = random.uniform(2.0, 2.6)
+            self.fan(5, 50, 250)
+            run.sound.play("enemy_shot", 0.05)
+
+    def ai_sniper(self, dt, run):
+        if self.state == "idle":
+            self.steer(self.keep_range(380, 520), dt)
+            self.shoot_t -= dt
+            if self.shoot_t <= 0:
+                self.state, self.st = "aim", 0.0
+        elif self.state == "aim":
+            self.vel *= 0.8
+            self.st += dt
+            if self.st < 0.65:
+                self.lock_ang = self.aim(0.6, 720)
+            if self.st > 0.9:
+                self.shoot(self.lock_ang, 720, size=7, dmg=self.dmg * 1.4)
+                run.sound.play("enemy_shot")
+                self.state, self.shoot_t = "idle", random.uniform(2.4, 3.2)
+
+    def ai_ring(self, dt, run):
+        if self.st <= 0:
+            self.st = random.uniform(1.0, 2.0)
+            self.target = random_room_point(80, self.tpos(), 150, run.room.obstacles)
+        self.st -= dt
+        d = self.target - self.pos
+        if d.length() > 10:
+            self.steer(d.normalize() * self.speed, dt)
+        self.shoot_t -= dt
+        if self.shoot_t <= 0:
+            self.shoot_t = random.uniform(2.4, 3.0)
+            self.ring(12 if self.elite else 10, 190, self.t)
+            run.sound.play("enemy_shot", 0.05)
+
+    def ai_turret(self, dt, run):
+        self.vel *= 0.5
+        self.st += dt
+        cycle = self.st % 4.0
+        if cycle < 2.4:
+            self.shoot_t -= dt
+            if self.shoot_t <= 0:
+                self.shoot_t = 0.13
+                self.spin += 0.33
+                self.shoot(self.spin, 190)
+                self.shoot(self.spin + math.pi, 190)
+
+    def ai_charger(self, dt, run):
+        if self.state == "idle":
+            self.ai_chaser(dt, run)
+            self.shoot_t -= dt
+            if self.shoot_t <= 0 and self.dist() < 400:
+                self.state, self.st = "windup", 0.0
+        elif self.state == "windup":
+            self.vel *= 0.8
+            self.st += dt
+            self.lock_ang = self.aim()
+            if self.st > 0.5:
+                self.state, self.st = "charge", 0.0
+        elif self.state == "charge":
+            self.vel = vec_from_angle(self.lock_ang, 560)
+            self.st += dt
+            if self.st > 0.55:
+                self.state, self.shoot_t = "idle", random.uniform(1.8, 2.6)
+
+    def ai_jumper(self, dt, run):
+        if self.state == "idle":
+            self.vel *= 0.85
+            self.st += dt
+            if self.st > 1.1:
+                self.state, self.st = "windup", 0.0
+        elif self.state == "windup":
+            self.st += dt
+            if self.st > 0.35:
+                self.state, self.st = "air", 0.0
+                self.jump_from = V(self.pos)
+                tgt = V(self.tpos())
+                if tgt.distance_to(self.pos) > 320:
+                    tgt = self.pos + (tgt - self.pos).normalize() * 320
+                self.jump_to = tgt
+        elif self.state == "air":
+            self.st += dt
+            k = min(1.0, self.st / 0.55)
+            self.pos = self.jump_from.lerp(self.jump_to, k)
+            self.vel = V()
+            if k >= 1:
+                self.state, self.st = "idle", 0.0
+                self.ring(8, 200, random.uniform(0, 1))
+                run.fx.ring(self.pos, 70, (255, 255, 255), 0.25)
+                run.fx.add_shake(2)
+
+    def jump_offset(self):
+        if self.state == "air":
+            k = min(1.0, self.st / 0.55)
+            return -math.sin(k * math.pi) * 90
+        return 0
+
+    ai_splitter = ai_chaser
+
+    def ai_ghost(self, dt, run):
+        self.ai_chaser(dt, run)
+        self.alpha = int(70 + 185 * abs(math.sin(self.t * 1.4)))
+
+    def ai_teleporter(self, dt, run):
+        self.vel *= 0.8
+        self.st += dt
+        if self.state == "idle":
+            if self.st > 2.2:
+                self.state, self.st = "out", 0.0
+        elif self.state == "out":
+            self.alpha = int(255 * max(0.0, 1 - self.st / 0.3))
+            if self.st > 0.3:
+                self.pos = random_room_point(70, self.tpos(), 220, run.room.obstacles)
+                self.state, self.st = "in", 0.0
+        elif self.state == "in":
+            self.alpha = int(255 * min(1.0, self.st / 0.3))
+            if self.st > 0.35:
+                self.state, self.st = "fire", 0.0
+                self.shoot_t = 0
+                self.burst = 3
+        elif self.state == "fire":
+            self.alpha = 255
+            self.shoot_t -= dt
+            if self.shoot_t <= 0 and self.burst > 0:
+                self.burst -= 1
+                self.shoot_t = 0.14
+                self.shoot(self.aim(0.5, 300), 300)
+                run.sound.play("enemy_shot", 0.05)
+            if self.burst <= 0:
+                self.state, self.st = "idle", 0.0
+
+    def contact_alpha_ok(self):
+        return self.alpha > 120
+
+    def ai_healer(self, dt, run):
+        self.steer(self.keep_range(320, 420), dt)
+        self.st += dt
+        if self.st > 3.5:
+            self.st = 0
+            for e in run.enemies:
+                if e is not self and e.active and not e.dead and e.pos.distance_to(self.pos) < 280:
+                    e.hp = min(e.max_hp, e.hp + e.max_hp * 0.25)
+                    run.fx.text(e.pos - V(0, e.height), "+", (120, 255, 140), 30)
+                    run.heal_lines.append([V(self.pos), e, 0.4])
+        self.shoot_t -= dt
+        if self.shoot_t <= 0:
+            self.shoot_t = random.uniform(2.2, 2.8)
+            self.shoot(self.aim(), 200)
+
+    def ai_summoner(self, dt, run):
+        self.steer(self.keep_range(280, 400), dt)
+        self.st += dt
+        self.minions = [m for m in self.minions if not m.dead]
+        if self.st > 4.5 and len(self.minions) < 4:
+            self.st = 0
+            minion_id = run.floor_def["enemies"][0]
+            for _ in range(2):
+                p = self.pos + vec_from_angle(random.uniform(0, math.tau), 60)
+                m = Enemy(run, minion_id, p, scale=0.65, minion=True)
+                m.spawn_t = 0.4
+                run.enemies.append(m)
+                self.minions.append(m)
+
+    def ai_bomber(self, dt, run):
+        if self.state == "idle":
+            self.ai_chaser(dt, run)
+            if self.dist() < 75:
+                self.state, self.st = "fuse", 0.0
+        elif self.state == "fuse":
+            self.vel *= 0.85
+            self.st += dt
+            self.flash = 0.05 if int(self.st * 14) % 2 == 0 else 0
+            if self.st > 0.55:
+                run.explode(self.pos, 110, self.dmg, "enemy", (255, 90, 60))
+                self.ring(8, 220)
+                run.kill_enemy(self, silent_drops=True)
+
+    def ai_poisoner(self, dt, run):
+        self.ai_chaser(dt, run)
+        self.st += dt
+        if self.st > 0.4:
+            self.st = 0
+            run.hazards.append(Hazard(self.pos, 26, 10 * run.dmg_mult(), 3.0, "enemy", "poison", (110, 220, 80)))
+
+    def ai_mirror(self, dt, run):
+        c = V(ROOM.center)
+        mirror = c - (self.tpos() - c)
+        d = mirror - self.pos
+        if d.length() > 8:
+            self.steer(d.normalize() * min(self.speed, d.length() * 4), dt)
+        else:
+            self.vel *= 0.8
+        self.shoot_t -= dt
+        if self.shoot_t <= 0:
+            self.shoot_t = random.uniform(1.2, 1.6)
+            self.fan(3, 20, 280)
+            run.sound.play("enemy_shot", 0.05)
+
+    def ai_wanderer(self, dt, run):
+        if self.st <= 0:
+            self.st = random.uniform(0.8, 1.8)
+            self.target = random_room_point(60, None, 0, run.room.obstacles)
+        self.st -= dt
+        d = self.target - self.pos
+        if d.length() > 10:
+            self.steer(d.normalize() * self.speed, dt)
+        self.shoot_t -= dt
+        if self.shoot_t <= 0:
+            self.shoot_t = random.uniform(1.2, 2.0)
+            for _ in range(random.randint(1, 3)):
+                self.shoot(random.uniform(0, math.tau), 200)
+
+    # ------------------------------------------------------------------ death
+    def on_death(self, run):
+        if self.ai == "splitter" and not self.minion:
+            for i in range(2):
+                p = self.pos + V(-25 + 50 * i, 0)
+                m = Enemy(run, self.eid, p, scale=0.6, minion=True)
+                m.spawn_t = 0.05
+                m.knock = V(-300 + 600 * i, random.uniform(-200, 200))
+                run.enemies.append(m)
+        if self.elite == "glacial":
+            self.ring(12, 200, color=(140, 220, 255))
+        elif self.elite == "overloading":
+            run.hazards.append(Hazard(self.pos, 100, 0, 0, "enemy", "bomb", (120, 160, 255), fuse=0.6,
+                                      burst=self.dmg * 1.2))
+
+    # ------------------------------------------------------------------- draw
+    def draw(self, surf, off, assets):
+        x, y = self.pos.x + off[0], self.pos.y + off[1]
+        if self.spawn_t > 0:
+            k = 1 - self.spawn_t / 0.75
+            r = int(10 + 26 * k)
+            pygame.draw.circle(surf, (255, 60, 90), (int(x), int(y)), r, 2)
+            pygame.draw.circle(surf, (255, 60, 90), (int(x), int(y)), max(2, r // 3))
+            return
+        sh_w = self.radius * 2.2
+        pygame.draw.ellipse(surf, (0, 0, 0), (x - sh_w / 2, y + self.radius * 0.4, sh_w, sh_w * 0.3))
+        yo = self.jump_offset()
+        if self.state in ("windup", "fuse", "aim"):
+            x += random.uniform(-2, 2)
+        variant, tint = None, None
+        if self.flash > 0:
+            variant = "flash"
+        elif self.elite:
+            variant, tint = "tint", C.ELITES[self.elite]["color"]
+        elif self.chill_t > 0:
+            variant, tint = "tint", (150, 210, 255)
+        img = assets.get(self.sprite, self.height, flip=self.facing < 0, variant=variant, tint=tint)
+        rect = img.get_rect(midbottom=(x, y + self.radius * 0.6 + yo))
+        if self.alpha < 255:
+            img.set_alpha(self.alpha)
+            surf.blit(img, rect)
+            img.set_alpha(255)
+        else:
+            surf.blit(img, rect)
+        if self.elite:
+            col = C.ELITES[self.elite]["color"]
+            pygame.draw.circle(surf, col, (int(x), int(y + self.radius * 0.5)), int(self.radius * 1.1), 2)
+        if self.burn_t > 0:
+            pygame.draw.circle(surf, (255, 120, 40), (int(x), int(rect.top + 4)), 4)
+        # telegraphs
+        if self.state == "aim" and self.ai == "sniper":
+            end = self.pos + vec_from_angle(self.lock_ang, 1400)
+            col = (255, 60, 60) if self.st > 0.6 else (255, 140, 140)
+            pygame.draw.line(surf, col, (x, y - self.height * 0.35), (end.x + off[0], end.y + off[1]), 1)
+        if self.state == "windup" and self.ai in ("charger", "brute"):
+            end = self.pos + vec_from_angle(self.lock_ang, 220)
+            pygame.draw.line(surf, (255, 200, 80), (x, y), (end.x + off[0], end.y + off[1]), 3)
+        if self.state == "air":
+            pygame.draw.circle(surf, (255, 80, 80), (int(self.jump_to.x + off[0]), int(self.jump_to.y + off[1])),
+                               int(self.radius), 2)
+        # hp bar
+        if not self.boss and (self.hp < self.max_hp or self.elite_shield < self.max_elite_shield):
+            w = max(30, int(self.radius * 2))
+            bx, by = int(x - w / 2), int(rect.top - 8)
+            pygame.draw.rect(surf, (20, 0, 0), (bx - 1, by - 1, w + 2, 6))
+            pygame.draw.rect(surf, (230, 50, 60), (bx, by, int(w * max(0, self.hp) / self.max_hp), 4))
+            if self.max_elite_shield:
+                pygame.draw.rect(surf, (120, 160, 255),
+                                 (bx, by - 4, int(w * self.elite_shield / self.max_elite_shield), 3))
+
+
+# =========================================================================== bosses
+class Boss(Enemy):
+    boss = True
+
+    def __init__(self, run, bid, pos):
+        bd = C.BOSSES[bid]
+        self.bd = bd
+        self.bid = bid
+        # piggy-back on the Enemy initialiser with a fake definition
+        C.ENEMIES["_boss_" + bid] = dict(sprite=bd["sprite"], name=bd["name"], ai="boss", hp=bd["hp"],
+                                         speed=bd["speed"], dmg=14, height=bd["height"], cost=0, gold=0)
+        super().__init__(run, "_boss_" + bid, pos)
+        self.hp = self.max_hp = bd["hp"] * run.hp_mult() * (1 + 0.25 * run.loop)
+        self.dmg = 14 * run.dmg_mult()
+        self.radius = bd["height"] * 0.32
+        self.spawn_t = 1.2
+        self.attacks = list(bd["attacks"])
+        self.gen = None
+        self.wait = 1.5
+        self.rage = 1.0
+        self.phase = 1
+        self.move_t = 0.0
+        self.contact = True
+        self.final = bd.get("final", False)
+
+    def contact_enabled(self):
+        return self.contact and self.alpha > 120 and self.state != "air"
+
+    def think(self, dt, run):
+        # phase changes
+        frac = self.hp / self.max_hp
+        if self.phase == 1 and frac < 0.5:
+            self.phase = 2
+            self.rage = 1.35
+            p2 = self.bd.get("phase2")
+            if p2:
+                self.name = p2["name"]
+                self.sprite = p2["sprite"]
+                self.attacks = list(p2["attacks"])
+                run.banner(self.name.upper(), "has entered phase two")
+            run.clear_enemy_bullets(self.pos, 3000)
+            run.fx.ring(self.pos, 400, (255, 255, 255), 0.6)
+            run.fx.add_shake(12)
+            self.gen = None
+            self.wait = 1.0
+            run.sound.play("boss")
+        if self.final and self.phase == 2 and frac < 0.25:
+            self.phase = 3
+            self.rage = 1.7
+            run.clear_enemy_bullets(self.pos, 3000)
+            run.banner("GOLDEN ARNOUD", "is getting serious")
+            self.gen = None
+            self.wait = 1.0
+        if self.gen is None:
+            # idle movement between attacks
+            self.move_t -= dt
+            if self.move_t <= 0:
+                self.move_t = random.uniform(0.8, 1.6)
+                self.target = random_room_point(140, self.tpos(), 260, ())
+            d = self.target - self.pos
+            if d.length() > 10:
+                self.steer(d.normalize() * self.speed, dt, 4)
+            else:
+                self.vel *= 0.9
+            self.wait -= dt * self.rage
+            if self.wait <= 0:
+                atk = random.choice(self.attacks)
+                self.gen = getattr(self, "atk_" + atk)(run)
+                self.gen_wait = 0.0
+        else:
+            self.gen_wait -= dt * self.rage
+            while self.gen is not None and self.gen_wait <= 0:
+                try:
+                    self.gen_wait += next(self.gen)
+                except StopIteration:
+                    self.gen = None
+                    self.wait = random.uniform(0.8, 1.4)
+                    self.state = "idle"
+                    self.alpha = 255
+                    self.contact = True
+
+    # --------------------------------------------------------------- attacks
+    def n(self, base):
+        return int(base * (1 + 0.3 * (self.phase - 1)))
+
+    def atk_charge(self, run):
+        for _ in range(3):
+            self.vel = V()
+            self.state = "windup"
+            self.lock_ang = self.aim()
+            for _ in range(6):
+                self.lock_ang = self.aim()
+                yield 0.09
+            self.state = "charge"
+            t = 0
+            while t < 0.8:
+                self.vel = vec_from_angle(self.lock_ang, 760)
+                r = self.radius * 0.8
+                if (self.pos.x <= ROOM.left + r + 2 or self.pos.x >= ROOM.right - r - 2 or
+                        self.pos.y <= ROOM.top + r + 2 or self.pos.y >= ROOM.bottom - r - 2):
+                    break
+                t += 0.02
+                yield 0.02
+            self.vel = V()
+            self.state = "idle"
+            run.fx.add_shake(8)
+            self.ring(self.n(14), 210, random.uniform(0, 1))
+            run.sound.play("explode")
+            yield 0.35
+
+    def atk_ring_waves(self, run):
+        self.vel = V()
+        for i in range(self.n(5)):
+            self.ring(self.n(18), 200, i * 0.17)
+            run.sound.play("enemy_shot")
+            yield 0.45
+
+    def atk_aimed_fans(self, run):
+        for i in range(self.n(5)):
+            self.fan(7, 60, 300, ang=self.aim(0.5, 300))
+            run.sound.play("enemy_shot")
+            yield 0.38
+
+    def atk_summon(self, run):
+        alive = sum(1 for e in run.enemies if not e.boss and not e.dead)
+        self.vel = V()
+        self.state = "windup"
+        yield 0.6
+        self.state = "idle"
+        pool = run.floor_def["enemies"]
+        for _ in range(max(0, min(3, 6 - alive))):
+            p = random_room_point(80, run.player.pos, 200, run.room.obstacles)
+            m = Enemy(run, random.choice(pool), p, minion=True)
+            run.enemies.append(m)
+        yield 0.5
+
+    def atk_spiral(self, run):
+        self.vel = V()
+        arms = 3 if self.phase == 1 else 5
+        t = 0
+        base = random.uniform(0, math.tau)
+        direction = random.choice([-1, 1])
+        while t < 4.0:
+            for k in range(arms):
+                self.shoot(base + direction * t * 1.9 + math.tau * k / arms, 210)
+            t += 0.08
+            yield 0.08
+
+    def atk_jump_slam(self, run):
+        for _ in range(3):
+            self.state = "windup"
+            yield 0.35
+            self.state = "air"
+            self.st = 0.0
+            self.jump_from = V(self.pos)
+            self.jump_to = V(self.tpos())
+            self.contact = False
+            for i in range(30):
+                self.st = (i + 1) / 30 * 0.55
+                self.pos = self.jump_from.lerp(self.jump_to, (i + 1) / 30)
+                yield 0.55 / 30
+            self.state = "idle"
+            self.contact = True
+            run.fx.add_shake(10)
+            run.fx.ring(self.pos, 140, (255, 255, 255), 0.35)
+            if self.pos.distance_to(run.player.pos) < 140:
+                run.player.hurt(self.dmg, run)
+            self.ring(self.n(16), 220, random.uniform(0, 1))
+            run.sound.play("explode")
+            yield 0.4
+
+    def atk_fireballs(self, run):
+        for i in range(self.n(6)):
+            b = self.shoot(self.aim() + random.uniform(-0.6, 0.6), 270, size=11, color=(255, 120, 40))
+            b.bounce = 2
+            b.range = 2600
+            run.sound.play("enemy_shot")
+            yield 0.22
+
+    def atk_teleport_fans(self, run):
+        for _ in range(3):
+            self.contact = False
+            for i in range(6):
+                self.alpha = int(255 * (1 - (i + 1) / 6))
+                yield 0.05
+            self.pos = random_room_point(120, run.player.pos, 280, ())
+            for i in range(6):
+                self.alpha = int(255 * (i + 1) / 6)
+                yield 0.05
+            self.contact = True
+            self.fan(self.n(9), 80, 280)
+            run.sound.play("enemy_shot")
+            yield 0.5
+
+    def atk_laser_sweep(self, run):
+        self.vel = V()
+        base = self.aim()
+        beams = 1 if self.phase == 1 else 2
+        rot = random.choice([-1, 1]) * 1.1
+        for k in range(beams):
+            run.beams.append(Beam(self.pos, base - rot * 0.9 + math.pi * k, 1500, 22, self.dmg * 1.3, 2.2, "enemy",
+                                  telegraph=0.9, rot=rot, follow=self))
+        yield 3.2
+
+    def atk_bullet_rain(self, run):
+        t = 0
+        while t < 3.0:
+            x = random.uniform(ROOM.left + 10, ROOM.right - 10)
+            b = Bullet((x, ROOM.top + 2), (0, 260 * run.enemy_bullet_speed()), self.dmg, "enemy", (255, 150, 60),
+                       8, 1200, kind="rain")
+            run.bullets.append(b)
+            t += 0.05 / (1 + 0.4 * (self.phase - 1))
+            yield 0.05 / (1 + 0.4 * (self.phase - 1))
+
+    def atk_coin_shower(self, run):
+        self.vel = V()
+        for w in range(self.n(4)):
+            for i in range(26):
+                a = math.tau * i / 26 + w * 0.12
+                self.shoot(a, random.uniform(150, 300), size=9, kind="coin")
+            run.sound.play("coin")
+            yield 0.55
+
+    def atk_cards(self, run):
+        for w in range(3):
+            base = random.uniform(0, math.tau)
+            for i in range(self.n(10)):
+                a = base + math.tau * i / self.n(10)
+                b = self.shoot(a, 320, size=8, kind="card")
+                b.delay = 0.6 + i * 0.03
+            run.sound.play("slots")
+            yield 0.9
+
+    def draw(self, surf, off, assets):
+        super().draw(surf, off, assets)
+        if self.state == "windup" and self.spawn_t <= 0:
+            end = self.pos + vec_from_angle(self.lock_ang, 400)
+            pygame.draw.line(surf, (255, 90, 90), self.pos + off, end + off, 3)

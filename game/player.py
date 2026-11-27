@@ -1,0 +1,614 @@
+"""Player character, guns, specials, actives, dash and damage handling."""
+import math
+import random
+import pygame
+from .settings import ROOM
+from .util import V, vec_from_angle, angle_to, roll, keep_in_room, circle_rect_resolve
+from .entities import Bullet, Hazard, Beam, Turret, Decoy
+from . import content as C
+
+BASE_STATS = dict(max_hp=100, dmg=1.0, firerate=1.0, speed=1.0, crit=0.05, critdmg=1.0, luck=0, armor=0.0,
+                  regen=0.0, dash=1, pierce=0, bounce=0, proj=0, homing=0.0, mag=1.0, shield=0,
+                  shot_speed=1.0, range=1.0, gold=1.0, block=0.0)
+
+
+class Weapon:
+    def __init__(self, wid, starter=False):
+        self.id = wid
+        self.d = C.WEAPONS[wid]
+        self.starter = starter
+        self.mag_left = self.d["mag"]
+        self.ammo = None if (starter or self.d["ammo"] is None) else self.d["ammo"]
+        self.cool = 0.0
+        self.reload_t = 0.0
+
+    @property
+    def name(self):
+        return self.d["name"]
+
+    def mag_size(self, p):
+        return max(1, round(self.d["mag"] * p.stats["mag"]))
+
+    def max_ammo(self, p):
+        if self.d["ammo"] is None:
+            return None
+        return int(self.d["ammo"] * (1.5 if p.items.get("backpack") else 1.0))
+
+    def empty(self):
+        return self.mag_left <= 0 and self.ammo is not None and self.ammo <= 0
+
+    def update(self, dt, p):
+        self.cool -= dt
+        if self.reload_t > 0:
+            self.reload_t -= dt
+            if self.reload_t <= 0:
+                need = self.mag_size(p) - self.mag_left
+                if self.ammo is not None:
+                    need = min(need, self.ammo)
+                    self.ammo -= need
+                self.mag_left += need
+
+    def start_reload(self, p, run):
+        if self.reload_t > 0 or self.mag_left >= self.mag_size(p):
+            return
+        if self.ammo is not None and self.ammo <= 0:
+            return
+        self.reload_t = self.d["reload"]
+        run.sound.play("reload")
+
+    def try_fire(self, p, run, ang):
+        if self.cool > 0 or self.reload_t > 0:
+            return False
+        if self.mag_left <= 0:
+            self.start_reload(p, run)
+            return False
+        d = self.d
+        rate = p.stats["firerate"] * (2.0 if p.overclock_t > 0 else 1.0) * (1 + 0.12 * p.caffeine_stacks)
+        self.cool = d["delay"] / rate
+        if not p.free_ammo_t > 0:
+            self.mag_left -= 1
+        pellets = d["pellets"]
+        extra = p.stats["proj"]
+        shots = []
+        if d.get("ring"):
+            n = pellets + extra * 2
+            for i in range(n):
+                shots.append(ang + math.tau * i / n)
+        else:
+            for i in range(pellets):
+                shots.append(ang + math.radians(random.uniform(-d["spread"], d["spread"]) / 2))
+            for i in range(extra):
+                side = 1 if i % 2 == 0 else -1
+                shots.append(ang + side * math.radians(9 * (i // 2 + 1)) + math.radians(
+                    random.uniform(-d["spread"], d["spread"]) / 2))
+        muzzle = p.pos + vec_from_angle(ang, 26) + V(0, -10)
+        for a in shots:
+            run.bullets.append(p.make_bullet(run, muzzle, a, d))
+        heavy = d["dmg"] >= 50
+        run.sound.play("shoot_heavy" if heavy else "shoot", 0.05)
+        if heavy:
+            run.fx.add_shake(4)
+        if self.mag_left <= 0:
+            self.start_reload(p, run)
+        return True
+
+
+class Player:
+    def __init__(self, run, char, meta):
+        self.run = run
+        self.char = char
+        self.sprite = char["sprite"]
+        self.pos = V(ROOM.center)
+        self.vel = V()
+        self.radius = 17
+        self.height = 70
+        self.items = {}
+        self.item_order = []
+        self.active = None
+        self.active_cd = 0.0
+        self.boons = {}  # id -> [value, level, rarity_index]
+        self.slots = {"attack": None, "dash": None, "special": None}
+        self.weapons = [Weapon(char["weapon"], starter=True)]
+        self.cur = 0
+        m = meta.upgrades
+        self.meta = m
+        self.gold = 15 + 20 * m.get("wallet", 0)
+        self.keys = 1
+        self.blanks_per_floor = 2 + m.get("blanks", 0)
+        self.blanks = self.blanks_per_floor
+        self.essence = 0
+        self.defiance = m.get("defiance", 0)
+        self.stats = dict(BASE_STATS)
+        self.recalc()
+        self.hp = self.max_hp
+        self.shield_hp = self.stats["shield"]
+        self.barrier = 0.0
+        self.inv = 0.0
+        self.dash_t = 0.0
+        self.dash_dir = V(1, 0)
+        self.dash_charges = float(self.stats["dash"])
+        self.dash_trail = 0.0
+        self.special = char["special"]
+        self.special_cd = 0.0
+        self.overclock_t = 0.0
+        self.sick_t = 0.0
+        self.bubble_t = 0.0
+        self.free_ammo_t = 0.0
+        self.still_t = 0.0
+        self.caffeine_stacks = 0
+        self.caffeine_t = 0.0
+        self.bandaid_t = 0.0
+        self.since_hit = 99.0
+        self.chill_t = 0.0
+        self.facing = 1
+        self.aim = 0.0
+        self.flash = 0.0
+        self.dead = False
+        self.walk_t = 0.0
+        self.kills = 0
+
+    # ------------------------------------------------------------------ stats
+    def recalc(self):
+        s = dict(BASE_STATS)
+        for k, v in self.char.get("stats", {}).items():
+            s[k] += v
+        m = self.meta
+        s["max_hp"] += 10 * m.get("vitality", 0)
+        s["dmg"] += 0.06 * m.get("might", 0)
+        s["dash"] += m.get("swift", 0)
+        for iid, n in self.items.items():
+            for k, v in C.ITEMS[iid].get("stats", {}).items():
+                s[k] += v * n
+        b = self.boon
+        s["dmg"] += b("inf_fury") / 100 + b("bw_attack") / 100
+        s["max_hp"] += b("fr_ward")
+        s["regen"] += b("gr_regen")
+        s["crit"] += b("md_jackpot") / 100
+        s["armor"] += b("bw_plate") / 100
+        s["shield"] += b("bw_fortify")
+        if "ch_cards" in self.boons:
+            s["proj"] += self.boons["ch_cards"][1]
+            s["firerate"] += b("ch_cards") / 100
+        if "ch_luck" in self.boons:
+            s["luck"] += self.boons["ch_luck"][1]
+            s["gold"] += b("ch_luck") / 100
+        s["firerate"] += b("ch_mayhem") / 100
+        if self.slots.get("attack") == "bw_attack":
+            s["pierce"] += 1
+        s["armor"] = min(0.75, s["armor"])
+        old_max = getattr(self, "max_hp", s["max_hp"])
+        self.stats = s
+        self.max_hp = int(s["max_hp"])
+        if hasattr(self, "hp") and self.max_hp > old_max:
+            self.hp += self.max_hp - old_max
+        if hasattr(self, "hp"):
+            self.hp = min(self.hp, self.max_hp)
+
+    def boon(self, bid):
+        b = self.boons.get(bid)
+        return b[0] if b else 0
+
+    def damage_mult(self):
+        m = self.stats["dmg"]
+        if self.items.get("goldtooth"):
+            m += min(0.6, self.gold / 1000)
+        if self.slots.get("attack") == "md_attack":
+            m += self.gold / 2500
+        return m
+
+    def speed(self):
+        sp = 290 * self.stats["speed"]
+        if self.chill_t > 0:
+            sp *= 0.65
+        if self.sick_t > 0:
+            sp *= 1.5
+        return sp
+
+    @property
+    def weapon(self):
+        return self.weapons[self.cur]
+
+    def max_weapons(self):
+        return 3 + (1 if self.items.get("backpack") else 0)
+
+    # --------------------------------------------------------------- bullets
+    def make_bullet(self, run, pos, ang, d, dmg_override=None):
+        s = self.stats
+        dmg = (dmg_override if dmg_override is not None else d["dmg"]) * self.damage_mult()
+        crit = random.random() < s["crit"]
+        if crit:
+            dmg *= 2.0 + (s["critdmg"] - 1.0)
+        burn = d.get("burn", 0) + (self.boon("inf_attack") if self.slots["attack"] == "inf_attack" else 0)
+        chill = d.get("chill", 0) or (1 if self.slots["attack"] == "fr_attack" else 0) or \
+            (1 if self.items.get("bluepaint") else 0)
+        explode = d.get("explode", 0) or (75 if self.items.get("volcano") else 0)
+        b = Bullet(pos, vec_from_angle(ang, d["speed"] * s["shot_speed"]), dmg, "player", d["color"],
+                   d["size"], d["range"] * s["range"], pierce=d.get("pierce", 0) + s["pierce"],
+                   bounce=d.get("bounce", 0) + s["bounce"], homing=max(d.get("homing", 0), s["homing"]),
+                   explode=explode, crit=crit, burn=burn, chill=chill, chain=d.get("chain", 0),
+                   streak=d.get("streak", False), fade=d.get("fade", False),
+                   knock=180 if self.slots["attack"] == "bw_attack" else 0)
+        if crit:
+            b.size += 1
+        return b
+
+    # ----------------------------------------------------------------- update
+    def update(self, dt, run, inp):
+        self.inv = max(0.0, self.inv - dt)
+        self.flash -= dt
+        self.since_hit += dt
+        for attr in ("overclock_t", "sick_t", "bubble_t", "free_ammo_t", "chill_t"):
+            setattr(self, attr, max(0.0, getattr(self, attr) - dt))
+        self.special_cd = max(0.0, self.special_cd - dt)
+        self.active_cd = max(0.0, self.active_cd - dt)
+        if self.caffeine_t > 0:
+            self.caffeine_t -= dt
+            if self.caffeine_t <= 0:
+                self.caffeine_stacks = 0
+        maxd = self.stats["dash"]
+        if self.dash_charges < maxd:
+            self.dash_charges = min(maxd, self.dash_charges + dt / 0.75)
+
+        # regen, shield, barrier, band-aid
+        if self.stats["regen"] > 0:
+            self.heal(self.stats["regen"] * dt, run, quiet=True)
+        if self.shield_hp < self.stats["shield"] and self.since_hit > 3.5:
+            self.shield_hp = min(self.stats["shield"], self.shield_hp + self.stats["shield"] * 0.5 * dt)
+        if self.barrier > 0:
+            self.barrier = max(0.0, self.barrier - self.max_hp * 0.04 * dt)
+        if self.bandaid_t > 0:
+            self.bandaid_t -= dt
+            if self.bandaid_t <= 0:
+                self.heal(20 * self.items.get("bandaid", 0), run)
+
+        self.aim = angle_to(self.pos, inp["aim"])
+        self.facing = 1 if math.cos(self.aim) >= 0 else -1
+
+        # movement / dash
+        mv = V(inp["move"])
+        if mv.length_squared() > 0:
+            mv = mv.normalize()
+        if "dash" in inp["pressed"] and self.dash_charges >= 1 and self.dash_t <= 0:
+            self.start_dash(run, mv)
+        if self.dash_t > 0:
+            self.dash_t -= dt
+            self.vel = self.dash_dir * 1350
+            self.dash_trail -= dt
+            if self.dash_trail <= 0:
+                self.dash_trail = 0.02
+                run.fx.trail(self.pos + V(random.uniform(-8, 8), random.uniform(-20, 10)), (200, 220, 255), 6, 0.3)
+                if self.slots["dash"] == "inf_dash":
+                    run.hazards.append(Hazard(self.pos, 34, self.boon("inf_dash"), 2.5, "player", "fire",
+                                              (255, 110, 40)))
+            if self.dash_t <= 0:
+                self.end_dash(run)
+        else:
+            target = mv * self.speed()
+            self.vel += (target - self.vel) * min(1.0, 18 * dt)
+        self.pos += self.vel * dt
+        for o in run.room.obstacles:
+            circle_rect_resolve(self.pos, self.radius, o)
+        for it in run.room.interactables:
+            if it.solid and it.alive:
+                d = self.pos - it.pos
+                rr = self.radius + it.radius
+                if 0 < d.length() < rr:
+                    self.pos = it.pos + d.normalize() * rr
+        keep_in_room(self.pos, self.radius)
+
+        moving = self.vel.length() > 30
+        if moving:
+            self.walk_t += dt
+            self.still_t = 0.0
+        else:
+            self.still_t += dt
+            if self.items.get("pillow") and self.still_t > 1.0:
+                self.heal(self.max_hp * 0.04 * self.items["pillow"] * dt, run, quiet=True)
+
+        # weapons
+        for w in self.weapons:
+            w.update(dt, self)
+        pressed = inp["pressed"]
+        for i in range(4):
+            if f"w{i + 1}" in pressed and i < len(self.weapons):
+                self.switch(i, run)
+        if "next" in pressed:
+            self.switch((self.cur + 1) % len(self.weapons), run)
+        if "prev" in pressed:
+            self.switch((self.cur - 1) % len(self.weapons), run)
+        if "reload" in pressed:
+            self.weapon.start_reload(self, run)
+        if inp["fire"] and self.dash_t <= 0:
+            w = self.weapon
+            if w.empty():
+                if not w.starter:
+                    run.toast(f"{w.name} is out of ammo!", (255, 160, 120))
+                    self.weapons.pop(self.cur)
+                    self.cur = 0
+            else:
+                w.try_fire(self, run, self.aim)
+        if "special" in pressed:
+            self.use_special(run, inp["aim"])
+        if "active" in pressed:
+            self.use_active(run, inp["aim"])
+        if "blank" in pressed:
+            self.use_blank(run)
+
+    def switch(self, i, run):
+        if i != self.cur:
+            self.cur = i
+            run.sound.play("select")
+
+    def refill_ammo(self, frac):
+        for w in self.weapons:
+            m = w.max_ammo(self)
+            if m is not None:
+                w.ammo = min(m, w.ammo + int(m * frac))
+
+    # ------------------------------------------------------------------ dash
+    def start_dash(self, run, mv):
+        self.dash_charges -= 1
+        self.dash_dir = mv if mv.length_squared() > 0 else vec_from_angle(self.aim)
+        self.dash_t = 0.15
+        self.inv = max(self.inv, 0.22)
+        run.sound.play("dash")
+        sd = self.slots["dash"]
+        if sd == "bw_dash":
+            run.clear_enemy_bullets(self.pos, self.boon("bw_dash"))
+        elif sd == "ch_dash":
+            run.allies.append(Decoy(self.pos, self.boon("ch_dash") * self.damage_mult(), self.sprite))
+        elif sd == "md_dash":
+            run.hazards.append(Hazard(self.pos, 100, 0, 0, "player", "bomb", (255, 200, 40), fuse=0.7,
+                                      burst=self.boon("md_dash") * self.damage_mult()))
+        elif sd == "gr_dash":
+            self.barrier = min(self.max_hp, self.barrier + self.boon("gr_dash"))
+
+    def end_dash(self, run):
+        self.vel *= 0.3
+        if self.slots["dash"] == "fr_dash":
+            run.fx.ring(self.pos, 130, (150, 220, 255))
+            for e in run.enemies:
+                if e.active and e.pos.distance_to(self.pos) < 130 + e.radius:
+                    e.chill_t = max(e.chill_t, 3.0)
+                    run.damage_enemy(e, self.boon("fr_dash") * self.damage_mult(), color=(150, 220, 255), proc=0.5)
+
+    # --------------------------------------------------------------- special
+    def special_mult(self):
+        return (1 + self.boon("inf_special") / 100) * self.damage_mult()
+
+    def use_special(self, run, aim):
+        if self.special_cd > 0:
+            return
+        sp = self.special
+        self.special_cd = C.SPECIALS[sp]["cd"]
+        m = self.special_mult()
+        burn = 12 if self.slots["special"] == "inf_special" else 0
+        aim = V(aim)
+        if sp == "fan":
+            for i in range(18):
+                a = self.aim + math.tau * i / 18
+                b = Bullet(self.pos, vec_from_angle(a, 900), 22 * m, "player", (255, 230, 120), 6, 600,
+                           pierce=1, burn=burn)
+                run.bullets.append(b)
+            run.sound.play("shoot_heavy")
+        elif sp == "slam":
+            run.fx.ring(self.pos, 190, (255, 220, 160), 0.4)
+            run.fx.add_shake(10)
+            run.clear_enemy_bullets(self.pos, 190)
+            for e in run.enemies:
+                if e.active and e.pos.distance_to(self.pos) < 190 + e.radius:
+                    run.damage_enemy(e, 55 * m, color=(255, 220, 160), burn=burn)
+                    e.knock += (e.pos - self.pos).normalize() * 700 if e.pos != self.pos else V()
+                    e.stun_t = max(e.stun_t, 0.6)
+            run.sound.play("explode")
+        elif sp == "overclock":
+            self.overclock_t = 4.0
+            self.free_ammo_t = 4.0
+            run.fx.ring(self.pos, 80, (200, 255, 140))
+            run.sound.play("zap")
+        elif sp == "orbital":
+            run.schedule(0.75, lambda: run.explode(aim, 150, 140 * m, "player", (255, 90, 140), burn=burn))
+            run.markers.append([V(aim), 150, 0.75, (255, 90, 140)])
+            run.sound.play("zap")
+        elif sp == "bubble":
+            self.bubble_t = 3.0
+            run.sound.play("pickup")
+        elif sp == "turret":
+            run.allies.append(Turret(self.pos + vec_from_angle(self.aim, 40), 9.0, 11 * m))
+            run.sound.play("reload")
+        elif sp == "beam":
+            run.beams.append(Beam(self.pos, self.aim, 1500, 30, 110 * m, 0.25, "player", telegraph=0.0,
+                                  color=(255, 255, 200)))
+            run.fx.add_shake(8)
+            run.sound.play("shoot_heavy")
+        elif sp == "sunbathe":
+            self.heal(self.max_hp * 0.15, run)
+            for i in range(8):
+                p = self.pos + vec_from_angle(math.tau * i / 8, 110)
+                run.hazards.append(Hazard(p, 46, 25 * m, 3.0, "player", "fire", (255, 170, 40)))
+            for e in run.enemies:
+                if e.active and e.pos.distance_to(self.pos) < 220:
+                    e.burn_t, e.burn_dps = 4.0, max(e.burn_dps, 15 * m)
+            run.sound.play("pickup")
+        elif sp == "grenade":
+            dist = max(60, min(700, self.pos.distance_to(aim)))
+            b = Bullet(self.pos, vec_from_angle(self.aim, 700), 90 * m, "player", (120, 200, 90), 10, dist,
+                       explode=130, burn=burn)
+            run.bullets.append(b)
+            run.sound.play("shoot")
+
+    # ---------------------------------------------------------------- active
+    def use_active(self, run, aim):
+        if not self.active or self.active_cd > 0:
+            return
+        a = self.active
+        self.active_cd = C.ACTIVES[a]["cd"]
+        m = self.damage_mult()
+        if a == "alarm":
+            run.fx.add_shake(12)
+            run.flash_screen((255, 80, 60))
+            for e in list(run.enemies):
+                if e.active:
+                    e.stun_t = max(e.stun_t, 1.5)
+                    run.damage_enemy(e, 75 * m, color=(255, 90, 60))
+            run.sound.play("explode")
+        elif a == "sicknote":
+            self.sick_t = 3.0
+            self.inv = max(self.inv, 3.0)
+            run.sound.play("pickup")
+        elif a == "shredder":
+            for w in range(3):
+                def wave(w=w):
+                    for i in range(30):
+                        ang = math.tau * i / 30 + w * 0.1
+                        run.bullets.append(Bullet(self.pos, vec_from_angle(ang, 700), 16 * m, "player",
+                                                  (240, 240, 240), 5, 700))
+                    run.sound.play("shoot")
+                run.schedule(w * 0.25, wave)
+        elif a == "lunch":
+            self.heal(self.max_hp * 0.4, run)
+            run.sound.play("item")
+        elif a == "bell":
+            n = 0
+            for b in run.bullets:
+                if b.owner == "enemy" and b.alive:
+                    b.alive = False
+                    n += 1
+                    if n % 6 == 0:
+                        run.pickups.append(run.make_pickup(b.pos, "coin", 1))
+            for e in run.enemies:
+                e.stun_t = max(e.stun_t, 2.0)
+            run.fx.ring(self.pos, 900, (255, 230, 120), 0.6)
+            run.sound.play("blank")
+        elif a == "megaphone":
+            run.fx.add_shake(8)
+            for e in run.enemies:
+                if not e.active:
+                    continue
+                d = e.pos - self.pos
+                if d.length() < 380 and d.length() > 0:
+                    diff = abs((math.atan2(d.y, d.x) - self.aim + math.pi) % math.tau - math.pi)
+                    if diff < math.radians(38):
+                        run.damage_enemy(e, 80 * m, color=(255, 255, 255))
+                        e.knock += d.normalize() * 900
+            for i in range(9):
+                run.fx.ring(self.pos + vec_from_angle(self.aim, 60 + i * 35), 20 + i * 6, (255, 255, 255), 0.3)
+            run.sound.play("blank")
+
+    def use_blank(self, run):
+        if self.blanks <= 0:
+            return
+        self.blanks -= 1
+        run.clear_enemy_bullets(self.pos, 2000)
+        run.fx.ring(self.pos, 700, (180, 220, 255), 0.5)
+        run.flash_screen((200, 230, 255))
+        for e in run.enemies:
+            if e.active and e.pos.distance_to(self.pos) < 260:
+                d = e.pos - self.pos
+                if d.length() > 0:
+                    e.knock += d.normalize() * 600
+                run.damage_enemy(e, 10, color=(180, 220, 255), proc=0)
+        run.sound.play("blank")
+
+    # ---------------------------------------------------------------- health
+    def heal(self, amount, run, quiet=False):
+        if amount <= 0 or self.dead:
+            return
+        before = self.hp
+        self.hp = min(self.max_hp, self.hp + amount)
+        if not quiet and self.hp - before >= 1:
+            run.fx.text(self.pos - V(0, 70), f"+{int(self.hp - before)}", (120, 255, 140), 24)
+
+    def hurt(self, dmg, run, soft=False, source=None):
+        """soft = damage over time (no i-frames granted, ignored during i-frames)."""
+        if self.dead or dmg <= 0:
+            return False
+        if self.inv > 0 or self.dash_t > 0 or self.sick_t > 0:
+            return False
+        if not soft:
+            block = 1 - 1 / (1 + self.stats["block"])
+            if random.random() < block:
+                run.fx.text(self.pos - V(0, 70), "BLOCKED", (200, 220, 255), 22)
+                self.inv = 0.4
+                return False
+        dmg *= (1 - self.stats["armor"])
+        self.since_hit = 0.0
+        if self.barrier > 0:
+            take = min(self.barrier, dmg)
+            self.barrier -= take
+            dmg -= take
+        if self.shield_hp > 0 and dmg > 0:
+            take = min(self.shield_hp, dmg)
+            self.shield_hp -= take
+            dmg -= take
+        self.hp -= dmg
+        if not soft:
+            self.inv = 0.9
+            self.flash = 0.15
+            run.fx.add_shake(7)
+            run.sound.play("hurt")
+            run.flash_screen((255, 40, 40), 0.25)
+            run.stats["hits_taken"] += 1
+            if self.items.get("bandaid"):
+                self.bandaid_t = 1.5
+            th = int(self.boon("bw_thorns"))
+            if th:
+                for i in range(th):
+                    a = math.tau * i / th
+                    run.bullets.append(Bullet(self.pos, vec_from_angle(a, 700), 20 * self.damage_mult(),
+                                              "player", (210, 210, 230), 6, 500, pierce=1))
+        if self.hp <= 0:
+            self.on_lethal(run)
+        return True
+
+    def on_lethal(self, run):
+        if self.items.get("spare"):
+            self.items["spare"] -= 1
+            if not self.items["spare"]:
+                del self.items["spare"]
+                self.item_order.remove("spare")
+            self.hp = self.max_hp
+            self.revive_fx(run, "SPARE UNIFORM!")
+            return
+        if self.defiance > 0:
+            self.defiance -= 1
+            frac = 0.4 + self.boon("gr_defy") / 100 if "gr_defy" in self.boons else 0.4
+            self.hp = self.max_hp * min(1.0, frac)
+            self.revive_fx(run, "DEATH DEFIANCE!")
+            return
+        self.hp = 0
+        self.dead = True
+
+    def revive_fx(self, run, text):
+        self.inv = 2.5
+        run.clear_enemy_bullets(self.pos, 2000)
+        run.toast(text, (255, 230, 120))
+        run.fx.ring(self.pos, 500, (255, 230, 120), 0.7)
+        run.sound.play("item")
+
+    # ------------------------------------------------------------------ draw
+    def draw(self, surf, off, assets):
+        x, y = self.pos.x + off[0], self.pos.y + off[1]
+        pygame.draw.ellipse(surf, (0, 0, 0), (x - 22, y + 10, 44, 14))
+        if self.inv > 0 and self.dash_t <= 0 and int(self.inv * 20) % 2 == 0 and self.sick_t <= 0:
+            return self.draw_gun(surf, x, y)
+        bob = abs(math.sin(self.walk_t * 12)) * 4 if self.vel.length() > 30 else 0
+        variant = "flash" if self.flash > 0 else None
+        img = assets.get(self.sprite, self.height, flip=self.facing < 0, variant=variant)
+        if self.dash_t > 0:
+            ghost = img.copy()
+            ghost.set_alpha(90)
+            surf.blit(ghost, ghost.get_rect(midbottom=(x - self.dash_dir.x * 24, y + 18 - bob - self.dash_dir.y * 24)))
+        surf.blit(img, img.get_rect(midbottom=(x, y + 18 - bob)))
+        self.draw_gun(surf, x, y)
+        if self.bubble_t > 0:
+            pygame.draw.circle(surf, (140, 220, 255), (int(x), int(y - 20)), 62, 3)
+        if self.sick_t > 0:
+            pygame.draw.circle(surf, (255, 255, 160), (int(x), int(y - 20)), 50, 2)
+
+    def draw_gun(self, surf, x, y):
+        d = self.weapon.d
+        hand = V(x, y - 12) + vec_from_angle(self.aim, 18)
+        tip = hand + vec_from_angle(self.aim, 18 + min(16, d["dmg"] / 6))
+        pygame.draw.line(surf, (30, 30, 40), hand, tip, 8)
+        pygame.draw.line(surf, d["color"], hand, tip, 4)

@@ -1,0 +1,741 @@
+"""Bullets, pickups, hazards, beams, allies and interactable objects."""
+import math
+import random
+import pygame
+from .settings import ROOM, GOLD, RARITY_COL, WHITE
+from .util import V, circle_rect_resolve, point_seg_dist, vec_from_angle, angle_to, draw_text
+from . import content as C
+
+
+# ============================================================================ bullets
+class Bullet:
+    def __init__(self, pos, vel, dmg, owner, color, size=6, rng=800, pierce=0, bounce=0, homing=0.0,
+                 explode=0, crit=False, burn=0, chill=0, chain=0, proc=1.0, streak=False, fade=False,
+                 kind=None, delay=0.0, ghost=False, knock=0):
+        self.pos = V(pos)
+        self.vel = V(vel)
+        self.dmg = dmg
+        self.owner = owner  # "player" | "enemy"
+        self.color = color
+        self.size = size
+        self.range = rng
+        self.max_range = rng
+        self.pierce = pierce
+        self.bounce = bounce
+        self.homing = homing
+        self.explode = explode
+        self.crit = crit
+        self.burn = burn
+        self.chill = chill
+        self.chain = chain
+        self.proc = proc
+        self.streak = streak
+        self.fade = fade
+        self.kind = kind
+        self.delay = delay
+        self.ghost = ghost  # passes through obstacles
+        self.knock = knock
+        self.alive = True
+        self.hit_ids = set()
+        self.t = 0.0
+
+    def update(self, dt, run):
+        self.t += dt
+        if self.kind == "card" and self.delay > 0:
+            self.delay -= dt
+            self.vel *= max(0.0, 1 - 6 * dt)
+            if self.delay <= 0:
+                tgt = run.target_pos()
+                self.vel = vec_from_angle(angle_to(self.pos, tgt), 430 * run.enemy_bullet_speed())
+            return
+        if self.homing and self.owner == "player":
+            tgt = run.nearest_enemy(self.pos, 420, exclude=self.hit_ids)
+            if tgt is not None:
+                desired = (tgt.pos - self.pos)
+                if desired.length_squared() > 1:
+                    sp = self.vel.length()
+                    desired.scale_to_length(sp)
+                    self.vel += (desired - self.vel) * min(1.0, 4.5 * self.homing * dt)
+                    if self.vel.length_squared() > 1:
+                        self.vel.scale_to_length(sp)
+        step = self.vel * dt
+        self.pos += step
+        self.range -= step.length()
+        if self.range <= 0:
+            self.die(run)
+            return
+        # walls
+        r = self.size
+        hit_wall = False
+        if self.pos.x < ROOM.left + r or self.pos.x > ROOM.right - r:
+            hit_wall = True
+            if self.bounce > 0:
+                self.vel.x *= -1
+                self.pos.x = max(ROOM.left + r, min(ROOM.right - r, self.pos.x))
+        if self.pos.y < ROOM.top + r or self.pos.y > ROOM.bottom - r:
+            if self.kind == "rain" and self.pos.y < ROOM.top + r:
+                hit_wall = False
+            else:
+                hit_wall = True
+                if self.bounce > 0:
+                    self.vel.y *= -1
+                    self.pos.y = max(ROOM.top + r, min(ROOM.bottom - r, self.pos.y))
+        if not hit_wall and not self.ghost:
+            for o in run.room.obstacles:
+                if o.collidepoint(self.pos):
+                    hit_wall = True
+                    if self.bounce > 0:
+                        p = V(self.pos) - step
+                        n = circle_rect_resolve(p, r + 1, o)
+                        if n is not None and abs(n.x) > abs(n.y):
+                            self.vel.x *= -1
+                        else:
+                            self.vel.y *= -1
+                        self.pos = p
+                    break
+        if hit_wall:
+            if self.bounce > 0:
+                self.bounce -= 1
+                self.hit_ids.clear()
+            else:
+                self.die(run)
+
+    def die(self, run):
+        if not self.alive:
+            return
+        self.alive = False
+        if self.explode:
+            if self.owner == "player":
+                run.explode(self.pos, self.explode, self.dmg * 0.8, "player", (255, 150, 60), crit=self.crit)
+            else:
+                run.explode(self.pos, self.explode, self.dmg, "enemy", (255, 80, 120))
+        else:
+            run.fx.burst(self.pos, self.color, 3, 90, 0.2, 2)
+
+    def draw(self, surf, off):
+        x, y = self.pos.x + off[0], self.pos.y + off[1]
+        if self.owner == "player":
+            if self.streak and self.vel.length_squared() > 1:
+                tail = self.pos - self.vel.normalize() * min(42, self.max_range - self.range)
+                pygame.draw.line(surf, self.color, (tail.x + off[0], tail.y + off[1]), (x, y), self.size)
+                pygame.draw.circle(surf, WHITE, (int(x), int(y)), max(2, self.size // 2))
+            else:
+                s = self.size
+                if self.fade:
+                    k = max(0.25, self.range / self.max_range)
+                    s = max(2, int(self.size * (1.6 - k)))
+                pygame.draw.circle(surf, self.color, (int(x), int(y)), s)
+                pygame.draw.circle(surf, WHITE, (int(x), int(y)), max(1, s // 2))
+        else:
+            if self.kind == "coin":
+                pygame.draw.circle(surf, (120, 80, 0), (int(x), int(y)), self.size + 2)
+                pygame.draw.circle(surf, GOLD, (int(x), int(y)), self.size)
+                pygame.draw.circle(surf, (255, 250, 200), (int(x - 2), int(y - 2)), max(1, self.size // 3))
+            elif self.kind == "card":
+                rect = pygame.Rect(0, 0, self.size * 1.6, self.size * 2.2)
+                rect.center = (x, y)
+                pygame.draw.rect(surf, (30, 10, 20), rect.inflate(4, 4), border_radius=3)
+                pygame.draw.rect(surf, (250, 245, 240), rect, border_radius=3)
+                pygame.draw.circle(surf, (220, 30, 50), rect.center, max(2, self.size // 2))
+            else:
+                pygame.draw.circle(surf, (40, 0, 20), (int(x), int(y)), self.size + 2)
+                pygame.draw.circle(surf, self.color, (int(x), int(y)), self.size)
+                pygame.draw.circle(surf, (255, 235, 245), (int(x - 1), int(y - 1)), max(1, self.size // 2 - 1))
+
+
+# ============================================================================ pickups
+PICKUP_COL = {"coin": GOLD, "heart": (255, 70, 90), "key": (230, 230, 240), "blank": (140, 200, 255),
+              "ammo": (120, 220, 120), "essence": (200, 120, 255), "orb": (255, 160, 190)}
+
+
+class Pickup:
+    def __init__(self, pos, kind, value=1, vel=None):
+        self.pos = V(pos)
+        self.kind = kind
+        self.value = value
+        self.vel = V(vel) if vel is not None else vec_from_angle(random.uniform(0, math.tau), random.uniform(80, 220))
+        self.t = 0.0
+        self.alive = True
+        self.radius = 12
+
+    def update(self, dt, run):
+        self.t += dt
+        self.vel *= max(0.0, 1 - 5 * dt)
+        p = run.player
+        d = p.pos - self.pos
+        dist = d.length()
+        magnet = 150 if self.kind in ("coin", "orb", "essence") else 70
+        if run.room.cleared and self.kind in ("coin", "essence"):
+            magnet = 2000
+        if self.t > 0.35 and dist < magnet and dist > 1:
+            self.vel += d.normalize() * 1800 * dt
+            self.vel *= 0.9
+        self.pos += self.vel * dt
+        self.pos.x = max(ROOM.left + 10, min(ROOM.right - 10, self.pos.x))
+        self.pos.y = max(ROOM.top + 10, min(ROOM.bottom - 10, self.pos.y))
+        if self.t > 0.25 and dist < p.radius + self.radius:
+            if run.collect(self):
+                self.alive = False
+
+    def draw(self, surf, off, assets):
+        x, y = int(self.pos.x + off[0]), int(self.pos.y + off[1] + math.sin(self.t * 5) * 3)
+        pygame.draw.ellipse(surf, (0, 0, 0, 80), (x - 9, int(self.pos.y + off[1]) + 8, 18, 6))
+        k = self.kind
+        if k == "coin":
+            r = 7 if self.value < 5 else 10
+            pygame.draw.circle(surf, (130, 90, 0), (x, y), r + 2)
+            pygame.draw.circle(surf, GOLD, (x, y), r)
+            pygame.draw.circle(surf, (255, 250, 210), (x - 2, y - 2), 2)
+        elif k == "heart":
+            img = assets.token("StreurPack1/Cinnamon Rolls", 30)
+            surf.blit(img, img.get_rect(center=(x, y)))
+        elif k == "orb":
+            pygame.draw.circle(surf, (255, 120, 160), (x, y), 7)
+            pygame.draw.circle(surf, WHITE, (x, y), 3)
+        elif k == "key":
+            pygame.draw.circle(surf, (220, 220, 235), (x - 6, y), 6, 3)
+            pygame.draw.line(surf, (220, 220, 235), (x, y), (x + 10, y), 3)
+            pygame.draw.line(surf, (220, 220, 235), (x + 8, y), (x + 8, y + 5), 3)
+        elif k == "blank":
+            pygame.draw.circle(surf, (40, 60, 120), (x, y), 9)
+            pygame.draw.circle(surf, (150, 210, 255), (x, y), 9, 2)
+            pygame.draw.circle(surf, WHITE, (x, y), 3)
+        elif k == "ammo":
+            r = pygame.Rect(0, 0, 22, 14)
+            r.center = (x, y)
+            pygame.draw.rect(surf, (40, 90, 40), r, border_radius=3)
+            pygame.draw.rect(surf, (140, 230, 140), r, 2, border_radius=3)
+        elif k == "essence":
+            img = assets.token("DPack1/David van Essence", 30)
+            surf.blit(img, img.get_rect(center=(x, y)))
+
+
+# ============================================================================ hazards
+class Hazard:
+    """Ground effect. side 'enemy' hurts the player, 'player' hurts enemies."""
+
+    def __init__(self, pos, radius, dps, life, side, kind="fire", color=(255, 120, 40), fuse=0.0, burst=0):
+        self.pos = V(pos)
+        self.radius = radius
+        self.dps = dps
+        self.life = self.max_life = life
+        self.side = side
+        self.kind = kind
+        self.color = color
+        self.fuse = fuse
+        self.burst = burst
+        self.tick = 0.0
+        self.alive = True
+
+    def update(self, dt, run):
+        if self.kind == "bomb":
+            self.fuse -= dt
+            if self.fuse <= 0:
+                self.alive = False
+                run.explode(self.pos, self.radius, self.burst, self.side, self.color)
+            return
+        self.life -= dt
+        if self.life <= 0:
+            self.alive = False
+            return
+        self.tick -= dt
+        if self.tick <= 0:
+            self.tick = 0.25
+            dmg = self.dps * 0.25
+            if self.side == "enemy":
+                p = run.player
+                if p.pos.distance_to(self.pos) < self.radius + p.radius * 0.5:
+                    p.hurt(dmg, run, soft=True)
+                    if self.kind == "frost":
+                        p.chill_t = 1.5
+            else:
+                for e in run.enemies:
+                    if e.active and e.pos.distance_to(self.pos) < self.radius + e.radius * 0.6:
+                        run.damage_enemy(e, dmg, color=self.color, proc=0.0, quiet=True)
+                        if self.kind == "frost":
+                            e.chill_t = max(e.chill_t, 1.5)
+
+    def draw(self, surf, off):
+        x, y = int(self.pos.x + off[0]), int(self.pos.y + off[1])
+        if self.kind == "bomb":
+            blink = int(self.fuse * 12) % 2 == 0
+            pygame.draw.circle(surf, (60, 40, 0), (x, y), 12)
+            pygame.draw.circle(surf, GOLD if blink else (255, 90, 40), (x, y), 9)
+            pygame.draw.circle(surf, (255, 120, 60), (x, y), int(self.radius), 1)
+            return
+        k = min(1.0, self.life / 0.4) if self.life < 0.4 else 1.0
+        rad = int(self.radius * (0.85 + 0.15 * math.sin(self.life * 9)))
+        s = pygame.Surface((rad * 2 + 2, rad * 2 + 2), pygame.SRCALPHA)
+        pygame.draw.circle(s, (*self.color, int(110 * k)), (rad + 1, rad + 1), rad)
+        pygame.draw.circle(s, (*self.color, int(200 * k)), (rad + 1, rad + 1), max(2, rad // 2))
+        surf.blit(s, (x - rad - 1, y - rad - 1))
+
+
+class Beam:
+    """Rotating or static line attack. Telegraph phase deals no damage."""
+
+    def __init__(self, origin, angle, length, width, dmg, life, side, telegraph=0.7, rot=0.0, follow=None,
+                 color=(255, 60, 90), once=False):
+        self.origin = V(origin)
+        self.angle = angle
+        self.length = length
+        self.width = width
+        self.dmg = dmg
+        self.life = life
+        self.side = side
+        self.telegraph = telegraph
+        self.rot = rot
+        self.follow = follow
+        self.color = color
+        self.once = once
+        self.hit = set()
+        self.alive = True
+
+    def end(self):
+        return self.origin + vec_from_angle(self.angle, self.length)
+
+    def update(self, dt, run):
+        if self.follow is not None:
+            if getattr(self.follow, "dead", False):
+                self.alive = False
+                return
+            self.origin = V(self.follow.pos)
+        if self.telegraph > 0:
+            self.telegraph -= dt
+            return
+        self.life -= dt
+        self.angle += self.rot * dt
+        if self.life <= 0:
+            self.alive = False
+            return
+        a, b = self.origin, self.end()
+        if self.side == "enemy":
+            p = run.player
+            if point_seg_dist(p.pos, a, b) < self.width / 2 + p.radius * 0.5:
+                p.hurt(self.dmg, run)
+        else:
+            for e in run.enemies:
+                if e.active and id(e) not in self.hit and point_seg_dist(e.pos, a, b) < self.width / 2 + e.radius:
+                    self.hit.add(id(e))
+                    run.damage_enemy(e, self.dmg, crit=False, color=self.color, proc=1.0)
+
+    def draw(self, surf, off):
+        a = self.origin + off
+        b = self.end() + off
+        if self.telegraph > 0:
+            pygame.draw.line(surf, (*self.color[:3],), a, b, 2)
+            return
+        w = int(self.width)
+        pygame.draw.line(surf, self.color, a, b, w)
+        pygame.draw.line(surf, WHITE, a, b, max(2, w // 3))
+
+
+# ============================================================================ allies
+class Turret:
+    def __init__(self, pos, life, dmg):
+        self.pos = V(pos)
+        self.life = life
+        self.dmg = dmg
+        self.cool = 0.0
+        self.alive = True
+        self.decoy = False
+
+    def update(self, dt, run):
+        self.life -= dt
+        if self.life <= 0:
+            self.alive = False
+            run.fx.burst(self.pos, (180, 180, 200), 12, 160)
+            return
+        self.cool -= dt
+        if self.cool <= 0:
+            e = run.nearest_enemy(self.pos, 700)
+            if e is not None:
+                self.cool = 0.22
+                ang = angle_to(self.pos, e.pos)
+                run.bullets.append(Bullet(self.pos, vec_from_angle(ang, 900), self.dmg, "player",
+                                          (150, 255, 255), 5, 800, proc=0.5))
+                run.sound.play("shoot", 0.08)
+
+    def draw(self, surf, off, assets):
+        x, y = int(self.pos.x + off[0]), int(self.pos.y + off[1])
+        pygame.draw.circle(surf, (40, 50, 60), (x, y), 16)
+        pygame.draw.circle(surf, (150, 255, 255), (x, y), 16, 3)
+        pygame.draw.circle(surf, (150, 255, 255), (x, y), 5)
+        pygame.draw.arc(surf, (255, 255, 255), (x - 20, y - 20, 40, 40), 0, math.tau * self.life / 9.0, 2)
+
+
+class Decoy:
+    def __init__(self, pos, dmg, sprite):
+        self.pos = V(pos)
+        self.life = 3.0
+        self.dmg = dmg
+        self.sprite = sprite
+        self.alive = True
+        self.decoy = True
+
+    def update(self, dt, run):
+        self.life -= dt
+        if self.life <= 0:
+            self.alive = False
+            run.explode(self.pos, 130, self.dmg, "player", (200, 90, 255))
+
+    def draw(self, surf, off, assets):
+        img = assets.get(self.sprite, 60, variant="tint", tint=(200, 90, 255))
+        img.set_alpha(150)
+        surf.blit(img, img.get_rect(midbottom=(self.pos.x + off[0], self.pos.y + off[1] + 20)))
+        img.set_alpha(255)
+
+
+# ============================================================================ interactables
+class Interactable:
+    radius = 26
+    solid = True
+
+    def __init__(self, pos):
+        self.pos = V(pos)
+        self.alive = True
+        self.t = 0.0
+
+    def prompt(self, run):
+        return ""
+
+    def interact(self, run):
+        pass
+
+    def update(self, dt, run):
+        self.t += dt
+
+    def draw(self, surf, off, assets):
+        pass
+
+
+def roll_rarity(run, bias=0.0):
+    luck = run.player.stats["luck"]
+    r = random.random()
+    for _ in range(int(max(0, luck))):
+        r = max(r, random.random() * 0.97)
+    r += bias
+    if r > 0.985:
+        return "legendary"
+    if r > 0.78:
+        return "uncommon"
+    return "common"
+
+
+def random_item(rarity):
+    return random.choice(C.ITEM_POOLS[rarity])
+
+
+def draw_item_icon(surf, assets, item_id, center, size=40, kind="item"):
+    """Procedural icon: rarity-coloured badge with initials (or a sprite for some items)."""
+    if kind == "weapon":
+        d = C.WEAPONS[item_id]
+        col = d["color"]
+        r = pygame.Rect(0, 0, size, size * 0.7)
+        r.center = center
+        pygame.draw.rect(surf, (25, 25, 35), r.inflate(6, 6), border_radius=6)
+        pygame.draw.rect(surf, (90, 90, 110), r, border_radius=6)
+        # little gun silhouette
+        bx, by = r.left + size * 0.15, r.centery - size * 0.12
+        pygame.draw.rect(surf, (40, 40, 50), (bx, by, size * 0.7, size * 0.18), border_radius=3)
+        pygame.draw.rect(surf, (40, 40, 50), (bx + size * 0.08, by, size * 0.16, size * 0.38), border_radius=3)
+        pygame.draw.circle(surf, col, (int(r.right - size * 0.12), int(by + size * 0.09)), max(3, size // 9))
+        return
+    d = C.ITEMS.get(item_id) or C.ACTIVES.get(item_id)
+    col = RARITY_COL[d["rarity"]]
+    r = pygame.Rect(0, 0, size, size)
+    r.center = center
+    pygame.draw.rect(surf, (20, 18, 28), r.inflate(6, 6), border_radius=8)
+    pygame.draw.rect(surf, tuple(int(c * 0.35) for c in col), r, border_radius=8)
+    pygame.draw.rect(surf, col, r, 3, border_radius=8)
+    if d.get("icon"):
+        img = assets.token(d["icon"], int(size * 0.85))
+        surf.blit(img, img.get_rect(center=r.center))
+    else:
+        words = d["name"].replace("'", "").split()
+        txt = "".join(w[0] for w in words[:2]).upper()
+        f = assets.font(int(size * 0.62), True)
+        draw_text(surf, f, txt, r.center, col, anchor="center")
+
+
+class Pedestal(Interactable):
+    """Holds an item / active / weapon. Optional price (gold) and choice group."""
+    solid = False
+
+    def __init__(self, pos, kind, ident, price=0, group=None):
+        super().__init__(pos)
+        self.kind = kind  # "item" | "active" | "weapon" | "heal" | "key" | "blank" | "ammo"
+        self.ident = ident
+        self.price = price
+        self.group = group
+
+    def name(self):
+        if self.kind == "item":
+            return C.ITEMS[self.ident]["name"]
+        if self.kind == "active":
+            return C.ACTIVES[self.ident]["name"]
+        if self.kind == "weapon":
+            return C.WEAPONS[self.ident]["name"]
+        return {"heal": "Cinnamon Roll (+35% HP)", "key": "Key", "blank": "Blank", "ammo": "Ammo Crate"}[self.kind]
+
+    def desc(self):
+        if self.kind == "item":
+            return C.ITEMS[self.ident]["desc"]
+        if self.kind == "active":
+            return C.ACTIVES[self.ident]["desc"]
+        if self.kind == "weapon":
+            w = C.WEAPONS[self.ident]
+            return f"{w['dmg']:g} dmg  mag {w['mag']}  ammo {w['ammo'] or 'inf'}"
+        return ""
+
+    def prompt(self, run):
+        price = run.price(self.price) if self.price else 0
+        p = f"[E] {self.name()}"
+        if price:
+            p += f"  -  ${price}"
+        return p
+
+    def interact(self, run):
+        price = run.price(self.price) if self.price else 0
+        if price and run.player.gold < price:
+            run.toast("Not enough gold!", (255, 120, 120))
+            run.sound.play("hurt")
+            return
+        run.player.gold -= price
+        if self.kind == "item":
+            run.give_item(self.ident)
+        elif self.kind == "active":
+            run.give_active(self.ident, self.pos)
+        elif self.kind == "weapon":
+            run.give_weapon(self.ident, self.pos)
+        elif self.kind == "heal":
+            run.player.heal(run.player.max_hp * 0.35, run)
+            run.sound.play("pickup")
+        elif self.kind == "key":
+            run.player.keys += 1
+            run.sound.play("pickup")
+        elif self.kind == "blank":
+            run.player.blanks += 1
+            run.sound.play("pickup")
+        elif self.kind == "ammo":
+            run.player.refill_ammo(1.0)
+            run.sound.play("reload")
+        self.alive = False
+        if self.group is not None:
+            for o in run.room.interactables:
+                if o is not self and getattr(o, "group", None) == self.group:
+                    o.alive = False
+                    run.fx.burst(o.pos, (200, 200, 255), 14, 160)
+
+    def draw(self, surf, off, assets):
+        x, y = self.pos.x + off[0], self.pos.y + off[1]
+        base = pygame.Rect(0, 0, 54, 22)
+        base.midtop = (x, y + 6)
+        pygame.draw.rect(surf, (70, 64, 90), base, border_radius=4)
+        pygame.draw.rect(surf, (120, 110, 150), base, 2, border_radius=4)
+        bob = math.sin(self.t * 3) * 4
+        cy = y - 18 + bob
+        if self.kind in ("item", "active", "weapon"):
+            draw_item_icon(surf, assets, self.ident, (x, cy), 40, "weapon" if self.kind == "weapon" else "item")
+        else:
+            Pickup((0, 0), {"heal": "heart", "key": "key", "blank": "blank", "ammo": "ammo"}[self.kind]) \
+                .draw(surf, (x, cy), assets)
+        if self.price:
+            draw_text(surf, assets.font(22, True), f"${self.price}", (x, y + 34), GOLD, anchor="midtop")
+
+
+class Chest(Interactable):
+    def __init__(self, pos, tier="small", cost_gold=0, cost_key=0):
+        super().__init__(pos)
+        self.tier = tier  # small | large | legendary
+        self.cost_gold = cost_gold
+        self.cost_key = cost_key
+
+    def prompt(self, run):
+        if self.cost_key:
+            return f"[E] Open locked chest (key x{self.cost_key})"
+        if self.cost_gold:
+            return f"[E] Open chest  -  ${run.price(self.cost_gold)}"
+        return "[E] Open chest"
+
+    def interact(self, run):
+        p = run.player
+        if self.cost_key:
+            if p.keys < self.cost_key:
+                run.toast("Need a key!", (255, 120, 120))
+                return
+            p.keys -= self.cost_key
+        elif self.cost_gold:
+            price = run.price(self.cost_gold)
+            if p.gold < price:
+                run.toast("Not enough gold!", (255, 120, 120))
+                return
+            p.gold -= price
+        self.alive = False
+        bias = {"small": 0.0, "large": 0.2, "legendary": 0.9}[self.tier]
+        rarity = roll_rarity(run, bias)
+        if random.random() < 0.12 and self.tier != "legendary":
+            run.room.interactables.append(Pedestal(self.pos, "active", random.choice(list(C.ACTIVES))))
+        else:
+            run.room.interactables.append(Pedestal(self.pos, "item", random_item(rarity)))
+        run.fx.burst(self.pos, RARITY_COL[rarity], 26, 260)
+        run.sound.play("item")
+        run.on_chest_open(self.pos)
+
+    def draw(self, surf, off, assets):
+        x, y = self.pos.x + off[0], self.pos.y + off[1]
+        col = {"small": (150, 100, 50), "large": (90, 140, 80), "legendary": (200, 60, 60)}[self.tier]
+        if self.cost_key:
+            col = (200, 170, 60)
+        r = pygame.Rect(0, 0, 48, 34)
+        r.center = (x, y)
+        pygame.draw.ellipse(surf, (0, 0, 0), (x - 26, y + 12, 52, 10))
+        pygame.draw.rect(surf, tuple(c // 2 for c in col), r.inflate(4, 4), border_radius=5)
+        pygame.draw.rect(surf, col, r, border_radius=5)
+        pygame.draw.line(surf, tuple(c // 2 for c in col), (r.left, r.top + 12), (r.right, r.top + 12), 3)
+        pygame.draw.rect(surf, GOLD, (x - 5, r.top + 8, 10, 10), border_radius=2)
+        if self.cost_gold:
+            draw_text(surf, assets.font(22, True), f"${self.cost_gold}", (x, y + 22), GOLD, anchor="midtop")
+
+
+class Shrine(Interactable):
+    """Slot machine shrine of chance."""
+
+    def __init__(self, pos):
+        super().__init__(pos)
+        self.cost = 15
+        self.wins = 0
+        self.spin = 0.0
+        self.radius = 34
+
+    def prompt(self, run):
+        if self.wins >= 2:
+            return "The slots are broken."
+        return f"[E] Pull the lever  -  ${run.price(self.cost)}  (chance for an item)"
+
+    def interact(self, run):
+        if self.wins >= 2 or self.spin > 0:
+            return
+        price = run.price(self.cost)
+        if run.player.gold < price:
+            run.toast("Not enough gold!", (255, 120, 120))
+            return
+        run.player.gold -= price
+        self.cost = int(self.cost * 1.45) + 2
+        self.spin = 0.6
+        run.sound.play("slots")
+
+    def update(self, dt, run):
+        super().update(dt, run)
+        if self.spin > 0:
+            self.spin -= dt
+            if self.spin <= 0:
+                from .util import roll
+                if roll(0.42, run.player.stats["luck"]):
+                    self.wins += 1
+                    rar = roll_rarity(run, 0.1)
+                    run.room.interactables.append(Pedestal(self.pos + V(random.choice([-90, 90]), 50),
+                                                           "item", random_item(rar)))
+                    run.toast("JACKPOT!", GOLD)
+                    run.fx.burst(self.pos, GOLD, 40, 300)
+                    run.sound.play("item")
+                else:
+                    run.toast("Nothing...", (200, 200, 200))
+                    run.fx.text(self.pos - V(0, 60), "BUST", (200, 200, 200), 28)
+
+    def draw(self, surf, off, assets):
+        img = assets.get("StreurPack1/Slots", 110)
+        if self.spin > 0:
+            off = (off[0] + random.uniform(-3, 3), off[1])
+        surf.blit(img, img.get_rect(midbottom=(self.pos.x + off[0], self.pos.y + off[1] + 30)))
+
+
+class Portal(Interactable):
+    radius = 40
+    solid = False
+
+    def prompt(self, run):
+        return "[E] Descend to the next floor" if not run.is_final_floor() else "[E] Claim victory"
+
+    def interact(self, run):
+        run.next_floor()
+
+    def draw(self, surf, off, assets):
+        x, y = int(self.pos.x + off[0]), int(self.pos.y + off[1])
+        for i in range(5):
+            r = 46 - i * 8 + int(math.sin(self.t * 4 + i) * 3)
+            col = (80 + i * 30, 40 + i * 20, 160 + i * 18)
+            pygame.draw.circle(surf, col, (x, y), max(4, r), 0 if i == 4 else 4)
+
+
+class Shopkeeper(Interactable):
+    """The Blackjack Dealer. Shoot him enough and he stops dealing fairly."""
+    radius = 34
+
+    LINES = ["Place your bets.", "House always wins, kid.", "No refunds.", "Feeling lucky?",
+             "Don't even think about it."]
+
+    def __init__(self, pos):
+        super().__init__(pos)
+        self.anger = 0
+        self.say = random.choice(self.LINES)
+        self.say_t = 0.0
+        self.flash = 0.0
+
+    def prompt(self, run):
+        return "[E] Talk to the Dealer"
+
+    def interact(self, run):
+        self.say = random.choice(self.LINES)
+        self.say_t = 2.5
+
+    def update(self, dt, run):
+        super().update(dt, run)
+        self.say_t -= dt
+        self.flash -= dt
+
+    def on_shot(self, run):
+        self.anger += 1
+        self.flash = 0.1
+        warn = ["Hey!", "Watch it.", "Last warning.", "...", "YOU'RE DONE."]
+        self.say = warn[min(len(warn) - 1, self.anger - 1)]
+        self.say_t = 1.5
+        if self.anger >= 6:
+            self.alive = False
+            run.start_dealer_fight(self.pos)
+
+    def draw(self, surf, off, assets):
+        img = assets.get("Random shit/Blackjack Dealer", 120, variant="flash" if self.flash > 0 else None)
+        pos = (self.pos.x + off[0], self.pos.y + off[1] + 40)
+        surf.blit(img, img.get_rect(midbottom=pos))
+        if self.say_t > 0:
+            f = assets.font(24, True)
+            t = f.render(self.say, True, (20, 20, 20))
+            box = t.get_rect(midbottom=(pos[0], pos[1] - 128)).inflate(16, 10)
+            pygame.draw.rect(surf, (250, 250, 240), box, border_radius=8)
+            surf.blit(t, t.get_rect(center=box.center))
+
+
+class BoonOrb(Interactable):
+    solid = False
+    radius = 30
+
+    def __init__(self, pos, god):
+        super().__init__(pos)
+        self.god = god
+
+    def prompt(self, run):
+        g = C.GODS[self.god]
+        return f"[E] Accept the blessing of {g['name']}"
+
+    def interact(self, run):
+        self.alive = False
+        run.open_boon_choice(self.god)
+
+    def draw(self, surf, off, assets):
+        g = C.GODS[self.god]
+        x, y = self.pos.x + off[0], self.pos.y + off[1] + math.sin(self.t * 3) * 6
+        for i in range(3):
+            pygame.draw.circle(surf, g["color"], (int(x), int(y)), 34 + i * 6 + int(math.sin(self.t * 5 + i) * 3), 2)
+        img = assets.token(g["sprite"], 62)
+        surf.blit(img, img.get_rect(center=(x, y)))
