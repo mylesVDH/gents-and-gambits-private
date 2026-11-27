@@ -27,6 +27,7 @@ class Room:
         self.interactables = []
         self.waves_left = 0
         self.bg = None
+        self.group_claims = {}  # pedestal group -> set of player ids that took one
 
     @property
     def pos(self):

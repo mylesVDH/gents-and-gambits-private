@@ -1,8 +1,30 @@
-"""Persistent meta progression (Hades-style mirror + unlocks)."""
+"""Persistent data: essence, mirror upgrades, unlocks, settings, enemy index, achievements, lifetime stats."""
 import json
 import os
 from .settings import SAVE_PATH
 from . import content as C
+
+DEFAULT_SETTINGS = dict(
+    name="Player",
+    master=0.8, music=0.55, sfx=0.8, voice=1.0,
+    voice_mode="ptt",        # "open" | "ptt" | "off"
+    ptt_key="v",
+    mic_device="",           # "" = system default
+    mic_gain=1.0,
+    vad_threshold=0.06,      # 0..1 of the mic meter
+    voice_quality="normal",  # low | normal | high
+    noise_gate=True,
+    mute_all_voice=False,
+    screen_shake=True,
+    damage_numbers=True,
+    fullscreen=False,
+    last_host="127.0.0.1",
+    port=47474,
+)
+
+LIFE_KEYS = dict(kills=0, elites=0, runs=0, wins=0, loops=0, deaths=0, revives=0, coop_runs=0, max_items=0,
+                 max_gold=0, floors_max=0, jackpots=0, heroic=0, untouchable=0, detention_wins=0, damage=0,
+                 mirror_ranks=0, cheat_menu=0, max_coop_size=1, boss_kills={})
 
 
 class Meta:
@@ -17,7 +39,14 @@ class Meta:
         self.best_kills = 0
         self.last_char = self.unlocked[0]
         self.difficulty = 1
+        self.settings = dict(DEFAULT_SETTINGS)
+        self.bestiary = {}      # key -> {"seen": 1, "kills": n}
+        self.achievements = {}  # id -> unix time unlocked
+        self.life = json.loads(json.dumps(LIFE_KEYS))
         self.load()
+
+    FIELDS = ("essence", "upgrades", "unlocked", "runs", "wins", "best_floor", "best_kills", "last_char",
+              "difficulty", "settings", "bestiary", "achievements", "life")
 
     def load(self):
         if not os.path.exists(self.path):
@@ -27,20 +56,27 @@ class Meta:
                 d = json.load(f)
         except (OSError, ValueError):
             return
-        for k in ("essence", "upgrades", "unlocked", "runs", "wins", "best_floor", "best_kills", "last_char",
-                  "difficulty"):
-            if k in d:
+        for k in self.FIELDS:
+            if k not in d:
+                continue
+            if k == "settings":
+                self.settings.update({kk: v for kk, v in d[k].items() if kk in DEFAULT_SETTINGS})
+            elif k == "life":
+                self.life.update(d[k])
+            else:
                 setattr(self, k, d[k])
 
     def save(self):
-        d = {k: getattr(self, k) for k in ("essence", "upgrades", "unlocked", "runs", "wins", "best_floor",
-                                           "best_kills", "last_char", "difficulty")}
+        d = {k: getattr(self, k) for k in self.FIELDS}
+        tmp = self.path + ".tmp"
         try:
-            with open(self.path, "w", encoding="utf-8") as f:
-                json.dump(d, f, indent=2)
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(d, f, indent=1)
+            os.replace(tmp, self.path)
         except OSError:
             pass
 
+    # ---------------------------------------------------------------- mirror
     def upgrade_cost(self, uid):
         up = next(u for u in C.META_UPGRADES if u["id"] == uid)
         rank = self.upgrades.get(uid, 0)
@@ -54,6 +90,7 @@ class Meta:
             return False
         self.essence -= cost
         self.upgrades[uid] = self.upgrades.get(uid, 0) + 1
+        self.life["mirror_ranks"] = sum(self.upgrades.values())
         self.save()
         return True
 
@@ -66,13 +103,23 @@ class Meta:
         self.save()
         return True
 
-    def bank_run(self, run, victory):
+    # ---------------------------------------------------------------- index
+    def see(self, key):
+        e = self.bestiary.setdefault(key, {"seen": 1, "kills": 0})
+        e["seen"] = 1
+
+    def killed(self, key):
+        e = self.bestiary.setdefault(key, {"seen": 1, "kills": 0})
+        e["kills"] = e.get("kills", 0) + 1
+
+    # ----------------------------------------------------------------- runs
+    def bank(self, essence, victory, floor_reached, kills):
         self.runs += 1
-        gained = run.player.essence + (50 if victory else 0)
+        gained = essence + (50 if victory else 0)
         self.essence += gained
         if victory:
             self.wins += 1
-        self.best_floor = max(self.best_floor, run.floor_idx + 1 + run.loop * len(C.FLOORS))
-        self.best_kills = max(self.best_kills, run.stats["kills"])
+        self.best_floor = max(self.best_floor, floor_reached)
+        self.best_kills = max(self.best_kills, kills)
         self.save()
         return gained

@@ -1,0 +1,290 @@
+"""World: state + rendering shared by the host simulation (Run) and network clients (ClientWorld)."""
+import random
+import pygame
+from .settings import ROOM, ROOM_OUTER, W, H, GOLD
+from .util import V, draw_text
+from .dungeon import door_rect
+from .entities import Pedestal
+from . import content as C
+
+
+class World:
+    def __init__(self, assets, sound, fx):
+        self.assets = assets
+        self.sound = sound
+        self.fx = fx
+        self.time = 0.0
+        self.loop = 0
+        self.floor_idx = 0
+        self.rooms = {}
+        self.room = None
+        self.players = []
+        self.local_pid = 0
+        self.enemies = []
+        self.bullets = []
+        self.hazards = []
+        self.beams = []
+        self.allies = []
+        self.markers = []
+        self.heal_lines = []
+        self.zaps = []
+        self.banner_data = None
+        self.fade = 0.0
+        self.toasts = []  # unused (per-player toasts live on players); kept for compatibility
+        self.stats = dict(kills=0, damage=0, rooms=0, hits_taken=0, bosses=0, elites=0, gold_earned=0, revives=0)
+        self._coef = 1.0
+        self.multiplayer = False
+        self.final = None        # host: FinalFight in progress
+        self.final_view = None   # client: mirrored final fight
+
+    def final_wants_strike(self):
+        f = self.final or self.final_view
+        return f is not None and f.mode == "strike"
+
+    # ------------------------------------------------------------- queries
+    @property
+    def coef(self):
+        return self._coef
+
+    @property
+    def floor_def(self):
+        return C.FLOORS[min(self.floor_idx, len(C.FLOORS) - 1)]
+
+    @property
+    def player(self):
+        """The player controlled on this machine."""
+        for p in self.players:
+            if p.pid == self.local_pid:
+                return p
+        return self.players[0] if self.players else None
+
+    def player_by_id(self, pid):
+        for p in self.players:
+            if p.pid == pid:
+                return p
+        return None
+
+    def alive_players(self):
+        return [p for p in self.players if not p.dead and not p.downed]
+
+    def nearest_player(self, pos):
+        best, bd = None, 1e9
+        for p in self.alive_players():
+            d = p.pos.distance_to(pos)
+            if d < bd:
+                best, bd = p, d
+        return best
+
+    def diff_label(self):
+        lab = C.DIFF_LABELS[0]
+        for entry in C.DIFF_LABELS:
+            if self.coef >= entry[0]:
+                lab = entry
+        return lab
+
+    def is_final_floor(self):
+        return self.floor_idx >= len(C.FLOORS) - 1
+
+    def price(self, base, player=None):
+        player = player or self.player
+        bribe = player.boon("md_bribe") if player is not None else 0
+        mult = (1 + 0.25 * self.floor_idx + 0.5 * self.loop) * (1 - min(0.6, bribe / 100))
+        return max(1, int(base * mult))
+
+    def nearest_interactable(self, player):
+        if player is None:
+            return None
+        best, bd = None, 90
+        for it in self.room.interactables:
+            if not it.alive:
+                continue
+            d = it.pos.distance_to(player.pos) - it.radius
+            if d < bd:
+                best, bd = it, d
+        return best
+
+    # ================================================================= draw
+    def room_bg(self, room):
+        if room.bg is not None:
+            return room.bg
+        fd = self.floor_def
+        if fd.get("style") == "void":
+            from . import voidart
+            room.bg = voidart.room_bg(self, room)
+            return room.bg
+        s = pygame.Surface((W, H))
+        s.fill((12, 10, 18))
+        wall = fd["wall"]
+        pygame.draw.rect(s, wall, ROOM_OUTER, border_radius=10)
+        pygame.draw.rect(s, tuple(min(255, c + 30) for c in wall), ROOM_OUTER, 4, border_radius=10)
+        rng = random.Random(room.gx * 7919 + room.gy * 104729 + self.floor_idx * 977)
+        dark = tuple(max(0, c - 22) for c in wall)
+        for y in range(ROOM_OUTER.top + 4, ROOM_OUTER.bottom - 4, 18):
+            off = 0 if (y // 18) % 2 else 20
+            for x in range(ROOM_OUTER.left + 4 + off, ROOM_OUTER.right - 4, 40):
+                pygame.draw.rect(s, dark, (x, y, 38, 16), 1)
+        tile = 58
+        for ty in range(ROOM.top, ROOM.bottom, tile):
+            for tx in range(ROOM.left, ROOM.right, tile):
+                col = fd["floor"] if ((tx - ROOM.left) // tile + (ty - ROOM.top) // tile) % 2 else fd["floor2"]
+                v = rng.randint(-4, 4)
+                col = tuple(max(0, min(255, c + v)) for c in col)
+                pygame.draw.rect(s, col, (tx, ty, min(tile, ROOM.right - tx), min(tile, ROOM.bottom - ty)))
+        pygame.draw.rect(s, (0, 0, 0), ROOM, 3)
+        shade = pygame.Surface((ROOM.width, 26), pygame.SRCALPHA)
+        for i in range(26):
+            pygame.draw.line(shade, (0, 0, 0, int(110 * (1 - i / 26))), (0, i), (ROOM.width, i))
+        s.blit(shade, ROOM.topleft)
+        for o in room.obstacles:
+            pygame.draw.rect(s, (0, 0, 0), o.move(4, 8), border_radius=6)
+            base = (120, 84, 58)
+            pygame.draw.rect(s, tuple(c - 40 for c in base), o, border_radius=6)
+            top = o.inflate(-6, -12).move(0, -4)
+            pygame.draw.rect(s, base, top, border_radius=5)
+            pygame.draw.rect(s, (160, 120, 85), top, 2, border_radius=5)
+        if room.kind == "start" and self.floor_idx == 0 and self.loop == 0:
+            f = self.assets.font(24)
+            lines = ["WASD move   MOUSE aim/shoot   SPACE/SHIFT dash   RMB special   Q active   E interact",
+                     "F blank   R reload   1-4/wheel swap gun   TAB map   ENTER chat   V push-to-talk   ESC menu"]
+            for i, line in enumerate(lines):
+                img = f.render(line, True, tuple(min(255, c + 40) for c in fd["floor"]))
+                s.blit(img, img.get_rect(center=(ROOM.centerx, ROOM.bottom - 70 + i * 26)))
+        room.bg = s
+        return s
+
+    def draw_doors(self, surf, off):
+        room = self.room
+        open_ = room.cleared
+        for d, target in room.doors.items():
+            r = door_rect(d).move(off)
+            tr = self.rooms.get(tuple(target))
+            if tr is None:
+                continue
+            pygame.draw.rect(surf, (8, 6, 12), r)
+            frame = (200, 60, 60) if tr.kind == "boss" else (220, 190, 60) if tr.kind == "treasure" else \
+                (90, 200, 120) if tr.kind == "shop" else (180, 120, 255) if tr.kind == "shrine" else (70, 60, 90)
+            pygame.draw.rect(surf, frame, r, 4)
+            if not open_:
+                if r.width > r.height:
+                    for x in range(r.left + 8, r.right - 4, 14):
+                        pygame.draw.line(surf, (150, 150, 160), (x, r.top + 2), (x, r.bottom - 2), 4)
+                else:
+                    for y in range(r.top + 8, r.bottom - 4, 14):
+                        pygame.draw.line(surf, (150, 150, 160), (r.left + 2, y), (r.right - 2, y), 4)
+            elif d in room.locked:
+                pygame.draw.rect(surf, (200, 170, 60), r.inflate(-8, -8))
+                pygame.draw.circle(surf, (60, 40, 10), r.center, 6)
+            if not tr.visited:
+                self.draw_reward_icon(surf, tr, r.center, d)
+
+    def draw_reward_icon(self, surf, tr, center, d):
+        x, y = center
+        if d == "N":
+            y += 44
+        elif d == "S":
+            y -= 44
+        elif d == "W":
+            x += 44
+        else:
+            x -= 44
+        kind = tr.kind
+        icon_r = 17
+        pygame.draw.circle(surf, (15, 12, 22), (x, y), icon_r + 3)
+        if kind == "boss":
+            pygame.draw.circle(surf, (200, 40, 40), (x, y), icon_r)
+            draw_text(surf, self.assets.font(26, True), "!", (x, y), (255, 255, 255), "center")
+            return
+        if kind in ("treasure", "shop", "shrine"):
+            col = {"treasure": (230, 200, 60), "shop": (90, 210, 120), "shrine": (180, 120, 255)}[kind]
+            ch = {"treasure": "T", "shop": "$", "shrine": "?"}[kind]
+            pygame.draw.circle(surf, col, (x, y), icon_r)
+            draw_text(surf, self.assets.font(26, True), ch, (x, y), (20, 20, 20), "center", shadow=False)
+            return
+        rw = tr.reward
+        if rw == "boon" and tr.god:
+            img = self.assets.token(C.GODS[tr.god]["sprite"], 36)
+            pygame.draw.circle(surf, C.GODS[tr.god]["color"], (x, y), icon_r + 1)
+            surf.blit(img, img.get_rect(center=(x, y)))
+            return
+        col = {"gold": GOLD, "item": (200, 200, 200), "heal": (255, 90, 110), "essence": (190, 110, 255),
+               "weapon": (120, 180, 255), "key": (230, 230, 240), "blank": (140, 200, 255)}.get(rw, (150, 150, 150))
+        ch = {"gold": "$", "item": "I", "heal": "+", "essence": "E", "weapon": "G", "key": "K", "blank": "B"}.get(rw,
+                                                                                                                  "?")
+        pygame.draw.circle(surf, col, (x, y), icon_r)
+        draw_text(surf, self.assets.font(24, True), ch, (x, y), (20, 20, 20), "center", shadow=False)
+
+    def draw_world(self, surf, speaking=()):
+        f = self.final or self.final_view
+        if f is not None:
+            f.draw(surf, self)
+            self.fx.draw_world(surf, self.fx.offset())
+            return
+        off = self.fx.offset()
+        surf.blit(self.room_bg(self.room), off)
+        if self.floor_def.get("style") == "void":
+            if getattr(self, "_voidfx", None) is None:
+                from .voidart import VoidFX
+                self._voidfx = VoidFX()
+            self._voidfx.draw(self, surf, off)
+        self.draw_doors(surf, off)
+        for h in self.hazards:
+            h.draw(surf, off)
+        for mk in self.markers:
+            pos, rad, t, col = mk
+            pygame.draw.circle(surf, col, (int(pos.x + off[0]), int(pos.y + off[1])), int(rad), 2)
+            pygame.draw.circle(surf, col, (int(pos.x + off[0]), int(pos.y + off[1])),
+                               max(1, int(rad * (1 - t / 0.75))), 1)
+        for pk in self.room.pickups:
+            pk.draw(surf, off, self.assets)
+        drawables = []
+        for it in self.room.interactables:
+            drawables.append((it.pos.y, 0, it))
+        for e in self.enemies:
+            drawables.append((e.pos.y, 1, e))
+        for a in self.allies:
+            drawables.append((a.pos.y, 2, a))
+        for p in self.players:
+            if not p.dead:
+                drawables.append((p.pos.y, 3, p))
+        drawables.sort(key=lambda d: (d[0], d[1]))
+        for _, _, obj in drawables:
+            obj.draw(surf, off, self.assets)
+        if self.multiplayer:
+            for p in self.players:
+                if not p.dead:
+                    p.draw_tag(surf, off, self.assets, p.pid in speaking)
+        for hl in self.heal_lines:
+            pygame.draw.line(surf, (120, 255, 140), hl[0] + off, hl[1].pos + off, 3)
+        for z in self.zaps:
+            pts = [(pt.x + off[0] + random.uniform(-4, 4), pt.y + off[1] - 20 + random.uniform(-4, 4)) for pt in z[0]]
+            if len(pts) > 1:
+                pygame.draw.lines(surf, z[2], False, pts, 3)
+                pygame.draw.lines(surf, (255, 255, 255), False, pts, 1)
+        for b in self.bullets:
+            b.draw(surf, off)
+        for bm in self.beams:
+            bm.draw(surf, off)
+        self.fx.draw_world(surf, off)
+        self.fx.draw_texts(surf, off)
+        me = self.player
+        if me is None or not me.alive or me.boon_choice:
+            return
+        it = self.nearest_interactable(me)
+        if it is not None:
+            txt = it.prompt(self, me)
+            if txt:
+                f = self.assets.font(24, True)
+                pos = (it.pos.x, it.pos.y - 92)
+                img = f.render(txt, True, (255, 255, 255))
+                box = img.get_rect(center=pos).inflate(18, 10)
+                box.clamp_ip(ROOM)
+                pygame.draw.rect(surf, (15, 12, 22), box, border_radius=6)
+                pygame.draw.rect(surf, (150, 130, 200), box, 2, border_radius=6)
+                surf.blit(img, img.get_rect(center=box.center))
+                if isinstance(it, Pedestal) and it.desc():
+                    f2 = self.assets.font(21)
+                    img2 = f2.render(it.desc(), True, (210, 205, 225))
+                    box2 = img2.get_rect(midtop=(box.centerx, box.bottom + 2)).inflate(12, 6)
+                    box2.clamp_ip(ROOM)
+                    pygame.draw.rect(surf, (15, 12, 22), box2, border_radius=6)
+                    surf.blit(img2, img2.get_rect(center=box2.center))

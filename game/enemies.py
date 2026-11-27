@@ -16,6 +16,8 @@ class Enemy:
     def __init__(self, run, eid, pos, elite=None, scale=1.0, minion=False):
         d = C.ENEMIES[eid]
         self.run = run
+        self.nid = run.next_id()
+        self.key = ("boss:" + eid[6:]) if eid.startswith("_boss_") else "enemy:" + eid
         self.eid = eid
         self.d = d
         self.name = d["name"]
@@ -27,7 +29,7 @@ class Enemy:
         self.scale = scale
         self.minion = minion
         self.elite = elite
-        hp = d["hp"] * 1.5 * run.hp_mult() * scale
+        hp = d["hp"] * 1.5 * run.hp_mult() * scale * run.coop_hp_scale()
         self.dmg = d["dmg"] * run.dmg_mult()
         self.height = d["height"] * (0.6 + 0.4 * scale)
         self.speed = d["speed"] * (1.15 if scale < 1 else 1.0)
@@ -65,7 +67,7 @@ class Enemy:
 
     # -------------------------------------------------------------- helpers
     def tpos(self):
-        return self.run.target_pos()
+        return self.run.target_pos(self.pos)
 
     def dist(self):
         return self.pos.distance_to(self.tpos())
@@ -73,8 +75,8 @@ class Enemy:
     def aim(self, lead=0.0, speed=280):
         """Angle to the target; with lead > 0 it predicts where a moving player will be."""
         tgt = V(self.tpos())
-        if lead > 0 and random.random() < lead:
-            p = self.run.player
+        p = self.run.target_player(self.pos)
+        if lead > 0 and p is not None and random.random() < lead:
             t = self.pos.distance_to(tgt) / max(1, speed * self.run.enemy_bullet_speed())
             tgt = tgt + p.vel * min(0.9, t)
         return angle_to(self.pos, tgt)
@@ -126,6 +128,7 @@ class Enemy:
             if self.spawn_t <= 0:
                 self.active = True
                 run.fx.burst(self.pos, (255, 255, 255), 12, 180)
+                run.emit("seen", None, key=self.key)
             return
         self.t += dt
         self.flash -= dt
@@ -159,10 +162,11 @@ class Enemy:
         if abs(self.vel.x) > 5:
             self.facing = 1 if self.vel.x > 0 else -1
         # contact damage
-        p = run.player
-        if self.contact_enabled() and self.pos.distance_to(p.pos) < self.radius + p.radius:
-            if p.hurt(self.dmg, run) and self.elite == "gilded" and p.gold > 0:
-                p.gold = max(0, p.gold - 3)
+        if self.contact_enabled():
+            for p in run.alive_players():
+                if self.pos.distance_to(p.pos) < self.radius + p.radius:
+                    if p.hurt(self.dmg, run) and self.elite == "gilded" and p.gold > 0:
+                        p.gold = max(0, p.gold - 3)
 
     def contact_enabled(self):
         return self.state != "air" and self.alpha > 120
@@ -216,7 +220,7 @@ class Enemy:
         if self.shoot_t <= 0:
             self.shoot_t = random.uniform(1.2, 1.8)
             self.shoot(self.aim(0.5 + 0.3 * bool(self.elite), 290), 290)
-            run.sound.play("enemy_shot", 0.05)
+            run.sound.play("enemy_shot", 0.05, self.pos)
 
     ai_frostshooter = ai_shooter
 
@@ -518,7 +522,7 @@ class Boss(Enemy):
         C.ENEMIES["_boss_" + bid] = dict(sprite=bd["sprite"], name=bd["name"], ai="boss", hp=bd["hp"],
                                          speed=bd["speed"], dmg=14, height=bd["height"], cost=0, gold=0)
         super().__init__(run, "_boss_" + bid, pos)
-        self.hp = self.max_hp = bd["hp"] * run.hp_mult() * (1 + 0.25 * run.loop)
+        self.hp = self.max_hp = bd["hp"] * run.hp_mult() * (1 + 0.25 * run.loop) * run.coop_boss_scale()
         self.dmg = 14 * run.dmg_mult()
         self.radius = bd["height"] * 0.32
         self.spawn_t = 1.2
@@ -636,8 +640,8 @@ class Boss(Enemy):
         yield 0.6
         self.state = "idle"
         pool = run.floor_def["enemies"]
-        for _ in range(max(0, min(3, 6 - alive))):
-            p = random_room_point(80, run.player.pos, 200, run.room.obstacles)
+        for _ in range(max(0, min(3 + len(run.players) // 3, 6 + len(run.players) - alive))):
+            p = random_room_point(80, self.tpos(), 200, run.room.obstacles)
             m = Enemy(run, random.choice(pool), p, minion=True)
             run.enemies.append(m)
         yield 0.5
@@ -671,8 +675,9 @@ class Boss(Enemy):
             self.contact = True
             run.fx.add_shake(10)
             run.fx.ring(self.pos, 140, (255, 255, 255), 0.35)
-            if self.pos.distance_to(run.player.pos) < 140:
-                run.player.hurt(self.dmg, run)
+            for p in run.alive_players():
+                if self.pos.distance_to(p.pos) < 140:
+                    p.hurt(self.dmg, run)
             self.ring(self.n(16), 220, random.uniform(0, 1))
             run.sound.play("explode")
             yield 0.4
@@ -691,7 +696,7 @@ class Boss(Enemy):
             for i in range(6):
                 self.alpha = int(255 * (1 - (i + 1) / 6))
                 yield 0.05
-            self.pos = random_room_point(120, run.player.pos, 280, ())
+            self.pos = random_room_point(120, self.tpos(), 280, ())
             for i in range(6):
                 self.alpha = int(255 * (i + 1) / 6)
                 yield 0.05
@@ -728,6 +733,31 @@ class Boss(Enemy):
                 self.shoot(a, random.uniform(150, 300), size=9, kind="coin")
             run.sound.play("coin")
             yield 0.55
+
+    def atk_frost_rings(self, run):
+        """Maikel-Blaas: alternating fast/slow rings of chilling bullets."""
+        self.vel = V()
+        for i in range(self.n(6)):
+            n = self.n(16)
+            for k in range(n):
+                b = self.shoot(math.tau * k / n + i * 0.2, 150 if i % 2 else 250, size=9, color=(120, 200, 255))
+                b.chill = 1
+            run.sound.play("enemy_shot", pos=self.pos)
+            yield 0.4
+
+    def atk_cross_lasers(self, run):
+        """Maikel-Blaas: a rotating cross of ice beams."""
+        self.vel = V()
+        arms = 4 if self.phase == 1 else 6
+        rot = random.choice([-1, 1]) * 0.8
+        base = random.uniform(0, math.tau)
+        for k in range(arms):
+            run.beams.append(Beam(self.pos, base + math.tau * k / arms, 1500, 18, self.dmg * 1.2, 2.6, "enemy",
+                                  telegraph=1.0, rot=rot, follow=self, color=(120, 200, 255)))
+        yield 1.4
+        for _ in range(4):
+            self.fan(5, 40, 260, color=(120, 200, 255))
+            yield 0.45
 
     def atk_cards(self, run):
         for w in range(3):

@@ -42,6 +42,16 @@ def cooldown_icon(surf, assets, center, radius, frac_ready, label, key, col):
 def draw_hud(surf, run):
     a = run.assets
     p = run.player
+    if getattr(run, "final", None) is not None or getattr(run, "final_view", None) is not None:
+        # the final fight draws its own HUD; keep toasts + screen flash
+        for i, (text, col, t) in enumerate(p.toasts if p else []):
+            draw_text(surf, a.font(26, True), text, (W // 2, 600 + i * 28), col, "midtop")
+        if p is not None and p.screen_flash:
+            col, t, t0 = p.screen_flash
+            s = pygame.Surface((W, H), pygame.SRCALPHA)
+            s.fill((*col, int(90 * max(0, t) / max(0.01, t0))))
+            surf.blit(s, (0, 0))
+        return
     f_small = a.font(20)
     f_med = a.font(24, True)
     f_big = a.font(30, True)
@@ -160,14 +170,14 @@ def draw_hud(surf, run):
 
     # toasts
     ty = ROOM.top + 14
-    for text, col, t in run.toasts:
+    for text, col, t in p.toasts:
         img = f_med.render(text, True, col)
-        img.set_alpha(int(255 * min(1, t / 0.4)))
+        img.set_alpha(int(255 * max(0.0, min(1, t / 0.4))))
         surf.blit(img, img.get_rect(midtop=(W // 2, ty)))
         ty += 28
-    if run.item_toast:
-        name, desc, col, t = run.item_toast
-        alpha = int(255 * min(1, t / 0.4, (3.0 - t) / 0.2 + 0.2))
+    if p.item_toast:
+        name, desc, col, t = p.item_toast
+        alpha = int(255 * max(0.0, min(1, t / 0.4, (3.0 - t) / 0.2 + 0.2)))
         box = pygame.Rect(0, 0, 620, 84)
         box.midtop = (W // 2, ROOM.top + 70)
         s = pygame.Surface(box.size, pygame.SRCALPHA)
@@ -179,7 +189,7 @@ def draw_hud(surf, run):
         draw_text(surf, a.font(24), desc, (box.centerx, box.y + 50), TEXT, "midtop")
     if run.banner_data:
         title, sub, t = run.banner_data
-        k = min(1.0, t / 0.5, (2.6 - t) / 0.3)
+        k = max(0.0, min(1.0, t / 0.5, (2.6 - t) / 0.3))
         band = pygame.Surface((W, 120), pygame.SRCALPHA)
         band.fill((0, 0, 0, int(170 * k)))
         surf.blit(band, (0, H // 2 - 80))
@@ -191,17 +201,24 @@ def draw_hud(surf, run):
             img2 = a.font(30).render(sub, True, (220, 200, 255))
             img2.set_alpha(int(255 * k))
             surf.blit(img2, img2.get_rect(center=(W // 2, H // 2 + 14)))
-    if run.flash:
-        col, t, t0 = run.flash
+    if p.screen_flash:
+        col, t, t0 = p.screen_flash
         s = pygame.Surface((W, H), pygame.SRCALPHA)
-        s.fill((*col, int(90 * t / t0)))
+        s.fill((*col, int(90 * max(0, t) / max(0.01, t0))))
         surf.blit(s, (0, 0))
     if run.fade > 0:
         s = pygame.Surface((W, H), pygame.SRCALPHA)
         s.fill((0, 0, 0, int(255 * min(1, run.fade / 0.25))))
         surf.blit(s, (0, 0))
+    if p.downed:
+        s = pygame.Surface((W, H), pygame.SRCALPHA)
+        s.fill((60, 0, 0, 110))
+        surf.blit(s, (0, 0))
+        draw_text(surf, a.font(56, True), "YOU ARE DOWN", (W // 2, H // 2 - 120), (255, 120, 120), "center")
+        draw_text(surf, a.font(28), "A teammate can revive you by standing next to you", (W // 2, H // 2 - 76),
+                  TEXT, "center")
     # low hp vignette
-    if p.hp < p.max_hp * 0.3:
+    if not p.downed and p.hp < p.max_hp * 0.3:
         k = 0.5 + 0.5 * math.sin(run.time * 6)
         pygame.draw.rect(surf, (200, 20, 30), (0, 0, W, H), int(6 + 6 * k))
 
@@ -249,7 +266,7 @@ def draw_minimap(surf, run, rect, small=True):
 
 def draw_boon_choice(surf, run, mouse):
     a = run.assets
-    bc = run.boon_choice
+    bc = run.player.boon_choice
     g = C.GODS[bc["god"]]
     dim = pygame.Surface((W, H), pygame.SRCALPHA)
     dim.fill((5, 3, 10, 200))
@@ -269,7 +286,7 @@ def draw_boon_choice(surf, run, mouse):
         panel(surf, r, 235, rcol if hover else UI_EDGE, 14)
         if hover:
             pygame.draw.rect(surf, rcol, r, 4, border_radius=14)
-        val = run.boon_value(bid, ri)
+        val = boon_value(bid, ri)
         owned = p.boons.get(bid)
         if owned:
             val_txt = d["desc"].format(v=f"{owned[0]:g} -> {owned[0] + val:g}")
@@ -289,6 +306,54 @@ def draw_boon_choice(surf, run, mouse):
         draw_text(surf, a.font(30, True), str(i + 1), (r.x - 26, r.centery), TEXT, "center")
         rects.append(r)
     return rects
+
+
+def boon_value(bid, ri):
+    v = C.BOONS[bid]["v"] * BOON_RARITY[ri][1]
+    return round(v, 1) if isinstance(C.BOONS[bid]["v"], float) else int(round(v))
+
+
+def draw_team(surf, run, speaking=(), pings=None):
+    """Teammate list (co-op): portrait, name, HP, downed, talking."""
+    if not run.multiplayer or getattr(run, "final", None) is not None or getattr(run, "final_view", None):
+        return
+    a = run.assets
+    x, y = ROOM.left + 8, ROOM.top + 8
+    for q in run.players:
+        if q.pid == run.local_pid:
+            continue
+        r = pygame.Rect(x, y, 214, 34)
+        panel(surf, r, 170, q.color, 6)
+        tok = a.token(q.sprite, 28)
+        surf.blit(tok, tok.get_rect(center=(r.x + 18, r.centery)))
+        draw_text(surf, a.font(19, True), q.name[:14], (r.x + 36, r.y + 3), q.color)
+        if q.downed:
+            draw_text(surf, a.font(18, True), "DOWN", (r.right - 8, r.y + 4), (255, 110, 110), "topright")
+        elif q.dead:
+            draw_text(surf, a.font(18, True), "DEAD", (r.right - 8, r.y + 4), (160, 160, 160), "topright")
+        bar(surf, pygame.Rect(r.x + 36, r.y + 22, 140, 6), max(0, q.hp) / max(1, q.max_hp), (90, 220, 110))
+        if pings and q.pid in pings:
+            draw_text(surf, a.font(16), f"{pings[q.pid]}ms", (r.right - 8, r.y + 18), TEXT_DIM, "topright")
+        if q.pid in speaking:
+            pygame.draw.circle(surf, (120, 255, 140), (r.right + 10, r.centery), 6)
+        y += 40
+
+
+def draw_mic(surf, assets, voice):
+    """Own voice state, bottom centre."""
+    if voice is None or voice.settings.get("voice_mode") == "off":
+        return
+    x, y = ROOM.centerx, ROOM.bottom - 22
+    col = (120, 255, 140) if voice.speaking else (110, 105, 130)
+    pygame.draw.rect(surf, col, (x - 5, y - 12, 10, 16), border_radius=5)
+    pygame.draw.arc(surf, col, (x - 10, y - 8, 20, 18), 3.3, 6.1, 2)
+    pygame.draw.line(surf, col, (x, y + 9), (x, y + 13), 2)
+    mode = voice.settings.get("voice_mode")
+    key = voice.settings.get("ptt_key", "v").upper()
+    hint = f"hold {key} to talk" if mode == "ptt" else "open mic"
+    if voice.error:
+        hint = "mic unavailable"
+    draw_text(surf, assets.font(17), hint, (x + 16, y - 2), col, "midleft")
 
 
 def draw_pause(surf, run, mouse):
@@ -348,7 +413,8 @@ def draw_pause(surf, run, mouse):
     # map + buttons
     draw_minimap(surf, run, pygame.Rect(930, 120, 310, 300), small=False)
     buttons = {}
-    for i, (key, label) in enumerate([("resume", "Resume  [ESC]"), ("abandon", "Abandon run")]):
+    leave = "Leave game" if run.multiplayer else "Abandon run"
+    for i, (key, label) in enumerate([("resume", "Resume  [ESC]"), ("abandon", leave)]):
         r = pygame.Rect(930, 460 + i * 80, 310, 60)
         hover = r.collidepoint(mouse)
         panel(surf, r, 240, (255, 220, 120) if hover else UI_EDGE)

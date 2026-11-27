@@ -35,6 +35,9 @@ class FX:
         self.texts = []
         self.rings = []  # [pos, radius, max_radius, life, max_life, color]
         self.shake = 0.0
+        self.record = None          # host: list that collects events for clients
+        self.shake_enabled = True
+        self.numbers_enabled = True
 
     def clear(self):
         self.particles.clear()
@@ -42,6 +45,8 @@ class FX:
         self.rings.clear()
 
     def burst(self, pos, color, n=10, speed=220, life=0.5, size=4, grav=0.0):
+        if self.record is not None:
+            self.record.append(("b", int(pos[0]), int(pos[1]), list(color), n, int(speed), round(life, 2), size))
         if len(self.particles) > 900:
             n = max(1, n // 4)
         for _ in range(n):
@@ -52,20 +57,45 @@ class FX:
                                            random.uniform(0.6, 1.2) * size, grav=grav))
 
     def trail(self, pos, color, size=3, life=0.25):
+        if self.record is not None and len(self.record) < 400:
+            self.record.append(("t", int(pos[0]), int(pos[1]), list(color), size, round(life, 2)))
         if len(self.particles) < 900:
             self.particles.append(Particle(pos, (random.uniform(-20, 20), random.uniform(-20, 20)),
                                            life, color, size, drag=1.0))
 
     def ring(self, pos, radius, color, life=0.35):
+        if self.record is not None:
+            self.record.append(("r", int(pos[0]), int(pos[1]), int(radius), list(color), round(life, 2)))
         self.rings.append([pygame.Vector2(pos), 4.0, radius, life, life, color])
 
-    def text(self, pos, text, color=(255, 255, 255), size=22, life=0.8):
+    def text(self, pos, text, color=(255, 255, 255), size=22, life=0.8, dmg=False):
+        if self.record is not None:
+            self.record.append(("x", int(pos[0]), int(pos[1]), str(text), list(color), size, round(life, 2), dmg))
+        if dmg and not self.numbers_enabled:
+            return
         if len(self.texts) < 120:
             p = pygame.Vector2(pos) + (random.uniform(-10, 10), random.uniform(-6, 6))
             self.texts.append(FloatText(p, text, color, size, life))
 
     def add_shake(self, amount):
-        self.shake = min(18.0, self.shake + amount)
+        if self.record is not None:
+            self.record.append(("s", round(amount, 1)))
+        if self.shake_enabled:
+            self.shake = min(18.0, self.shake + amount)
+
+    def replay(self, ev):
+        """Client side: re-create an effect recorded by the host."""
+        k = ev[0]
+        if k == "b":
+            self.burst((ev[1], ev[2]), tuple(ev[3]), ev[4], ev[5], ev[6], ev[7])
+        elif k == "t":
+            self.trail((ev[1], ev[2]), tuple(ev[3]), ev[4], ev[5])
+        elif k == "r":
+            self.ring((ev[1], ev[2]), ev[3], tuple(ev[4]), ev[5])
+        elif k == "x":
+            self.text((ev[1], ev[2]), ev[3], tuple(ev[4]), ev[5], ev[6], ev[7])
+        elif k == "s":
+            self.add_shake(ev[1])
 
     def offset(self):
         if self.shake <= 0.2:

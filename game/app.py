@@ -1,28 +1,55 @@
+import os
 import pygame
-from .settings import W, H, FPS, TITLE
+from .settings import W, H, FPS, TITLE, ROOT, TEXT
 from .assets import Assets
-from .sound import Sound
+from .audio import Audio
+from .voice import Voice
 from .meta import Meta
+from .achievements import Tracker, ACH_BY_ID
+from .util import draw_text
+
+FINAL_MUSIC = os.path.join(ROOT, "assets", "music", "ali_boss_fight.mp3")
 
 
 class App:
     def __init__(self, meta_path=None):
         pygame.init()
         pygame.display.set_caption(TITLE)
-        self.screen = pygame.display.set_mode((W, H), pygame.SCALED | pygame.RESIZABLE)
-        pygame.mouse.set_visible(True)
+        self.meta = Meta(meta_path) if meta_path else Meta()
+        flags = pygame.SCALED | pygame.RESIZABLE
+        if self.meta.settings.get("fullscreen"):
+            flags |= pygame.FULLSCREEN
+        self.screen = pygame.display.set_mode((W, H), flags)
+        self._fullscreen = bool(self.meta.settings.get("fullscreen"))
         self.clock = pygame.time.Clock()
         self.assets = Assets()
-        self.sound = Sound()
-        self.meta = Meta(meta_path) if meta_path else Meta()
-        from .scenes import TitleScene
-        self.scene = TitleScene(self)
+        self.sound = Audio(self.meta.settings)
+        if os.path.exists(FINAL_MUSIC):
+            self.sound.music_ready["final"] = FINAL_MUSIC
+        self.voice = Voice(self.meta.settings, self.sound)
+        self.tracker = Tracker(self.meta, self.sound)
         self.running = True
+        from .lobby import MainMenu
+        self.scene = MainMenu(self)
+        self.tracker.check()
 
     def set_scene(self, scene):
         self.scene = scene
-        from .scenes import GameScene
-        pygame.mouse.set_visible(not isinstance(scene, GameScene))
+        from .scenes import PlayScene
+        pygame.mouse.set_visible(not isinstance(scene, PlayScene))
+
+    def quit(self):
+        self.running = False
+
+    def apply_settings(self):
+        s = self.meta.settings
+        want = bool(s.get("fullscreen"))
+        if want != self._fullscreen:
+            self._fullscreen = want
+            try:
+                pygame.display.toggle_fullscreen()
+            except pygame.error:
+                pass
 
     def step(self, dt, events):
         for e in events:
@@ -31,12 +58,38 @@ class App:
             else:
                 self.scene.handle(e)
         self.scene.update(dt)
+        self.tracker.update(dt)
+        self.sound.update()
         self.scene.draw(self.screen)
+        self.draw_popups(self.screen)
+
+    def draw_popups(self, surf):
+        a = self.assets
+        for i, (aid, t) in enumerate(self.tracker.popups):
+            ach = ACH_BY_ID.get(aid)
+            if not ach:
+                continue
+            k = min(1.0, t / 0.4, (4.0 - t) / 0.3)
+            r = pygame.Rect(W - 380, 86 + i * 80, 360, 70)
+            r.x += int((1 - k) * 380)
+            s = pygame.Surface(r.size, pygame.SRCALPHA)
+            pygame.draw.rect(s, (24, 20, 34, 235), s.get_rect(), border_radius=12)
+            surf.blit(s, r)
+            pygame.draw.rect(surf, (255, 215, 90), r, 3, border_radius=12)
+            icon = a.token(ach[3], 54)
+            surf.blit(icon, icon.get_rect(center=(r.x + 38, r.centery)))
+            draw_text(surf, a.font(18, True), "ACHIEVEMENT UNLOCKED", (r.x + 74, r.y + 8), (255, 215, 90))
+            draw_text(surf, a.font(26, True), ach[1], (r.x + 74, r.y + 26), TEXT)
+            draw_text(surf, a.font(18), ach[2], (r.x + 74, r.y + 50), (180, 175, 200))
 
     def run(self):
         while self.running:
             dt = min(1 / 30, self.clock.tick(FPS) / 1000)
             self.step(dt, pygame.event.get())
             pygame.display.flip()
+        sess = getattr(self.scene, "session", None)
+        if sess is not None:
+            sess.close()
+        self.voice.stop()
         self.meta.save()
         pygame.quit()

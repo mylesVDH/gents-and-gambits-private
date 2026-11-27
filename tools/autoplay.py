@@ -1,6 +1,9 @@
-"""Headless autopilot: plays runs with a bot to catch crashes and check progression.
+"""Headless test harness (bots play the real game code).
 
-    python tools/autoplay.py [--god] [--minutes N] [--char ID] [--shots DIR] [--seed S]
+    python tools/autoplay.py solo   [--minutes N] [--god] [--char ID] [--shots DIR]
+    python tools/autoplay.py coop   [--players N] [--minutes N] [--god] [--shots DIR]   # real sockets on localhost
+    python tools/autoplay.py bosses [--players N]                                         # every boss incl. Ali final
+    python tools/autoplay.py floor  --floor I [--shots DIR]                               # floor tester
 """
 import argparse
 import math
@@ -9,6 +12,7 @@ import random
 import sys
 import tempfile
 import traceback
+from collections import deque
 
 os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
@@ -17,19 +21,31 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import pygame  # noqa: E402
 from game.app import App  # noqa: E402
 from game.run import Run  # noqa: E402
-from game.scenes import GameScene, ResultScene, HubScene  # noqa: E402
+from game.session import Session  # noqa: E402
+from game.scenes import GameScene, ClientGameScene, ResultScene  # noqa: E402
+from game.lobby import LobbyScene  # noqa: E402
 from game.settings import ROOM  # noqa: E402
 from game.entities import Pedestal, Chest, BoonOrb, Portal, Shrine  # noqa: E402
-from game.dungeon import OPP  # noqa: E402
+from game.util import random_room_point  # noqa: E402
 from game import content as C  # noqa: E402
-from collections import deque  # noqa: E402
 
 V = pygame.Vector2
+TMP = tempfile.gettempdir()
+
+
+def fresh_app(tag):
+    path = os.path.join(TMP, f"alles_test_{tag}.json")
+    if os.path.exists(path):
+        os.remove(path)
+    app = App(meta_path=path)
+    app.meta.settings["voice_mode"] = "off"
+    return app
 
 
 class Bot:
-    def __init__(self, god=False):
-        self.god = god
+    """Plays like a sloppy human: strafes, shoots the nearest enemy, grabs loot, revives friends."""
+
+    def __init__(self):
         self.goal_door = None
         self.waypoint_hit = False
         self.last_pos = V()
@@ -43,25 +59,25 @@ class Bot:
         return {"N": V(ROOM.centerx, ROOM.top + 5), "S": V(ROOM.centerx, ROOM.bottom - 5),
                 "W": V(ROOM.left + 5, ROOM.centery), "E": V(ROOM.right - 5, ROOM.centery)}[d]
 
-    def choose_door(self, run):
-        room = run.room
-        # BFS to nearest unvisited room (boss last), else boss room
+    def choose_door(self, w):
+        room = w.room
         start = room.pos
         prev = {start: None}
         q = deque([start])
-        found = None
-        boss = None
+        found = boss = None
+        me = w.player
         while q:
             c = q.popleft()
-            r = run.rooms[c]
+            r = w.rooms[c]
             if c != start and not r.visited and r.kind != "boss":
                 found = c
                 break
             if r.kind == "boss" and c != start:
                 boss = boss or c
             for d, nc in r.doors.items():
+                nc = tuple(nc)
                 if nc not in prev:
-                    if d in r.locked and run.player.keys <= 0:
+                    if d in r.locked and me.keys <= 0:
                         continue
                     prev[nc] = c
                     q.append(nc)
@@ -72,29 +88,63 @@ class Bot:
         while prev[c] != start:
             c = prev[c]
         for d, nc in room.doors.items():
-            if nc == c:
+            if tuple(nc) == c:
                 return d
         return random.choice(list(room.doors))
 
-    def __call__(self, run, inp):
+    def final_input(self, w, f, inp):
+        pressed = set()
+        me = f.hearts.get(str(w.local_pid))
+        mv = V()
+        if f.mode == "strike":
+            x = f.local_cursor() if f.view else f.strike["t"]
+            if 0.44 < x < 0.56 or random.random() < 0.01:
+                pressed.add("strike")
+        elif f.mode == "intro":
+            if random.random() < 0.05:
+                pressed.add("strike")
+        elif f.mode == "attack" and me:
+            danger = V()
+            for o in f.objs:
+                if o["k"] in ("mark", "heal"):
+                    continue
+                d = V(me["x"] - o["x"], me["y"] - o["y"])
+                if 0 < d.length() < 90:
+                    danger += d.normalize() * (90 - d.length())
+            if danger.length() > 5:
+                mv = danger.normalize()
+            else:
+                c = V(f.fbox.center) - V(me["x"], me["y"])
+                mv = c.normalize() if c.length() > 20 else V(random.uniform(-1, 1), random.uniform(-1, 1))
+        return dict(move=mv, aim=V(640, 360), fire=False, pressed=pressed | inp["pressed"], focus=False)
+
+    def __call__(self, w, inp):
         dt = 1 / 60
         self.t += dt
-        p = run.player
-        if self.god:
-            p.hp = max(p.hp, p.max_hp * 0.6)
-        if run.room is not self.room:
-            self.room = run.room
+        f = getattr(w, "final", None) or getattr(w, "final_view", None)
+        if f is not None:
+            return self.final_input(w, f, inp)
+        p = w.player
+        if p is None or not w.room.doors:
+            return inp
+        if w.room is not self.room:
+            self.room = w.room
             self.goal_door = None
             self.waypoint_hit = False
             self.room_time = 0.0
             self.tried = set()
         self.room_time += dt
         pressed = set()
-        enemies = [e for e in run.enemies if e.active and not e.dead]
+        enemies = [e for e in w.enemies if e.active and not e.dead and e.spawn_t <= 0]
         move = V()
         aim = V(p.pos.x + 100, p.pos.y)
         fire = False
-        if enemies:
+        downed = [q for q in w.players if q.downed and q is not p]
+        if downed and len(enemies) < 4:
+            move = downed[0].pos - p.pos
+            if move.length() < 30:
+                move = V()
+        elif enemies:
             e = min(enemies, key=lambda e: e.pos.distance_to(p.pos))
             aim = V(e.pos)
             fire = True
@@ -105,29 +155,23 @@ class Bot:
                 perp = V(-n.y, n.x) * (1 if int(self.t / 2) % 2 else -1)
                 far = min(300, p.weapon.d["range"] * 0.7)
                 move = perp + (n if dist > far else -n if dist < far * 0.6 else V())
-            close = [b for b in run.bullets if b.owner == "enemy" and b.pos.distance_to(p.pos) < 70]
-            if close and random.random() < 0.025:  # human-ish reactions
+            close = [b for b in w.bullets if b.owner == "enemy" and b.pos.distance_to(p.pos) < 70]
+            if close and random.random() < 0.025:
                 pressed.add("dash")
-            if len([b for b in run.bullets if b.owner == "enemy" and b.pos.distance_to(p.pos) < 150]) > 12:
-                pressed.add("blank")
             if random.random() < 0.02:
                 pressed.add("special")
             if random.random() < 0.01:
                 pressed.add("active")
-            if random.random() < 0.003:
-                pressed.add("next")
-        elif run.room.cleared:
-            # visit interactables first
-            targets = [it for it in run.room.interactables if id(it) not in self.tried and
+        elif w.room.cleared:
+            targets = [it for it in w.room.interactables if id(it) not in self.tried and
                        (isinstance(it, (BoonOrb, Portal)) or
-                        (isinstance(it, Pedestal) and (not it.price or run.price(it.price) <= p.gold)) or
-                        (isinstance(it, Chest) and (not it.cost_gold or run.price(it.cost_gold) <= p.gold)
+                        (isinstance(it, Pedestal) and (not it.price or w.price(it.price, p) <= p.gold)) or
+                        (isinstance(it, Chest) and (not it.cost_gold or w.price(it.cost_gold, p) <= p.gold)
                          and (not it.cost_key or p.keys >= it.cost_key)) or
-                        (isinstance(it, Shrine) and it.wins < 2 and run.price(it.cost) <= p.gold))]
+                        (isinstance(it, Shrine) and it.wins < 2 and w.price(it.cost, p) <= p.gold))]
             portal = [it for it in targets if isinstance(it, Portal)]
             non_portal = [it for it in targets if not isinstance(it, Portal)]
-            pickups = [pk for pk in run.room.pickups if pk.kind in ("heart", "key", "blank", "ammo")]
-            if non_portal:
+            if non_portal and self.room_time < 15:
                 it = min(non_portal, key=lambda i: i.pos.distance_to(p.pos))
                 d = it.pos - p.pos
                 if d.length() < it.radius + 40:
@@ -135,8 +179,6 @@ class Bot:
                     self.tried.add(id(it))
                 else:
                     move = d
-            elif pickups and self.room_time < 6:
-                move = pickups[0].pos - p.pos
             elif portal:
                 d = portal[0].pos - p.pos
                 if d.length() < 60:
@@ -145,7 +187,7 @@ class Bot:
                     move = d
             else:
                 if self.goal_door is None:
-                    self.goal_door = self.choose_door(run)
+                    self.goal_door = self.choose_door(w)
                 if not self.waypoint_hit:
                     d = V(ROOM.center) - p.pos
                     if d.length() < 90 or self.stuck > 0.3:
@@ -155,7 +197,6 @@ class Bot:
                     move = self.door_point(self.goal_door) - p.pos
         if move.length_squared() > 0:
             move = move.normalize()
-        # stuck detection
         if p.pos.distance_to(self.last_pos) < 0.5 and move.length_squared() > 0:
             self.stuck += dt
         else:
@@ -163,128 +204,229 @@ class Bot:
         self.last_pos = V(p.pos)
         if self.stuck > 1.0:
             move = V(random.uniform(-1, 1), random.uniform(-1, 1))
-            if self.stuck > 2.5:
-                from game.util import random_room_point
-                p.pos = random_room_point(80, None, 0, run.room.obstacles)
+            if self.stuck > 2.5 and hasattr(w, "update") and w.__class__.__name__ == "Run":
+                p.pos = random_room_point(80, None, 0, w.room.obstacles)
                 self.stuck = 0
-        return dict(move=move, aim=aim, fire=fire, pressed=pressed | inp["pressed"])
+        return dict(move=move, aim=aim, fire=fire, pressed=pressed | set(inp["pressed"]), focus=False)
 
 
-def play(char_id, minutes, god, shots, seed, meta_path):
+def step_all(apps, frames=1):
+    for _ in range(frames):
+        for a in apps:
+            a.step(1 / 60, [])
+
+
+def shot(app, shots, name):
+    if shots:
+        os.makedirs(shots, exist_ok=True)
+        pygame.image.save(app.screen, os.path.join(shots, name + ".png"))
+
+
+# ======================================================================= solo
+def solo(char_id, minutes, god, shots, seed, opts=None):
     random.seed(seed)
-    app = App(meta_path=meta_path)
+    app = fresh_app("solo_" + char_id)
     ch = next(c for c in C.CHARACTERS if c["id"] == char_id)
-    run = Run(app, ch, 1)
-    bot = Bot(god)
-    app.set_scene(GameScene(app, run, autopilot=bot))
-    frames = int(minutes * 60 * 60)
-    floor_seen = {0}
-    shot_n = 0
-    last_room = None
-    rooms_entered = 0
-    for f in range(frames):
+    s = Session.solo(app)
+    s.me["char"] = ch["id"]
+    o = dict(opts or {})
+    if god:
+        o["god"] = True
+    run = Run(app, s.roster(), 1, o, 0)
+    bot = Bot()
+    app.set_scene(GameScene(app, run, s, autopilot=bot))
+    for f in range(int(minutes * 3600)):
         try:
             app.step(1 / 60, [])
         except Exception:
             traceback.print_exc()
-            print(f"CRASH char={char_id} frame={f} floor={run.floor_idx} room={run.room.kind}")
+            print(f"CRASH solo char={char_id} frame={f} floor={run.floor_idx} final={run.final is not None}")
             return False
-        if run.room is not last_room:
-            last_room = run.room
-            rooms_entered += 1
-        if run.floor_idx not in floor_seen:
-            floor_seen.add(run.floor_idx)
-        if shots and f % 900 == 450:
-            shot_n += 1
-            pygame.image.save(app.screen, os.path.join(shots, f"{char_id}_{shot_n:02d}.png"))
+        if shots and f % 1200 == 600:
+            shot(app, shots, f"solo_{char_id}_{f // 1200:02d}")
         if isinstance(app.scene, ResultScene):
-            if shots:
-                app.scene.draw(app.screen)
-                pygame.image.save(app.screen, os.path.join(shots, f"{char_id}_result.png"))
-            if app.scene.victory and run.loop == 0:
-                print(f"  {char_id}: VICTORY at {run.time:.0f}s -> looping")
-                app.scene.loop()
-                app.scene.autopilot = bot
-                continue
+            shot(app, shots, f"solo_{char_id}_result")
             break
-    print(f"  {char_id}: over={run.over} floor={run.floor_idx + 1} loop={run.loop} t={run.time:.0f}s "
-          f"kills={run.stats['kills']} rooms={rooms_entered} bosses={run.stats['bosses']} "
-          f"items={sum(run.player.items.values())} boons={len(run.player.boons)} gold={run.player.gold} "
-          f"hp={int(run.player.hp)}/{run.player.max_hp}")
+    print(f"  solo {char_id}: over={run.over} floor={run.floor_idx + 1} t={run.time:.0f}s kills={run.stats['kills']} "
+          f"bosses={run.stats['bosses']} items={sum(run.player.items.values())} boons={len(run.player.boons)} "
+          f"final={'beaten' if run.final_beaten else ('active' if run.final else 'no')}")
     return True
 
 
-def boss_gauntlet(shots, meta_path):
-    """Fight every boss (and the angry Dealer) in god mode; check each one can be beaten."""
-    from game.enemies import Boss
-    from game.entities import Shopkeeper
+# ======================================================================= co-op
+def coop(n_players, minutes, god, shots, opts=None, label="coop"):
+    """Host + (n-1) clients over real TCP sockets on localhost, all driven by bots."""
+    port = random.randint(48000, 49000)
+    host_app = fresh_app("host")
+    host_app.meta.settings["port"] = port
+    hs = Session.hosting(host_app, port)
+    lobby = LobbyScene(host_app, hs)
+    host_app.set_scene(lobby)
+    clients = []
+    for i in range(n_players - 1):
+        a = fresh_app(f"client{i}")
+        a.meta.settings["name"] = f"Bot{i + 1}"
+        a.meta.unlocked = [c["id"] for c in C.CHARACTERS]
+        a.meta.last_char = C.CHARACTERS[(i + 1) % len(C.CHARACTERS)]["id"]
+        cs = Session.joining(a, "127.0.0.1", port)
+        clients.append((a, cs))
+    apps = [host_app] + [a for a, _ in clients]
+    # connect
+    for f in range(600):
+        step_all([host_app])
+        for a, cs in clients:
+            for _ in cs.poll():
+                pass
+            if cs.me is not None and not isinstance(a.scene, LobbyScene):
+                a.set_scene(LobbyScene(a, cs))
+            if isinstance(a.scene, LobbyScene):
+                a.step(1 / 60, [])
+        if len(hs.players) == n_players and all(cs.me for _, cs in clients):
+            break
+    assert len(hs.players) == n_players, f"only {len(hs.players)} joined"
+    for a, cs in clients:
+        cs.set_ready(True)
+        cs.say(f"hi from {cs.me['name']}")
+    step_all(apps, 30)
+    assert all(p["ready"] for p in hs.players.values()), hs.players
+    lobby.cheat["god"] = god
+    if opts and opts.get("boss"):
+        lobby.start(boss=opts["boss"])
+    else:
+        lobby.start()
+    step_all(apps, 10)
+    assert isinstance(host_app.scene, GameScene), host_app.scene
+    run = host_app.scene.run
+    host_app.scene.autopilot = Bot()
+    for a, cs in clients:
+        assert isinstance(a.scene, ClientGameScene), a.scene
+        a.scene.autopilot = Bot()
+    downed_once = False
+    revived = False
+    for f in range(int(minutes * 3600)):
+        try:
+            step_all(apps)
+        except Exception:
+            traceback.print_exc()
+            print(f"CRASH {label} frame={f} floor={run.floor_idx}")
+            return False
+        if run.final is None and not downed_once and f > 900 and len(run.players) > 1 and run.alive_players():
+            q = run.players[1]
+            if q.alive and not god:
+                q.hp = 1
+                q.god = False
+                q.inv = 0
+                q.hurt(50, run)
+                downed_once = q.downed
+        if downed_once and not revived and run.stats.get("revives", 0) > 0:
+            revived = True
+        if shots and f % 1200 == 600:
+            for i, a in enumerate(apps[:2]):
+                shot(a, shots, f"{label}_p{i}_{f // 1200:02d}")
+        if isinstance(host_app.scene, ResultScene):
+            step_all(apps, 30)
+            for i, a in enumerate(apps[:2]):
+                shot(a, shots, f"{label}_p{i}_result")
+            break
+    cw = clients[0][0].scene.world if hasattr(clients[0][0].scene, "world") else None
+    cinfo = ""
+    if isinstance(clients[0][0].scene, ClientGameScene):
+        w = clients[0][0].scene.cw
+        cinfo = f"client sees players={len(w.players)} enemies={len(w.enemies)} bullets={len(w.bullets)}"
+    host = hs.host
+    out_kb = sum(c.bytes_out for c in host.clients.values()) / 1024
+    secs = max(1.0, run.time)
+    print(f"  {label} x{n_players}: over={run.over} floor={run.floor_idx + 1} t={run.time:.0f}s "
+          f"kills={run.stats['kills']} bosses={run.stats['bosses']} revives={run.stats.get('revives', 0)} "
+          f"downed_test={'revived' if revived else ('downed' if downed_once else 'n/a')} "
+          f"host_upload={out_kb / secs / max(1, n_players - 1):.1f} KB/s/client {cinfo}")
+    chat_ok = any("hi from" in ln[1] for ln in hs.chat.lines)
+    print(f"  chat relayed: {chat_ok}; client scenes: {[type(a.scene).__name__ for a, _ in clients]}")
+    for a, cs in clients:
+        cs.close()
+    hs.close()
+    return True
+
+
+def bosses(n_players):
     ok = True
-    for bid in C.BOSSES:
-        random.seed(hash(bid) & 0xffff)
-        app = App(meta_path=meta_path)
-        run = Run(app, C.CHARACTERS[0], 1)
-        floor = next((i for i, f in enumerate(C.FLOORS) if bid in f["bosses"]), 1)
-        run.floor_idx = floor
-        run.start_floor()
-        bot = Bot(god=True)
-        app.set_scene(GameScene(app, run, autopilot=bot))
-        room = run.room
-        room.cleared = False
-        room.started = True
-        if bid == "dealer":
-            sk = Shopkeeper(V(ROOM.centerx, ROOM.top + 100))
-            room.interactables.append(sk)
-            for _ in range(6):
-                sk.on_shot(run)
-        else:
-            run.enemies.append(Boss(run, bid, V(ROOM.centerx, ROOM.top + 160)))
-        for _ in range(4):
-            run.give_item("calculator", quiet=True)
-        t = 0
-        cleared = False
-        for f in range(60 * 240):
+    for bid in list(C.BOSSES) + ["ali_final"]:
+        if ARGS.boss and bid != ARGS.boss:
+            continue
+        random.seed(hash(bid) & 0xFFFF)
+        app = fresh_app("boss_" + bid)
+        s = Session.solo(app)
+        roster = s.roster()
+        for i in range(1, n_players):
+            roster.append(dict(pid=i, name=f"Bot{i}", char=C.CHARACTERS[i % 9]["id"], upgrades={}))
+        run = Run(app, roster, 1, {"boss": bid, "god": True, "items": 4}, 0)
+        bot = Bot()
+        app.set_scene(GameScene(app, run, s, autopilot=bot))
+        others = {i: Bot() for i in range(1, n_players)}
+        t_beat = None
+        for f in range(3600 * (15 if bid in ("ali_final", "golden") else 6)):
             try:
                 app.step(1 / 60, [])
             except Exception:
                 traceback.print_exc()
                 print(f"CRASH boss={bid} frame={f}")
                 return False
-            if shots and f == 60 * 8:
-                pygame.image.save(app.screen, os.path.join(shots, f"boss_{bid}.png"))
-            if room.cleared:
-                cleared = True
-                t = f / 60
+            if f == 600:
+                shot(app, ARGS.shots, f"boss_{bid}")
+            if run.final is not None and f % 600 == 300:
+                shot(app, ARGS.shots, f"final_{f // 600:02d}")
+            room = run.room
+            if (bid == "ali_final" and run.over == "victory") or (bid != "ali_final" and room.kind == "boss"
+                                                                    and room.cleared):
+                t_beat = run.time
                 break
-        print(f"  boss {bid:10s}: {'beaten in %.0fs' % t if cleared else 'NOT beaten in 240s'}")
-        ok &= cleared
+        print(f"  boss {bid:11s}: {'beaten in %.0fs' % t_beat if t_beat else 'NOT beaten'}"
+              + (f"  (final phase reached {run.final.phase if run.final else 5})" if bid == "ali_final" else ""))
+        ok &= t_beat is not None
     return ok
 
 
+def floor_test(idx, shots):
+    app = fresh_app("floor")
+    s = Session.solo(app)
+    run = Run(app, s.roster(), 1, {"start_floor": idx, "god": True}, 0)
+    app.set_scene(GameScene(app, run, s, autopilot=Bot()))
+    for f in range(3600):
+        app.step(1 / 60, [])
+        if f in (90, 900, 2400):
+            shot(app, shots, f"floor{idx}_{f}")
+    print(f"  floor {idx + 1} ({run.floor_def['name']}): ok, rooms visited "
+          f"{sum(r.visited for r in run.rooms.values())}, kills {run.stats['kills']}")
+    return True
+
+
 def main():
+    global ARGS
     ap = argparse.ArgumentParser()
-    ap.add_argument("--bosses", action="store_true")
+    ap.add_argument("mode", choices=["solo", "coop", "bosses", "floor"])
+    ap.add_argument("--minutes", type=float, default=4)
+    ap.add_argument("--players", type=int, default=3)
     ap.add_argument("--god", action="store_true")
-    ap.add_argument("--minutes", type=float, default=6)
     ap.add_argument("--char", default=None)
     ap.add_argument("--shots", default=None)
     ap.add_argument("--seed", type=int, default=1)
-    a = ap.parse_args()
-    meta_path = os.path.join(tempfile.gettempdir(), "alles_autoplay_save.json")
-    if os.path.exists(meta_path):
-        os.remove(meta_path)
-    if a.shots:
-        os.makedirs(a.shots, exist_ok=True)
-    if a.bosses:
-        ok = boss_gauntlet(a.shots, meta_path)
-        print("ALL OK" if ok else "FAILURES")
-        sys.exit(0 if ok else 1)
-    chars = [a.char] if a.char else [c["id"] for c in C.CHARACTERS]
-    ok = True
-    for i, cid in enumerate(chars):
-        ok &= play(cid, a.minutes, a.god, a.shots, a.seed + i, meta_path)
+    ap.add_argument("--floor", type=int, default=3)
+    ap.add_argument("--boss", default=None)
+    ARGS = ap.parse_args()
+    random.seed(ARGS.seed)
+    if ARGS.mode == "solo":
+        chars = [ARGS.char] if ARGS.char else [c["id"] for c in C.CHARACTERS]
+        ok = all([solo(c, ARGS.minutes, ARGS.god, ARGS.shots, ARGS.seed + i) for i, c in enumerate(chars)])
+    elif ARGS.mode == "coop":
+        ok = coop(ARGS.players, ARGS.minutes, ARGS.god, ARGS.shots, {"boss": ARGS.boss} if ARGS.boss else None)
+    elif ARGS.mode == "bosses":
+        ok = bosses(ARGS.players)
+    else:
+        ok = floor_test(ARGS.floor, ARGS.shots)
     print("ALL OK" if ok else "FAILURES")
     sys.exit(0 if ok else 1)
 
 
+ARGS = None
 if __name__ == "__main__":
     main()

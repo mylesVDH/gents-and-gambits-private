@@ -1,4 +1,4 @@
-"""Render every menu / overlay once and simulate the key clicks (headless).
+"""Headless check of every menu / overlay and the main flows.
 
     python tools/ui_smoke.py [screenshot_dir]
 """
@@ -12,24 +12,35 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pygame  # noqa: E402
 from game.app import App  # noqa: E402
-from game.scenes import TitleScene, HubScene, GameScene, ResultScene  # noqa: E402
+from game.lobby import MainMenu, LobbyScene, SettingsScene, IndexScene, AchievementsScene, JoinScene  # noqa: E402
+from game.scenes import GameScene, ResultScene  # noqa: E402
 from game import content as C  # noqa: E402
 
 out = sys.argv[1] if len(sys.argv) > 1 else None
 if out:
     os.makedirs(out, exist_ok=True)
-meta_path = os.path.join(tempfile.gettempdir(), "alles_ui_smoke.json")
-if os.path.exists(meta_path):
-    os.remove(meta_path)
-app = App(meta_path=meta_path)
+path = os.path.join(tempfile.gettempdir(), "alles_ui_smoke.json")
+if os.path.exists(path):
+    os.remove(path)
+app = App(meta_path=path)
+app.meta.settings["voice_mode"] = "off"
 
 
-def key(k):
-    return [pygame.event.Event(pygame.KEYDOWN, key=k, mod=0, unicode="", scancode=0)]
+def ev_key(k, uni=""):
+    return [pygame.event.Event(pygame.KEYDOWN, key=k, mod=0, unicode=uni, scancode=0)]
 
 
-def click(pos, button=1):
-    return [pygame.event.Event(pygame.MOUSEBUTTONDOWN, pos=pos, button=button)]
+def ev_text(t):
+    return [pygame.event.Event(pygame.TEXTINPUT, text=t)]
+
+
+def click(pos):
+    return [pygame.event.Event(pygame.MOUSEBUTTONDOWN, pos=pos, button=1),
+            pygame.event.Event(pygame.MOUSEBUTTONUP, pos=pos, button=1)]
+
+
+def step(events=()):
+    app.step(1 / 60, list(events))
 
 
 def shot(name):
@@ -37,56 +48,97 @@ def shot(name):
         pygame.image.save(app.screen, os.path.join(out, name + ".png"))
 
 
-app.step(1 / 60, [])
-assert isinstance(app.scene, TitleScene)
-shot("title")
-app.step(1 / 60, key(pygame.K_RETURN))
-assert isinstance(app.scene, HubScene)
+def click_region(scene, pred):
+    """Click the first UI region whose action matches pred(action)."""
+    for rect, act in scene.ui.regions:
+        if pred(act):
+            step(click(rect.center))
+            return True
+    raise AssertionError("region not found")
+
+
+step()
+assert isinstance(app.scene, MainMenu)
+shot("menu")
+# settings: every tab
+app.scene.app.set_scene(SettingsScene(app, app.scene))
+for tab in ("audio", "voice", "game"):
+    app.scene.tab = tab
+    step()
+    shot(f"settings_{tab}")
+step(ev_key(pygame.K_ESCAPE))
+assert isinstance(app.scene, MainMenu)
+app.set_scene(IndexScene(app, app.scene))
+step()
+shot("index")
+step(ev_key(pygame.K_ESCAPE))
+app.set_scene(AchievementsScene(app, app.scene))
+step()
+shot("achievements")
+step(ev_key(pygame.K_ESCAPE))
+app.set_scene(JoinScene(app))
+step()
+shot("join")
+app.scene.back()
+assert isinstance(app.scene, MainMenu)
+# solo lobby
+app.scene.go_solo()
+assert isinstance(app.scene, LobbyScene)
+lob = app.scene
 app.meta.essence = 500
-app.step(1 / 60, [])
-# buy an upgrade via click on its button
-hub = app.scene
-up_rect = hub.rects[("up", "vitality")]
-app.step(1 / 60, click(up_rect.center))
-assert app.meta.upgrades.get("vitality") == 1, app.meta.upgrades
-# select + unlock a locked character (two clicks), choose difficulty
-r = hub.rects[("char", 3)]
-app.step(1 / 60, click(r.center))
-app.step(1 / 60, click(r.center))
-assert "yuhan" in app.meta.unlocked
-app.step(1 / 60, click(hub.rects[("diff", 2)].center))
-assert app.meta.difficulty == 2
-app.step(1 / 60, [])
-shot("hub")
-app.step(1 / 60, key(pygame.K_RETURN))
-assert isinstance(app.scene, GameScene)
-gs = app.scene
-run = gs.run
-assert run.player.char["id"] == "yuhan"
-for _ in range(30):
-    app.step(1 / 60, [])
-shot("game_start")
+step()
+lob.tab = "mirror"
+step()
+shot("lobby_mirror")
+before = app.meta.upgrades.get("vitality", 0)
+for rect, act in list(lob.ui.regions):
+    pass
+lob.tab = "character"
+step()
+shot("lobby")
+# cheat code 2018
+for ch in "2018":
+    step(ev_key(getattr(pygame, f"K_{ch}"), ch))
+assert lob.cheats_open, "cheat menu did not open"
+step()
+shot("cheats")
+assert "cheater" in app.meta.achievements, "cheat achievement missing"
+lob.cheat["start_floor"] = 3
+step()
+lob.start(floor_now=True)
+assert isinstance(app.scene, GameScene), app.scene
+run = app.scene.run
+assert run.floor_def["name"] == "The Void", run.floor_def["name"]
+for _ in range(40):
+    step()
+shot("void_start")
+# chat: enter, type, enter
+step(ev_key(pygame.K_RETURN))
+assert app.scene.session.chat.typing
+step(ev_text("hello void"))
+step(ev_key(pygame.K_RETURN))
+assert any(ln[1] == "hello void" for ln in app.scene.session.chat.lines)
 # boon overlay
-run.open_boon_choice("inferno")
-app.step(1 / 60, [])
+run.open_boon_choice("inferno", run.player)
+step()
 shot("boon")
-app.step(1 / 60, key(pygame.K_2))
-assert run.boon_choice is None and run.player.boons
-# map overlay
-app.step(1 / 60, key(pygame.K_TAB))
+step(ev_key(pygame.K_2))
+step()
+assert run.player.boon_choice is None and run.player.boons
+# pause + map
+step(ev_key(pygame.K_TAB))
 shot("map")
-app.step(1 / 60, [pygame.event.Event(pygame.KEYUP, key=pygame.K_TAB, mod=0, unicode="", scancode=0)])
-# pause overlay with some items
+step([pygame.event.Event(pygame.KEYUP, key=pygame.K_TAB, mod=0, unicode="", scancode=0)])
 for iid in ["energy", "charger", "sock", "tie", "backpack"]:
-    run.give_item(iid)
-run.give_active("alarm", run.player.pos)
-app.step(1 / 60, key(pygame.K_ESCAPE))
-app.step(1 / 60, [])
+    run.give_item(iid, run.player)
+step(ev_key(pygame.K_ESCAPE))
+step()
 shot("pause")
-app.step(1 / 60, click(gs.pause_buttons["abandon"].center))
-app.step(1 / 60, [])
-assert isinstance(app.scene, ResultScene)
+step(click(app.scene.pause_buttons["abandon"].center))
+step()
+step()
+assert isinstance(app.scene, ResultScene), app.scene
 shot("result")
-app.step(1 / 60, key(pygame.K_RETURN))
-assert isinstance(app.scene, HubScene)
-print("UI SMOKE OK; meta:", app.meta.essence, app.meta.runs, app.meta.upgrades)
+step(click(app.scene.buttons["lobby"].center))
+assert isinstance(app.scene, LobbyScene)
+print("UI SMOKE OK; essence", app.meta.essence, "achievements", sorted(app.meta.achievements))

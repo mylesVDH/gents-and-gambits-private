@@ -1,15 +1,19 @@
-"""Player character, guns, specials, actives, dash and damage handling."""
+"""Player character, guns, specials, actives, dash, damage, downed state and revives."""
 import math
 import random
 import pygame
 from .settings import ROOM
-from .util import V, vec_from_angle, angle_to, roll, keep_in_room, circle_rect_resolve
+from .util import V, vec_from_angle, angle_to, keep_in_room, circle_rect_resolve, draw_text
 from .entities import Bullet, Hazard, Beam, Turret, Decoy
 from . import content as C
 
 BASE_STATS = dict(max_hp=100, dmg=1.0, firerate=1.0, speed=1.0, crit=0.05, critdmg=1.0, luck=0, armor=0.0,
                   regen=0.0, dash=1, pierce=0, bounce=0, proj=0, homing=0.0, mag=1.0, shield=0,
                   shot_speed=1.0, range=1.0, gold=1.0, block=0.0)
+
+PLAYER_COLORS = [(255, 220, 90), (90, 200, 255), (255, 110, 140), (130, 240, 120), (200, 140, 255),
+                 (255, 160, 70), (90, 240, 220), (240, 240, 240)]
+REVIVE_TIME = 2.5
 
 
 class Weapon:
@@ -54,7 +58,7 @@ class Weapon:
         if self.ammo is not None and self.ammo <= 0:
             return
         self.reload_t = self.d["reload"]
-        run.sound.play("reload")
+        run.sound.play("reload", pos=p.pos)
 
     def try_fire(self, p, run, ang):
         if self.cool > 0 or self.reload_t > 0:
@@ -85,7 +89,7 @@ class Weapon:
         for a in shots:
             run.bullets.append(p.make_bullet(run, muzzle, a, d))
         heavy = d["dmg"] >= 50
-        run.sound.play("shoot_heavy" if heavy else "shoot", 0.05)
+        run.sound.play("shoot_heavy" if heavy else "shoot", 0.05, p.pos)
         if heavy:
             run.fx.add_shake(4)
         if self.mag_left <= 0:
@@ -94,8 +98,11 @@ class Weapon:
 
 
 class Player:
-    def __init__(self, run, char, meta):
+    def __init__(self, run, char, upgrades, pid=0, name="Player"):
         self.run = run
+        self.pid = pid
+        self.name = name
+        self.color = PLAYER_COLORS[pid % len(PLAYER_COLORS)]
         self.char = char
         self.sprite = char["sprite"]
         self.pos = V(ROOM.center)
@@ -110,7 +117,7 @@ class Player:
         self.slots = {"attack": None, "dash": None, "special": None}
         self.weapons = [Weapon(char["weapon"], starter=True)]
         self.cur = 0
-        m = meta.upgrades
+        m = upgrades
         self.meta = m
         self.gold = 15 + 20 * m.get("wallet", 0)
         self.keys = 1
@@ -144,8 +151,16 @@ class Player:
         self.aim = 0.0
         self.flash = 0.0
         self.dead = False
+        self.downed = False
+        self.revive_t = 0.0
         self.walk_t = 0.0
         self.kills = 0
+        self.hits_taken = 0
+        self.boon_choice = None
+        self.toasts = []
+        self.item_toast = None
+        self.screen_flash = None
+        self.god = False
 
     # ------------------------------------------------------------------ stats
     def recalc(self):
@@ -206,10 +221,14 @@ class Player:
 
     @property
     def weapon(self):
-        return self.weapons[self.cur]
+        return self.weapons[min(self.cur, len(self.weapons) - 1)]
 
     def max_weapons(self):
         return 3 + (1 if self.items.get("backpack") else 0)
+
+    @property
+    def alive(self):
+        return not self.dead and not self.downed
 
     # --------------------------------------------------------------- bullets
     def make_bullet(self, run, pos, ang, d, dmg_override=None):
@@ -227,13 +246,16 @@ class Player:
                    bounce=d.get("bounce", 0) + s["bounce"], homing=max(d.get("homing", 0), s["homing"]),
                    explode=explode, crit=crit, burn=burn, chill=chill, chain=d.get("chain", 0),
                    streak=d.get("streak", False), fade=d.get("fade", False),
-                   knock=180 if self.slots["attack"] == "bw_attack" else 0)
+                   knock=180 if self.slots["attack"] == "bw_attack" else 0, src=self)
         if crit:
             b.size += 1
         return b
 
+    def bullet(self, pos, ang, speed, dmg, color, size, rng, **kw):
+        return Bullet(pos, vec_from_angle(ang, speed), dmg, "player", color, size, rng, src=self, **kw)
+
     # ----------------------------------------------------------------- update
-    def update(self, dt, run, inp):
+    def tick_timers(self, dt, run):
         self.inv = max(0.0, self.inv - dt)
         self.flash -= dt
         self.since_hit += dt
@@ -241,6 +263,26 @@ class Player:
             setattr(self, attr, max(0.0, getattr(self, attr) - dt))
         self.special_cd = max(0.0, self.special_cd - dt)
         self.active_cd = max(0.0, self.active_cd - dt)
+        for t in self.toasts:
+            t[2] -= dt
+        self.toasts = [t for t in self.toasts if t[2] > 0]
+        if self.item_toast:
+            self.item_toast[3] -= dt
+            if self.item_toast[3] <= 0:
+                self.item_toast = None
+        if self.screen_flash:
+            self.screen_flash[1] -= dt
+            if self.screen_flash[1] <= 0:
+                self.screen_flash = None
+
+    def update(self, dt, run, inp):
+        self.tick_timers(dt, run)
+        if self.downed or self.dead:
+            self.vel = V()
+            return
+        if self.boon_choice:
+            self.vel *= 0.8
+            return
         if self.caffeine_t > 0:
             self.caffeine_t -= dt
             if self.caffeine_t <= 0:
@@ -249,7 +291,6 @@ class Player:
         if self.dash_charges < maxd:
             self.dash_charges = min(maxd, self.dash_charges + dt / 0.75)
 
-        # regen, shield, barrier, band-aid
         if self.stats["regen"] > 0:
             self.heal(self.stats["regen"] * dt, run, quiet=True)
         if self.shield_hp < self.stats["shield"] and self.since_hit > 3.5:
@@ -261,30 +302,71 @@ class Player:
             if self.bandaid_t <= 0:
                 self.heal(20 * self.items.get("bandaid", 0), run)
 
-        self.aim = angle_to(self.pos, inp["aim"])
+        aim = inp.get("aim", self.pos + V(1, 0))
+        if V(aim).distance_to(self.pos) > 1:
+            self.aim = angle_to(self.pos, aim)
         self.facing = 1 if math.cos(self.aim) >= 0 else -1
 
-        # movement / dash
-        mv = V(inp["move"])
+        mv = V(inp.get("move", (0, 0)))
         if mv.length_squared() > 0:
             mv = mv.normalize()
-        if "dash" in inp["pressed"] and self.dash_charges >= 1 and self.dash_t <= 0:
+        pressed = inp.get("pressed", ())
+        if "dash" in pressed and self.dash_charges >= 1 and self.dash_t <= 0:
             self.start_dash(run, mv)
         if self.dash_t > 0:
             self.dash_t -= dt
             self.vel = self.dash_dir * 1350
             self.dash_trail -= dt
             if self.dash_trail <= 0:
-                self.dash_trail = 0.02
+                self.dash_trail = 0.03
                 run.fx.trail(self.pos + V(random.uniform(-8, 8), random.uniform(-20, 10)), (200, 220, 255), 6, 0.3)
                 if self.slots["dash"] == "inf_dash":
                     run.hazards.append(Hazard(self.pos, 34, self.boon("inf_dash"), 2.5, "player", "fire",
-                                              (255, 110, 40)))
+                                              (255, 110, 40), src=self))
             if self.dash_t <= 0:
                 self.end_dash(run)
         else:
             target = mv * self.speed()
             self.vel += (target - self.vel) * min(1.0, 18 * dt)
+        self.move(dt, run)
+
+        moving = self.vel.length() > 30
+        if moving:
+            self.walk_t += dt
+            self.still_t = 0.0
+        else:
+            self.still_t += dt
+            if self.items.get("pillow") and self.still_t > 1.0:
+                self.heal(self.max_hp * 0.04 * self.items["pillow"] * dt, run, quiet=True)
+
+        for w in self.weapons:
+            w.update(dt, self)
+        for i in range(4):
+            if f"w{i + 1}" in pressed and i < len(self.weapons):
+                self.switch(i, run)
+        if "next" in pressed:
+            self.switch((self.cur + 1) % len(self.weapons), run)
+        if "prev" in pressed:
+            self.switch((self.cur - 1) % len(self.weapons), run)
+        if "reload" in pressed:
+            self.weapon.start_reload(self, run)
+        if inp.get("fire") and self.dash_t <= 0:
+            w = self.weapon
+            if w.empty():
+                if not w.starter:
+                    run.toast(f"{w.name} is out of ammo!", (255, 160, 120), self)
+                    self.weapons.pop(self.cur)
+                    self.cur = 0
+            else:
+                w.try_fire(self, run, self.aim)
+        if "special" in pressed:
+            self.use_special(run, V(aim))
+        if "active" in pressed:
+            self.use_active(run, V(aim))
+        if "blank" in pressed:
+            self.use_blank(run)
+
+    def move(self, dt, run):
         self.pos += self.vel * dt
         for o in run.room.obstacles:
             circle_rect_resolve(self.pos, self.radius, o)
@@ -296,48 +378,10 @@ class Player:
                     self.pos = it.pos + d.normalize() * rr
         keep_in_room(self.pos, self.radius)
 
-        moving = self.vel.length() > 30
-        if moving:
-            self.walk_t += dt
-            self.still_t = 0.0
-        else:
-            self.still_t += dt
-            if self.items.get("pillow") and self.still_t > 1.0:
-                self.heal(self.max_hp * 0.04 * self.items["pillow"] * dt, run, quiet=True)
-
-        # weapons
-        for w in self.weapons:
-            w.update(dt, self)
-        pressed = inp["pressed"]
-        for i in range(4):
-            if f"w{i + 1}" in pressed and i < len(self.weapons):
-                self.switch(i, run)
-        if "next" in pressed:
-            self.switch((self.cur + 1) % len(self.weapons), run)
-        if "prev" in pressed:
-            self.switch((self.cur - 1) % len(self.weapons), run)
-        if "reload" in pressed:
-            self.weapon.start_reload(self, run)
-        if inp["fire"] and self.dash_t <= 0:
-            w = self.weapon
-            if w.empty():
-                if not w.starter:
-                    run.toast(f"{w.name} is out of ammo!", (255, 160, 120))
-                    self.weapons.pop(self.cur)
-                    self.cur = 0
-            else:
-                w.try_fire(self, run, self.aim)
-        if "special" in pressed:
-            self.use_special(run, inp["aim"])
-        if "active" in pressed:
-            self.use_active(run, inp["aim"])
-        if "blank" in pressed:
-            self.use_blank(run)
-
     def switch(self, i, run):
         if i != self.cur:
             self.cur = i
-            run.sound.play("select")
+            run.sound.play("select", pos=self.pos)
 
     def refill_ammo(self, frac):
         for w in self.weapons:
@@ -351,15 +395,15 @@ class Player:
         self.dash_dir = mv if mv.length_squared() > 0 else vec_from_angle(self.aim)
         self.dash_t = 0.15
         self.inv = max(self.inv, 0.22)
-        run.sound.play("dash")
+        run.sound.play("dash", pos=self.pos)
         sd = self.slots["dash"]
         if sd == "bw_dash":
             run.clear_enemy_bullets(self.pos, self.boon("bw_dash"))
         elif sd == "ch_dash":
-            run.allies.append(Decoy(self.pos, self.boon("ch_dash") * self.damage_mult(), self.sprite))
+            run.allies.append(Decoy(self.pos, self.boon("ch_dash") * self.damage_mult(), self.sprite, src=self))
         elif sd == "md_dash":
             run.hazards.append(Hazard(self.pos, 100, 0, 0, "player", "bomb", (255, 200, 40), fuse=0.7,
-                                      burst=self.boon("md_dash") * self.damage_mult()))
+                                      burst=self.boon("md_dash") * self.damage_mult(), src=self))
         elif sd == "gr_dash":
             self.barrier = min(self.max_hp, self.barrier + self.boon("gr_dash"))
 
@@ -370,7 +414,8 @@ class Player:
             for e in run.enemies:
                 if e.active and e.pos.distance_to(self.pos) < 130 + e.radius:
                     e.chill_t = max(e.chill_t, 3.0)
-                    run.damage_enemy(e, self.boon("fr_dash") * self.damage_mult(), color=(150, 220, 255), proc=0.5)
+                    run.damage_enemy(e, self.boon("fr_dash") * self.damage_mult(), color=(150, 220, 255), proc=0.5,
+                                     src=self)
 
     # --------------------------------------------------------------- special
     def special_mult(self):
@@ -387,55 +432,58 @@ class Player:
         if sp == "fan":
             for i in range(18):
                 a = self.aim + math.tau * i / 18
-                b = Bullet(self.pos, vec_from_angle(a, 900), 22 * m, "player", (255, 230, 120), 6, 600,
-                           pierce=1, burn=burn)
-                run.bullets.append(b)
-            run.sound.play("shoot_heavy")
+                run.bullets.append(self.bullet(self.pos, a, 900, 22 * m, (255, 230, 120), 6, 600, pierce=1,
+                                               burn=burn))
+            run.sound.play("shoot_heavy", pos=self.pos)
         elif sp == "slam":
             run.fx.ring(self.pos, 190, (255, 220, 160), 0.4)
             run.fx.add_shake(10)
             run.clear_enemy_bullets(self.pos, 190)
             for e in run.enemies:
                 if e.active and e.pos.distance_to(self.pos) < 190 + e.radius:
-                    run.damage_enemy(e, 55 * m, color=(255, 220, 160), burn=burn)
-                    e.knock += (e.pos - self.pos).normalize() * 700 if e.pos != self.pos else V()
+                    run.damage_enemy(e, 55 * m, color=(255, 220, 160), burn=burn, src=self)
+                    if e.pos != self.pos:
+                        e.knock += (e.pos - self.pos).normalize() * 700
                     e.stun_t = max(e.stun_t, 0.6)
-            run.sound.play("explode")
+            run.sound.play("explode", pos=self.pos)
         elif sp == "overclock":
             self.overclock_t = 4.0
             self.free_ammo_t = 4.0
             run.fx.ring(self.pos, 80, (200, 255, 140))
-            run.sound.play("zap")
+            run.sound.play("zap", pos=self.pos)
         elif sp == "orbital":
-            run.schedule(0.75, lambda: run.explode(aim, 150, 140 * m, "player", (255, 90, 140), burn=burn))
+            run.schedule(0.75, lambda: run.explode(aim, 150, 140 * m, "player", (255, 90, 140), burn=burn, src=self))
             run.markers.append([V(aim), 150, 0.75, (255, 90, 140)])
-            run.sound.play("zap")
+            run.sound.play("zap", pos=aim)
         elif sp == "bubble":
             self.bubble_t = 3.0
-            run.sound.play("pickup")
+            run.sound.play("pickup", pos=self.pos)
         elif sp == "turret":
-            run.allies.append(Turret(self.pos + vec_from_angle(self.aim, 40), 9.0, 11 * m))
-            run.sound.play("reload")
+            run.allies.append(Turret(self.pos + vec_from_angle(self.aim, 40), 9.0, 11 * m, src=self))
+            run.sound.play("reload", pos=self.pos)
         elif sp == "beam":
             run.beams.append(Beam(self.pos, self.aim, 1500, 30, 110 * m, 0.25, "player", telegraph=0.0,
-                                  color=(255, 255, 200)))
+                                  color=(255, 255, 200), src=self))
             run.fx.add_shake(8)
-            run.sound.play("shoot_heavy")
+            run.sound.play("shoot_heavy", pos=self.pos)
         elif sp == "sunbathe":
             self.heal(self.max_hp * 0.15, run)
             for i in range(8):
                 p = self.pos + vec_from_angle(math.tau * i / 8, 110)
-                run.hazards.append(Hazard(p, 46, 25 * m, 3.0, "player", "fire", (255, 170, 40)))
+                run.hazards.append(Hazard(p, 46, 25 * m, 3.0, "player", "fire", (255, 170, 40), src=self))
             for e in run.enemies:
                 if e.active and e.pos.distance_to(self.pos) < 220:
                     e.burn_t, e.burn_dps = 4.0, max(e.burn_dps, 15 * m)
-            run.sound.play("pickup")
+            # warm the whole team a little
+            for q in run.alive_players():
+                if q is not self and q.pos.distance_to(self.pos) < 220:
+                    q.heal(q.max_hp * 0.08, run)
+            run.sound.play("pickup", pos=self.pos)
         elif sp == "grenade":
             dist = max(60, min(700, self.pos.distance_to(aim)))
-            b = Bullet(self.pos, vec_from_angle(self.aim, 700), 90 * m, "player", (120, 200, 90), 10, dist,
-                       explode=130, burn=burn)
-            run.bullets.append(b)
-            run.sound.play("shoot")
+            run.bullets.append(self.bullet(self.pos, self.aim, 700, 90 * m, (120, 200, 90), 10, dist, explode=130,
+                                           burn=burn))
+            run.sound.play("shoot", pos=self.pos)
 
     # ---------------------------------------------------------------- active
     def use_active(self, run, aim):
@@ -450,24 +498,27 @@ class Player:
             for e in list(run.enemies):
                 if e.active:
                     e.stun_t = max(e.stun_t, 1.5)
-                    run.damage_enemy(e, 75 * m, color=(255, 90, 60))
+                    run.damage_enemy(e, 75 * m, color=(255, 90, 60), src=self)
             run.sound.play("explode")
         elif a == "sicknote":
             self.sick_t = 3.0
             self.inv = max(self.inv, 3.0)
-            run.sound.play("pickup")
+            run.sound.play("pickup", pos=self.pos)
         elif a == "shredder":
             for w in range(3):
                 def wave(w=w):
                     for i in range(30):
                         ang = math.tau * i / 30 + w * 0.1
-                        run.bullets.append(Bullet(self.pos, vec_from_angle(ang, 700), 16 * m, "player",
-                                                  (240, 240, 240), 5, 700))
-                    run.sound.play("shoot")
+                        run.bullets.append(self.bullet(self.pos, ang, 700, 16 * m, (240, 240, 240), 5, 700))
+                    run.sound.play("shoot", pos=self.pos)
                 run.schedule(w * 0.25, wave)
         elif a == "lunch":
+            # Lunch is shared: heals you a lot and nearby teammates a bit
             self.heal(self.max_hp * 0.4, run)
-            run.sound.play("item")
+            for q in run.alive_players():
+                if q is not self and q.pos.distance_to(self.pos) < 250:
+                    q.heal(q.max_hp * 0.15, run)
+            run.sound.play("item", pos=self.pos)
         elif a == "bell":
             n = 0
             for b in run.bullets:
@@ -475,7 +526,7 @@ class Player:
                     b.alive = False
                     n += 1
                     if n % 6 == 0:
-                        run.pickups.append(run.make_pickup(b.pos, "coin", 1))
+                        run.room.pickups.append(run.make_pickup(b.pos, "coin", 1))
             for e in run.enemies:
                 e.stun_t = max(e.stun_t, 2.0)
             run.fx.ring(self.pos, 900, (255, 230, 120), 0.6)
@@ -486,14 +537,14 @@ class Player:
                 if not e.active:
                     continue
                 d = e.pos - self.pos
-                if d.length() < 380 and d.length() > 0:
+                if 0 < d.length() < 380:
                     diff = abs((math.atan2(d.y, d.x) - self.aim + math.pi) % math.tau - math.pi)
                     if diff < math.radians(38):
-                        run.damage_enemy(e, 80 * m, color=(255, 255, 255))
+                        run.damage_enemy(e, 80 * m, color=(255, 255, 255), src=self)
                         e.knock += d.normalize() * 900
             for i in range(9):
                 run.fx.ring(self.pos + vec_from_angle(self.aim, 60 + i * 35), 20 + i * 6, (255, 255, 255), 0.3)
-            run.sound.play("blank")
+            run.sound.play("blank", pos=self.pos)
 
     def use_blank(self, run):
         if self.blanks <= 0:
@@ -507,12 +558,12 @@ class Player:
                 d = e.pos - self.pos
                 if d.length() > 0:
                     e.knock += d.normalize() * 600
-                run.damage_enemy(e, 10, color=(180, 220, 255), proc=0)
-        run.sound.play("blank")
+                run.damage_enemy(e, 10, color=(180, 220, 255), proc=0, src=self)
+        run.sound.play("blank", pos=self.pos)
 
     # ---------------------------------------------------------------- health
     def heal(self, amount, run, quiet=False):
-        if amount <= 0 or self.dead:
+        if amount <= 0 or self.dead or self.downed:
             return
         before = self.hp
         self.hp = min(self.max_hp, self.hp + amount)
@@ -521,7 +572,7 @@ class Player:
 
     def hurt(self, dmg, run, soft=False, source=None):
         """soft = damage over time (no i-frames granted, ignored during i-frames)."""
-        if self.dead or dmg <= 0:
+        if self.dead or self.downed or dmg <= 0 or self.boon_choice or self.god:
             return False
         if self.inv > 0 or self.dash_t > 0 or self.sick_t > 0:
             return False
@@ -545,18 +596,18 @@ class Player:
         if not soft:
             self.inv = 0.9
             self.flash = 0.15
+            self.hits_taken += 1
             run.fx.add_shake(7)
-            run.sound.play("hurt")
-            run.flash_screen((255, 40, 40), 0.25)
+            run.sound.play("hurt", pos=self.pos)
+            run.flash_screen((255, 40, 40), 0.25, self)
             run.stats["hits_taken"] += 1
             if self.items.get("bandaid"):
                 self.bandaid_t = 1.5
             th = int(self.boon("bw_thorns"))
-            if th:
-                for i in range(th):
-                    a = math.tau * i / th
-                    run.bullets.append(Bullet(self.pos, vec_from_angle(a, 700), 20 * self.damage_mult(),
-                                              "player", (210, 210, 230), 6, 500, pierce=1))
+            for i in range(th):
+                a = math.tau * i / th
+                run.bullets.append(self.bullet(self.pos, a, 700, 20 * self.damage_mult(), (210, 210, 230), 6, 500,
+                                               pierce=1))
         if self.hp <= 0:
             self.on_lethal(run)
         return True
@@ -572,24 +623,42 @@ class Player:
             return
         if self.defiance > 0:
             self.defiance -= 1
-            frac = 0.4 + self.boon("gr_defy") / 100 if "gr_defy" in self.boons else 0.4
+            frac = (0.4 + self.boon("gr_defy") / 100) if "gr_defy" in self.boons else 0.4
             self.hp = self.max_hp * min(1.0, frac)
             self.revive_fx(run, "DEATH DEFIANCE!")
             return
         self.hp = 0
-        self.dead = True
+        if run.multiplayer:
+            self.downed = True
+            self.revive_t = 0.0
+            self.boon_choice = None
+            run.on_player_downed(self)
+        else:
+            self.dead = True
 
     def revive_fx(self, run, text):
         self.inv = 2.5
         run.clear_enemy_bullets(self.pos, 2000)
-        run.toast(text, (255, 230, 120))
+        run.toast(text, (255, 230, 120), self)
         run.fx.ring(self.pos, 500, (255, 230, 120), 0.7)
-        run.sound.play("item")
+        run.sound.play("revive", pos=self.pos)
 
     # ------------------------------------------------------------------ draw
     def draw(self, surf, off, assets):
         x, y = self.pos.x + off[0], self.pos.y + off[1]
         pygame.draw.ellipse(surf, (0, 0, 0), (x - 22, y + 10, 44, 14))
+        if self.downed:
+            img = assets.get(self.sprite, self.height, variant="tint", tint=(110, 110, 130))
+            img = pygame.transform.rotate(img, 90 * self.facing)
+            surf.blit(img, img.get_rect(center=(x, y)))
+            k = self.revive_t / REVIVE_TIME
+            pygame.draw.circle(surf, (40, 30, 50), (int(x), int(y)), 46, 4)
+            if k > 0:
+                pygame.draw.arc(surf, (120, 255, 140), (x - 46, y - 46, 92, 92), math.pi / 2,
+                                math.pi / 2 + math.tau * k, 5)
+            draw_text(surf, assets.font(22, True), "DOWNED - stand close to revive", (x, y - 64), (255, 140, 140),
+                      "center")
+            return
         if self.inv > 0 and self.dash_t <= 0 and int(self.inv * 20) % 2 == 0 and self.sick_t <= 0:
             return self.draw_gun(surf, x, y)
         bob = abs(math.sin(self.walk_t * 12)) * 4 if self.vel.length() > 30 else 0
@@ -605,6 +674,8 @@ class Player:
             pygame.draw.circle(surf, (140, 220, 255), (int(x), int(y - 20)), 62, 3)
         if self.sick_t > 0:
             pygame.draw.circle(surf, (255, 255, 160), (int(x), int(y - 20)), 50, 2)
+        if self.boon_choice:
+            draw_text(surf, assets.font(20, True), "choosing a blessing...", (x, y - 70), (255, 230, 150), "center")
 
     def draw_gun(self, surf, x, y):
         d = self.weapon.d
@@ -612,3 +683,17 @@ class Player:
         tip = hand + vec_from_angle(self.aim, 18 + min(16, d["dmg"] / 6))
         pygame.draw.line(surf, (30, 30, 40), hand, tip, 8)
         pygame.draw.line(surf, d["color"], hand, tip, 4)
+
+    def draw_tag(self, surf, off, assets, speaking=False):
+        x, y = self.pos.x + off[0], self.pos.y + off[1]
+        f = assets.font(20, True)
+        r = draw_text(surf, f, self.name, (x, y - self.height - 4), self.color, "midbottom")
+        if speaking:
+            cx, cy = r.right + 10, r.centery
+            pygame.draw.circle(surf, (120, 255, 140), (cx, cy), 6)
+            pygame.draw.arc(surf, (120, 255, 140), (cx - 2, cy - 10, 16, 20), -1.0, 1.0, 2)
+        if not self.downed:
+            w = 46
+            bx, by = int(x - w / 2), int(y - self.height - 2)
+            pygame.draw.rect(surf, (30, 0, 0), (bx - 1, by - 1, w + 2, 6))
+            pygame.draw.rect(surf, (90, 220, 110), (bx, by, int(w * max(0, self.hp) / self.max_hp), 4))

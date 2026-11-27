@@ -1,3 +1,6 @@
 __pycache__/
 *.pyc
 save.json
+save.json.tmp
+save.json.fresh
+assets/cache/

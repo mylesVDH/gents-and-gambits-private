@@ -1,9 +1,9 @@
-"""Bullets, pickups, hazards, beams, allies and interactable objects."""
+"""Bullets, pickups, hazards, beams, allies and interactable objects (multi-player aware)."""
 import math
 import random
 import pygame
 from .settings import ROOM, GOLD, RARITY_COL, WHITE
-from .util import V, circle_rect_resolve, point_seg_dist, vec_from_angle, angle_to, draw_text
+from .util import V, circle_rect_resolve, point_seg_dist, vec_from_angle, angle_to, draw_text, roll
 from . import content as C
 
 
@@ -11,7 +11,8 @@ from . import content as C
 class Bullet:
     def __init__(self, pos, vel, dmg, owner, color, size=6, rng=800, pierce=0, bounce=0, homing=0.0,
                  explode=0, crit=False, burn=0, chill=0, chain=0, proc=1.0, streak=False, fade=False,
-                 kind=None, delay=0.0, ghost=False, knock=0):
+                 kind=None, delay=0.0, ghost=False, knock=0, src=None):
+        self.src = src  # owning Player (for item procs), None for enemy bullets
         self.pos = V(pos)
         self.vel = V(vel)
         self.dmg = dmg
@@ -33,7 +34,7 @@ class Bullet:
         self.fade = fade
         self.kind = kind
         self.delay = delay
-        self.ghost = ghost  # passes through obstacles
+        self.ghost = ghost
         self.knock = knock
         self.alive = True
         self.hit_ids = set()
@@ -45,7 +46,7 @@ class Bullet:
             self.delay -= dt
             self.vel *= max(0.0, 1 - 6 * dt)
             if self.delay <= 0:
-                tgt = run.target_pos()
+                tgt = run.target_pos(self.pos)
                 self.vel = vec_from_angle(angle_to(self.pos, tgt), 430 * run.enemy_bullet_speed())
             return
         if self.homing and self.owner == "player":
@@ -64,7 +65,6 @@ class Bullet:
         if self.range <= 0:
             self.die(run)
             return
-        # walls
         r = self.size
         hit_wall = False
         if self.pos.x < ROOM.left + r or self.pos.x > ROOM.right - r:
@@ -106,7 +106,8 @@ class Bullet:
         self.alive = False
         if self.explode:
             if self.owner == "player":
-                run.explode(self.pos, self.explode, self.dmg * 0.8, "player", (255, 150, 60), crit=self.crit)
+                run.explode(self.pos, self.explode, self.dmg * 0.8, "player", (255, 150, 60), crit=self.crit,
+                            src=self.src)
             else:
                 run.explode(self.pos, self.explode, self.dmg, "enemy", (255, 80, 120))
         else:
@@ -122,7 +123,7 @@ class Bullet:
             else:
                 s = self.size
                 if self.fade:
-                    k = max(0.25, self.range / self.max_range)
+                    k = max(0.25, self.range / max(1, self.max_range))
                     s = max(2, int(self.size * (1.6 - k)))
                 pygame.draw.circle(surf, self.color, (int(x), int(y)), s)
                 pygame.draw.circle(surf, WHITE, (int(x), int(y)), max(1, s // 2))
@@ -144,10 +145,6 @@ class Bullet:
 
 
 # ============================================================================ pickups
-PICKUP_COL = {"coin": GOLD, "heart": (255, 70, 90), "key": (230, 230, 240), "blank": (140, 200, 255),
-              "ammo": (120, 220, 120), "essence": (200, 120, 255), "orb": (255, 160, 190)}
-
-
 class Pickup:
     def __init__(self, pos, kind, value=1, vel=None):
         self.pos = V(pos)
@@ -161,25 +158,26 @@ class Pickup:
     def update(self, dt, run):
         self.t += dt
         self.vel *= max(0.0, 1 - 5 * dt)
-        p = run.player
-        d = p.pos - self.pos
-        dist = d.length()
-        magnet = 150 if self.kind in ("coin", "orb", "essence") else 70
-        if run.room.cleared and self.kind in ("coin", "essence"):
-            magnet = 2000
-        if self.t > 0.35 and dist < magnet and dist > 1:
-            self.vel += d.normalize() * 1800 * dt
-            self.vel *= 0.9
+        p = run.nearest_player(self.pos)
+        if p is not None:
+            d = p.pos - self.pos
+            dist = d.length()
+            magnet = 150 if self.kind in ("coin", "orb", "essence") else 70
+            if run.room.cleared and self.kind in ("coin", "essence"):
+                magnet = 2000
+            if self.t > 0.35 and 1 < dist < magnet:
+                self.vel += d.normalize() * 1800 * dt
+                self.vel *= 0.9
         self.pos += self.vel * dt
         self.pos.x = max(ROOM.left + 10, min(ROOM.right - 10, self.pos.x))
         self.pos.y = max(ROOM.top + 10, min(ROOM.bottom - 10, self.pos.y))
-        if self.t > 0.25 and dist < p.radius + self.radius:
-            if run.collect(self):
+        if p is not None and self.t > 0.25 and p.pos.distance_to(self.pos) < p.radius + self.radius:
+            if run.collect(self, p):
                 self.alive = False
 
     def draw(self, surf, off, assets):
         x, y = int(self.pos.x + off[0]), int(self.pos.y + off[1] + math.sin(self.t * 5) * 3)
-        pygame.draw.ellipse(surf, (0, 0, 0, 80), (x - 9, int(self.pos.y + off[1]) + 8, 18, 6))
+        pygame.draw.ellipse(surf, (0, 0, 0), (x - 9, int(self.pos.y + off[1]) + 8, 18, 6))
         k = self.kind
         if k == "coin":
             r = 7 if self.value < 5 else 10
@@ -212,9 +210,11 @@ class Pickup:
 
 # ============================================================================ hazards
 class Hazard:
-    """Ground effect. side 'enemy' hurts the player, 'player' hurts enemies."""
+    """Ground effect. side 'enemy' hurts players, 'player' hurts enemies."""
 
-    def __init__(self, pos, radius, dps, life, side, kind="fire", color=(255, 120, 40), fuse=0.0, burst=0):
+    def __init__(self, pos, radius, dps, life, side, kind="fire", color=(255, 120, 40), fuse=0.0, burst=0,
+                 src=None):
+        self.src = src
         self.pos = V(pos)
         self.radius = radius
         self.dps = dps
@@ -232,7 +232,7 @@ class Hazard:
             self.fuse -= dt
             if self.fuse <= 0:
                 self.alive = False
-                run.explode(self.pos, self.radius, self.burst, self.side, self.color)
+                run.explode(self.pos, self.radius, self.burst, self.side, self.color, src=self.src)
             return
         self.life -= dt
         if self.life <= 0:
@@ -243,15 +243,15 @@ class Hazard:
             self.tick = 0.25
             dmg = self.dps * 0.25
             if self.side == "enemy":
-                p = run.player
-                if p.pos.distance_to(self.pos) < self.radius + p.radius * 0.5:
-                    p.hurt(dmg, run, soft=True)
-                    if self.kind == "frost":
-                        p.chill_t = 1.5
+                for p in run.alive_players():
+                    if p.pos.distance_to(self.pos) < self.radius + p.radius * 0.5:
+                        p.hurt(dmg, run, soft=True)
+                        if self.kind == "frost":
+                            p.chill_t = 1.5
             else:
                 for e in run.enemies:
                     if e.active and e.pos.distance_to(self.pos) < self.radius + e.radius * 0.6:
-                        run.damage_enemy(e, dmg, color=self.color, proc=0.0, quiet=True)
+                        run.damage_enemy(e, dmg, color=self.color, proc=0.0, quiet=True, src=self.src)
                         if self.kind == "frost":
                             e.chill_t = max(e.chill_t, 1.5)
 
@@ -264,7 +264,7 @@ class Hazard:
             pygame.draw.circle(surf, (255, 120, 60), (x, y), int(self.radius), 1)
             return
         k = min(1.0, self.life / 0.4) if self.life < 0.4 else 1.0
-        rad = int(self.radius * (0.85 + 0.15 * math.sin(self.life * 9)))
+        rad = max(2, int(self.radius * (0.85 + 0.15 * math.sin(self.life * 9))))
         s = pygame.Surface((rad * 2 + 2, rad * 2 + 2), pygame.SRCALPHA)
         pygame.draw.circle(s, (*self.color, int(110 * k)), (rad + 1, rad + 1), rad)
         pygame.draw.circle(s, (*self.color, int(200 * k)), (rad + 1, rad + 1), max(2, rad // 2))
@@ -275,7 +275,8 @@ class Beam:
     """Rotating or static line attack. Telegraph phase deals no damage."""
 
     def __init__(self, origin, angle, length, width, dmg, life, side, telegraph=0.7, rot=0.0, follow=None,
-                 color=(255, 60, 90), once=False):
+                 color=(255, 60, 90), once=False, src=None):
+        self.src = src
         self.origin = V(origin)
         self.angle = angle
         self.length = length
@@ -310,35 +311,37 @@ class Beam:
             return
         a, b = self.origin, self.end()
         if self.side == "enemy":
-            p = run.player
-            if point_seg_dist(p.pos, a, b) < self.width / 2 + p.radius * 0.5:
-                p.hurt(self.dmg, run)
+            for p in run.alive_players():
+                if point_seg_dist(p.pos, a, b) < self.width / 2 + p.radius * 0.5:
+                    p.hurt(self.dmg, run)
         else:
             for e in run.enemies:
                 if e.active and id(e) not in self.hit and point_seg_dist(e.pos, a, b) < self.width / 2 + e.radius:
                     self.hit.add(id(e))
-                    run.damage_enemy(e, self.dmg, crit=False, color=self.color, proc=1.0)
+                    run.damage_enemy(e, self.dmg, crit=False, color=self.color, proc=1.0, src=self.src)
 
     def draw(self, surf, off):
         a = self.origin + off
         b = self.end() + off
         if self.telegraph > 0:
-            pygame.draw.line(surf, (*self.color[:3],), a, b, 2)
+            pygame.draw.line(surf, self.color, a, b, 2)
             return
-        w = int(self.width)
+        w = max(1, int(self.width))
         pygame.draw.line(surf, self.color, a, b, w)
         pygame.draw.line(surf, WHITE, a, b, max(2, w // 3))
 
 
 # ============================================================================ allies
 class Turret:
-    def __init__(self, pos, life, dmg):
+    decoy = False
+
+    def __init__(self, pos, life, dmg, src=None):
+        self.src = src
         self.pos = V(pos)
         self.life = life
         self.dmg = dmg
         self.cool = 0.0
         self.alive = True
-        self.decoy = False
 
     def update(self, dt, run):
         self.life -= dt
@@ -353,31 +356,33 @@ class Turret:
                 self.cool = 0.22
                 ang = angle_to(self.pos, e.pos)
                 run.bullets.append(Bullet(self.pos, vec_from_angle(ang, 900), self.dmg, "player",
-                                          (150, 255, 255), 5, 800, proc=0.5))
-                run.sound.play("shoot", 0.08)
+                                          (150, 255, 255), 5, 800, proc=0.5, src=self.src))
+                run.sound.play("shoot", 0.08, self.pos)
 
     def draw(self, surf, off, assets):
         x, y = int(self.pos.x + off[0]), int(self.pos.y + off[1])
         pygame.draw.circle(surf, (40, 50, 60), (x, y), 16)
         pygame.draw.circle(surf, (150, 255, 255), (x, y), 16, 3)
         pygame.draw.circle(surf, (150, 255, 255), (x, y), 5)
-        pygame.draw.arc(surf, (255, 255, 255), (x - 20, y - 20, 40, 40), 0, math.tau * self.life / 9.0, 2)
+        pygame.draw.arc(surf, (255, 255, 255), (x - 20, y - 20, 40, 40), 0, math.tau * max(0, self.life) / 9.0, 2)
 
 
 class Decoy:
-    def __init__(self, pos, dmg, sprite):
+    decoy = True
+
+    def __init__(self, pos, dmg, sprite, src=None):
+        self.src = src
         self.pos = V(pos)
         self.life = 3.0
         self.dmg = dmg
         self.sprite = sprite
         self.alive = True
-        self.decoy = True
 
     def update(self, dt, run):
         self.life -= dt
         if self.life <= 0:
             self.alive = False
-            run.explode(self.pos, 130, self.dmg, "player", (200, 90, 255))
+            run.explode(self.pos, 130, self.dmg, "player", (200, 90, 255), src=self.src)
 
     def draw(self, surf, off, assets):
         img = assets.get(self.sprite, 60, variant="tint", tint=(200, 90, 255))
@@ -396,10 +401,10 @@ class Interactable:
         self.alive = True
         self.t = 0.0
 
-    def prompt(self, run):
+    def prompt(self, run, player):
         return ""
 
-    def interact(self, run):
+    def interact(self, run, player):
         pass
 
     def update(self, dt, run):
@@ -409,8 +414,9 @@ class Interactable:
         pass
 
 
-def roll_rarity(run, bias=0.0):
-    luck = run.player.stats["luck"]
+def roll_rarity(run, bias=0.0, player=None):
+    player = player or run.players[0]
+    luck = player.stats["luck"]
     r = random.random()
     for _ in range(int(max(0, luck))):
         r = max(r, random.random() * 0.97)
@@ -435,7 +441,6 @@ def draw_item_icon(surf, assets, item_id, center, size=40, kind="item"):
         r.center = center
         pygame.draw.rect(surf, (25, 25, 35), r.inflate(6, 6), border_radius=6)
         pygame.draw.rect(surf, (90, 90, 110), r, border_radius=6)
-        # little gun silhouette
         bx, by = r.left + size * 0.15, r.centery - size * 0.12
         pygame.draw.rect(surf, (40, 40, 50), (bx, by, size * 0.7, size * 0.18), border_radius=3)
         pygame.draw.rect(surf, (40, 40, 50), (bx + size * 0.08, by, size * 0.16, size * 0.38), border_radius=3)
@@ -458,8 +463,14 @@ def draw_item_icon(surf, assets, item_id, center, size=40, kind="item"):
         draw_text(surf, f, txt, r.center, col, anchor="center")
 
 
+def _mini_pickup(surf, kind, center, assets):
+    p = Pickup.__new__(Pickup)
+    p.pos, p.kind, p.value, p.t = V(0, 0), kind, 1, 0.0
+    p.draw(surf, center, assets)
+
+
 class Pedestal(Interactable):
-    """Holds an item / active / weapon. Optional price (gold) and choice group."""
+    """Holds an item / active / weapon. Optional price and choice group (one pick per player)."""
     solid = False
 
     def __init__(self, pos, kind, ident, price=0, group=None):
@@ -488,44 +499,54 @@ class Pedestal(Interactable):
             return f"{w['dmg']:g} dmg  mag {w['mag']}  ammo {w['ammo'] or 'inf'}"
         return ""
 
-    def prompt(self, run):
-        price = run.price(self.price) if self.price else 0
+    def prompt(self, run, player):
+        if self.group is not None and player.pid in run.room.group_claims.get(self.group, ()):
+            return "You already took one - the rest is for your team"
+        price = run.price(self.price, player) if self.price else 0
         p = f"[E] {self.name()}"
         if price:
             p += f"  -  ${price}"
         return p
 
-    def interact(self, run):
-        price = run.price(self.price) if self.price else 0
-        if price and run.player.gold < price:
-            run.toast("Not enough gold!", (255, 120, 120))
+    def interact(self, run, player):
+        claims = None
+        if self.group is not None:
+            claims = run.room.group_claims.setdefault(self.group, set())
+            if player.pid in claims:
+                run.toast("You already took one!", (255, 160, 120), player)
+                return
+        price = run.price(self.price, player) if self.price else 0
+        if price and player.gold < price:
+            run.toast("Not enough gold!", (255, 120, 120), player)
             run.sound.play("hurt")
             return
-        run.player.gold -= price
+        player.gold -= price
         if self.kind == "item":
-            run.give_item(self.ident)
+            run.give_item(self.ident, player)
         elif self.kind == "active":
-            run.give_active(self.ident, self.pos)
+            run.give_active(self.ident, self.pos, player)
         elif self.kind == "weapon":
-            run.give_weapon(self.ident, self.pos)
+            run.give_weapon(self.ident, self.pos, player)
         elif self.kind == "heal":
-            run.player.heal(run.player.max_hp * 0.35, run)
+            player.heal(player.max_hp * 0.35, run)
             run.sound.play("pickup")
         elif self.kind == "key":
-            run.player.keys += 1
+            player.keys += 1
             run.sound.play("pickup")
         elif self.kind == "blank":
-            run.player.blanks += 1
+            player.blanks += 1
             run.sound.play("pickup")
         elif self.kind == "ammo":
-            run.player.refill_ammo(1.0)
+            player.refill_ammo(1.0)
             run.sound.play("reload")
         self.alive = False
-        if self.group is not None:
-            for o in run.room.interactables:
-                if o is not self and getattr(o, "group", None) == self.group:
-                    o.alive = False
-                    run.fx.burst(o.pos, (200, 200, 255), 14, 160)
+        if claims is not None:
+            claims.add(player.pid)
+            if len(claims) >= len(run.players):
+                for o in run.room.interactables:
+                    if o is not self and getattr(o, "group", None) == self.group and o.alive:
+                        o.alive = False
+                        run.fx.burst(o.pos, (200, 200, 255), 14, 160)
 
     def draw(self, surf, off, assets):
         x, y = self.pos.x + off[0], self.pos.y + off[1]
@@ -538,8 +559,8 @@ class Pedestal(Interactable):
         if self.kind in ("item", "active", "weapon"):
             draw_item_icon(surf, assets, self.ident, (x, cy), 40, "weapon" if self.kind == "weapon" else "item")
         else:
-            Pickup((0, 0), {"heal": "heart", "key": "key", "blank": "blank", "ammo": "ammo"}[self.kind]) \
-                .draw(surf, (x, cy), assets)
+            _mini_pickup(surf, {"heal": "heart", "key": "key", "blank": "blank", "ammo": "ammo"}[self.kind],
+                         (x, cy), assets)
         if self.price:
             draw_text(surf, assets.font(22, True), f"${self.price}", (x, y + 34), GOLD, anchor="midtop")
 
@@ -551,36 +572,36 @@ class Chest(Interactable):
         self.cost_gold = cost_gold
         self.cost_key = cost_key
 
-    def prompt(self, run):
+    def prompt(self, run, player):
         if self.cost_key:
             return f"[E] Open locked chest (key x{self.cost_key})"
         if self.cost_gold:
-            return f"[E] Open chest  -  ${run.price(self.cost_gold)}"
+            return f"[E] Open chest  -  ${run.price(self.cost_gold, player)}"
         return "[E] Open chest"
 
-    def interact(self, run):
-        p = run.player
+    def interact(self, run, player):
+        p = player
         if self.cost_key:
             if p.keys < self.cost_key:
-                run.toast("Need a key!", (255, 120, 120))
+                run.toast("Need a key!", (255, 120, 120), p)
                 return
             p.keys -= self.cost_key
         elif self.cost_gold:
-            price = run.price(self.cost_gold)
+            price = run.price(self.cost_gold, p)
             if p.gold < price:
-                run.toast("Not enough gold!", (255, 120, 120))
+                run.toast("Not enough gold!", (255, 120, 120), p)
                 return
             p.gold -= price
         self.alive = False
         bias = {"small": 0.0, "large": 0.2, "legendary": 0.9}[self.tier]
-        rarity = roll_rarity(run, bias)
+        rarity = roll_rarity(run, bias, p)
         if random.random() < 0.12 and self.tier != "legendary":
             run.room.interactables.append(Pedestal(self.pos, "active", random.choice(list(C.ACTIVES))))
         else:
             run.room.interactables.append(Pedestal(self.pos, "item", random_item(rarity)))
         run.fx.burst(self.pos, RARITY_COL[rarity], 26, 260)
-        run.sound.play("item")
-        run.on_chest_open(self.pos)
+        run.sound.play("item", pos=self.pos)
+        run.on_chest_open(self.pos, p)
 
     def draw(self, surf, off, assets):
         x, y = self.pos.x + off[0], self.pos.y + off[1]
@@ -607,40 +628,43 @@ class Shrine(Interactable):
         self.wins = 0
         self.spin = 0.0
         self.radius = 34
+        self.user = None
 
-    def prompt(self, run):
+    def prompt(self, run, player):
         if self.wins >= 2:
             return "The slots are broken."
-        return f"[E] Pull the lever  -  ${run.price(self.cost)}  (chance for an item)"
+        return f"[E] Pull the lever  -  ${run.price(self.cost, player)}  (chance for an item)"
 
-    def interact(self, run):
+    def interact(self, run, player):
         if self.wins >= 2 or self.spin > 0:
             return
-        price = run.price(self.cost)
-        if run.player.gold < price:
-            run.toast("Not enough gold!", (255, 120, 120))
+        price = run.price(self.cost, player)
+        if player.gold < price:
+            run.toast("Not enough gold!", (255, 120, 120), player)
             return
-        run.player.gold -= price
+        player.gold -= price
+        self.user = player
         self.cost = int(self.cost * 1.45) + 2
         self.spin = 0.6
-        run.sound.play("slots")
+        run.sound.play("slots", pos=self.pos)
 
     def update(self, dt, run):
         super().update(dt, run)
         if self.spin > 0:
             self.spin -= dt
             if self.spin <= 0:
-                from .util import roll
-                if roll(0.42, run.player.stats["luck"]):
+                user = self.user or run.players[0]
+                if roll(0.42, user.stats["luck"]):
                     self.wins += 1
-                    rar = roll_rarity(run, 0.1)
+                    run.emit("jackpot", user)
+                    rar = roll_rarity(run, 0.1, user)
                     run.room.interactables.append(Pedestal(self.pos + V(random.choice([-90, 90]), 50),
                                                            "item", random_item(rar)))
-                    run.toast("JACKPOT!", GOLD)
+                    run.toast(f"{user.name} hit the JACKPOT!", GOLD)
                     run.fx.burst(self.pos, GOLD, 40, 300)
-                    run.sound.play("item")
+                    run.sound.play("item", pos=self.pos)
                 else:
-                    run.toast("Nothing...", (200, 200, 200))
+                    run.toast("Nothing...", (200, 200, 200), user)
                     run.fx.text(self.pos - V(0, 60), "BUST", (200, 200, 200), 28)
 
     def draw(self, surf, off, assets):
@@ -654,10 +678,10 @@ class Portal(Interactable):
     radius = 40
     solid = False
 
-    def prompt(self, run):
+    def prompt(self, run, player):
         return "[E] Descend to the next floor" if not run.is_final_floor() else "[E] Claim victory"
 
-    def interact(self, run):
+    def interact(self, run, player):
         run.next_floor()
 
     def draw(self, surf, off, assets):
@@ -682,10 +706,10 @@ class Shopkeeper(Interactable):
         self.say_t = 0.0
         self.flash = 0.0
 
-    def prompt(self, run):
+    def prompt(self, run, player):
         return "[E] Talk to the Dealer"
 
-    def interact(self, run):
+    def interact(self, run, player):
         self.say = random.choice(self.LINES)
         self.say_t = 2.5
 
@@ -717,20 +741,27 @@ class Shopkeeper(Interactable):
 
 
 class BoonOrb(Interactable):
+    """A god's blessing. In co-op every player may claim it once."""
     solid = False
     radius = 30
 
     def __init__(self, pos, god):
         super().__init__(pos)
         self.god = god
+        self.claimed = []
 
-    def prompt(self, run):
-        g = C.GODS[self.god]
-        return f"[E] Accept the blessing of {g['name']}"
+    def prompt(self, run, player):
+        if player.pid in self.claimed:
+            return "You already have this blessing"
+        return f"[E] Accept the blessing of {C.GODS[self.god]['name']}"
 
-    def interact(self, run):
-        self.alive = False
-        run.open_boon_choice(self.god)
+    def interact(self, run, player):
+        if player.pid in self.claimed or player.downed:
+            return
+        self.claimed.append(player.pid)
+        if len(self.claimed) >= len(run.players):
+            self.alive = False
+        run.open_boon_choice(self.god, player)
 
     def draw(self, surf, off, assets):
         g = C.GODS[self.god]
@@ -739,3 +770,8 @@ class BoonOrb(Interactable):
             pygame.draw.circle(surf, g["color"], (int(x), int(y)), 34 + i * 6 + int(math.sin(self.t * 5 + i) * 3), 2)
         img = assets.token(g["sprite"], 62)
         surf.blit(img, img.get_rect(center=(x, y)))
+        if self.claimed:
+            draw_text(surf, assets.font(20, True), f"{len(self.claimed)} blessed", (x, y + 44), g["color"], "midtop")
+
+
+INTERACTABLE_CLASSES = {c.__name__: c for c in (Pedestal, Chest, Shrine, Portal, Shopkeeper, BoonOrb)}
