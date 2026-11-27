@@ -1,9 +1,10 @@
 """ALI SHALILEH - ENRAGED: the ultimate final boss.
 
-A normal twin-stick boss fight (you shoot him, he has an HP bar) that uses the attack set from the Ali Shalileh
-fight in Five Nights at SWD4 (ties, cheese, doors, rulers, crush, eyes, tiles, bolts, spiral, crumble, FALL.,
-FUTILE., pizza cutter, blasters, zone, tunnel...), scaled up to the whole room, with his dialogue and boss tune.
-The room starts as a school hallway and transforms into his arena when he enrages; it gets worse every phase.
+The owner of ALLES, waiting at the heart of the Golden Vault. A normal twin-stick boss fight (you shoot him, he
+has an HP bar) with a 5-phase attack set (ties, cheese, doors, rulers, crush walls, eyes, tiles, bolts, spiral,
+crumble, FALL., FUTILE., pizza cutter, blasters, zone, tunnel...) scaled to the whole room, plus his boss tune.
+The room starts as the calm heart of the Vault and transforms into his arena when he enrages; it gets worse
+every phase.
 
 Everything that has to be drawn lives in plain dicts/lists so the host can send it to clients as JSON.
 """
@@ -16,22 +17,23 @@ from .enemies import Enemy
 from . import content as C
 
 CFG = dict(attack_time=[8.5, 9.0, 9.5, 10.0, 10.5], speed=[1.3, 1.4, 1.5, 1.6, 1.7], density=0.85, breather=1.8)
-INTRO = ["Six AM. You really think you get to go home?",
-         "Five nights. FIVE NIGHTS you shut that door in my face.",
-         "Every night I walked the whole west wing just to say hello.",
-         "I smiled. I wore my best suit. And you turned on a LIGHT and CLOSED THE DOOR.",
-         "No more doors. No more cameras. Just you and me.",
-         "I'll never forget this."]
-TAUNTS = [["Stand still!", "I ironed this suit for YOU!", "You call that a door?", "Hold still, I just want to talk!"],
-          ["My tie costs more than your salary!", "Four twenty an hour? I'll pay double if you STAND STILL!",
-           "Who taught you to dodge like that?!", "Petitjean never dodges. Be like Petitjean!"],
-          ["I WILL NEVER FORGET THIS!", "EVERY NIGHT! THE SAME DOOR!", "I just wanted... to say... HELLO!",
-           "I'm not even tired. This is sweat from EARLIER."]]
-PHASE_LINES = {2: "Okay. OKAY. Now I'm actually angry.", 3: "You think this is FUNNY?!",
-               4: "Fine. No more Mister Nice Teacher.", 5: "THIS IS MY SCHOOL! MY HALLWAY! MY NIGHT!"}
-PHASE_LABELS = {2: "HE'S GETTING ANGRIER", 3: "HE'S LOSING IT", 4: "HE'S DONE BEING NICE", 5: "FINAL PHASE"}
-DEFEAT = ["...Fine.", "FINE. Keep your little office.", "But mark my words, night guard.", "I'll never forget this.",
-          "...see you Monday."]
+INTRO = ["So. You made it through every floor.",
+         "The Classroom. David's Domain. The Storm. Even The Void.",
+         "Every item. Every blessing. Every coin in my Vault... taken.",
+         "Did you really think ALLES was free?",
+         "Everything here has a price. And I always collect.",
+         "ALLES... OR NOTHING."]
+TAUNTS = [["Is that all you've got?", "Nice gun. I'll take it after.", "Every bullet costs you.",
+           "You're dodging. I'm counting."],
+          ["Your Mirror can't save you in here.", "The gods don't answer this deep.",
+           "I built every floor you crawled through.", "Keep shooting. It tickles."],
+          ["ALLES OR NOTHING!", "I OWN EVERY FLOOR OF THIS PLACE!", "YOU WILL LEAVE WITH NOTHING!",
+           "EVERYTHING HAS A PRICE!"]]
+PHASE_LINES = {2: "Fine. Let's raise the stakes.", 3: "You think you EARNED this?!",
+               4: "No more rules. No more mercy.", 5: "IF I CAN'T HAVE ALLES... NOBODY CAN!"}
+PHASE_LABELS = {2: "HE'S RAISING THE STAKES", 3: "HE'S LOSING IT", 4: "NO MORE MERCY", 5: "ALL OR NOTHING"}
+DEFEAT = ["...Impossible.", "You actually... took it all.", "Then take it. ALLES is yours.", "But remember...",
+          "...everything has a price."]
 
 PATTERNS = {
     1: [["ties"], ["cheese"], ["doors"], ["math"], ["papers", "ties"], ["hats"], ["dash"], ["corners"],
@@ -1088,23 +1090,31 @@ class AliEngine:
         self.embers = [e for e in self.embers if e[1] > -10][-220:]
 
     def hallway(self, world):
-        """The calm 'before': a school hallway at 6 AM."""
+        """The calm 'before': the heart of the Golden Vault - dark marble, gold seams, vault bars."""
         if self._hall is None:
             s = pygame.Surface((W, H))
-            s.fill((14, 12, 18))
-            pygame.draw.rect(s, (70, 72, 86), ROOM_OUTER, border_radius=8)
-            for i in range(ROOM_OUTER.x + 10, ROOM_OUTER.right - 40, 46):  # lockers along the top wall
-                pygame.draw.rect(s, (58, 92, 140), (i, ROOM_OUTER.y + 4, 40, 30))
-                pygame.draw.rect(s, (30, 50, 80), (i, ROOM_OUTER.y + 4, 40, 30), 2)
-                pygame.draw.line(s, (30, 50, 80), (i + 8, ROOM_OUTER.y + 10), (i + 32, ROOM_OUTER.y + 10), 2)
+            s.fill((10, 8, 6))
+            pygame.draw.rect(s, (52, 40, 18), ROOM_OUTER, border_radius=8)
+            for i in range(ROOM_OUTER.x + 8, ROOM_OUTER.right - 8, 22):  # vault bars on the walls
+                pygame.draw.line(s, (150, 118, 40), (i, ROOM_OUTER.y + 4), (i, ROOM.y - 4), 4)
+                pygame.draw.line(s, (150, 118, 40), (i, ROOM.bottom + 4), (i, ROOM_OUTER.bottom - 4), 4)
+            rng = random.Random(42)
             for ty in range(ROOM.top, ROOM.bottom, 58):
                 for tx in range(ROOM.left, ROOM.right, 58):
-                    col = (178, 170, 150) if ((tx - ROOM.left) // 58 + (ty - ROOM.top) // 58) % 2 else (160, 152, 136)
-                    pygame.draw.rect(s, col, (tx, ty, min(58, ROOM.right - tx), min(58, ROOM.bottom - ty)))
-            pygame.draw.rect(s, (0, 0, 0), ROOM, 3)
+                    v = rng.randint(-5, 5)
+                    col = (28 + v, 24 + v, 22 + v) if ((tx - ROOM.left) // 58 + (ty - ROOM.top) // 58) % 2 else                         (36 + v, 31 + v, 27 + v)
+                    r = pygame.Rect(tx, ty, min(58, ROOM.right - tx), min(58, ROOM.bottom - ty))
+                    pygame.draw.rect(s, col, r)
+                    pygame.draw.rect(s, (120, 94, 34), r, 1)
+                    if rng.random() < 0.25:  # marble veins
+                        x0, y0 = r.x + rng.randint(0, r.w), r.y + rng.randint(0, r.h)
+                        pygame.draw.line(s, (70, 62, 54), (x0, y0), (x0 + rng.randint(-30, 30), y0 + rng.randint(-30, 30)))
+            pygame.draw.rect(s, (200, 160, 60), ROOM, 3)
+            pygame.draw.circle(s, (120, 94, 34), ROOM.center, 150, 3)  # the Vault seal
+            pygame.draw.circle(s, (120, 94, 34), ROOM.center, 120, 1)
             f = world.assets.font(64, True)
-            img = f.render("6:00 AM", True, (120, 116, 104))
-            s.blit(img, img.get_rect(center=(ROOM.centerx, ROOM.bottom - 60)))
+            img = f.render("ALLES", True, (92, 74, 30))
+            s.blit(img, img.get_rect(center=ROOM.center))
             self._hall = s
         return self._hall
 
@@ -1310,11 +1320,11 @@ class AliEngine:
             red.fill((255, 0, 0, 255), special_flags=pygame.BLEND_RGBA_MULT)
             blue = img.copy()
             blue.fill((0, 120, 255, 255), special_flags=pygame.BLEND_RGBA_MULT)
-            surf.blit(red, rect.move(-6, 0), special_flags=pygame.BLEND_ADD)
-            surf.blit(blue, rect.move(6, 0), special_flags=pygame.BLEND_ADD)
-            for _ in range(4):
-                yy = random.randint(0, rect.h - 12)
-                surf.blit(img, (rect.x + random.randint(-20, 20), rect.y + yy), (0, yy, rect.w, random.randint(4, 14)))
+            surf.blit(img, rect)
+            red.set_alpha(110)
+            blue.set_alpha(110)
+            surf.blit(red, rect.move(-5, 0))
+            surf.blit(blue, rect.move(5, 0))
         else:
             surf.blit(img, rect)
         if hit:  # subtle hit tint (he is shot constantly, a full white flash would hide him)
@@ -1324,8 +1334,6 @@ class AliEngine:
                 w.set_alpha(55)
                 self._face_cache[key] = w
             surf.blit(self._face_cache[key], rect)
-        for i in range(0, rect.h, 4):
-            pygame.draw.line(surf, (0, 0, 0), (rect.x, rect.y + i), (rect.right, rect.y + i))
         if self.enraged > 0:
             er = 3 + self.phase
             for fx, fy in ((0.267, 0.383), (0.587, 0.376)):

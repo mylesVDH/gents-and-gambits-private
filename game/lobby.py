@@ -925,8 +925,8 @@ class IndexScene(MenuScene):
                 info = [AI_DESC.get(d["ai"], ""), f"Base HP {int(d['hp'] * 1.5)}   Damage {d['dmg']}",
                         f"Spawn cost {d['cost']}"]
             elif key == "boss:ali_final":
-                info = ["The ultimate final boss (after F5-3).", "His SWD4 attack set in 5 phases.",
-                        "The hallway becomes his arena", "when he enrages.", "\"I'll never forget this.\""]
+                info = ["The owner of ALLES. Final boss", "after F5-3, at the heart of the Vault.",
+                        "5 phases. The Vault becomes his", "arena when he enrages.", "\"Everything has a price.\""]
             else:
                 atks = ", ".join(x.replace("_", " ") for x in d["attacks"])
                 info = [f"Base HP {d['hp']}"] + wrap_text(a.font(21), "Attacks: " + atks, dr.width - 30)

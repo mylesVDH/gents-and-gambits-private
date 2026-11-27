@@ -1,0 +1,617 @@
+"""Every boss has its own way of approaching (MOVES) and its own signature attacks (ATTACKS).
+
+Attacks are generators on the Boss: they yield the number of seconds to wait before continuing.
+"""
+import math
+import random
+from .settings import ROOM
+from .util import V, vec_from_angle, random_room_point
+from .entities import Beam, Hazard, Bullet
+
+TAU = math.tau
+GOLD = (255, 205, 60)
+PINK = (255, 90, 200)
+
+
+# ======================================================================= approach styles
+def mv_wander(b, dt, run):
+    b.move_t -= dt
+    if b.move_t <= 0:
+        b.move_t = random.uniform(0.8, 1.6)
+        b.target = random_room_point(140, b.tpos(), 260, ())
+    d = b.target - b.pos
+    if d.length() > 10:
+        b.steer(d.normalize() * b.speed, dt, 4)
+    else:
+        b.vel *= 0.9
+
+
+def mv_chase(b, dt, run):
+    """Marcel: relentless, walks straight at you."""
+    d = b.tpos() - b.pos
+    if d.length() > 90:
+        b.steer(d.normalize() * b.speed * 1.15, dt, 5)
+    else:
+        b.vel *= 0.85
+
+
+def mv_kite(b, dt, run):
+    """Ali Shalileh / Maikel: keeps a businesslike distance and strafes."""
+    b.steer(b.keep_range(330, 470), dt, 4)
+
+
+def mv_orbit(b, dt, run):
+    """David van Ginkel: circles you like a shark."""
+    if not hasattr(b, "odir"):
+        b.odir = random.choice([-1, 1])
+    d = b.tpos() - b.pos
+    dist = max(1.0, d.length())
+    n = d / dist
+    perp = V(-n.y, n.x) * b.odir
+    b.steer(perp * b.speed * 1.4 + n * b.speed * (dist - 300) / 150, dt, 4)
+    r = b.radius
+    if b.pos.x < ROOM.left + r + 10 or b.pos.x > ROOM.right - r - 10 or \
+            b.pos.y < ROOM.top + r + 10 or b.pos.y > ROOM.bottom - r - 10:
+        b.odir *= -1
+
+
+def mv_hover(b, dt, run):
+    """Arnoud / Golden Arnoud: hovers over the top of the room, tracking your x."""
+    tx = b.tpos().x
+    ty = ROOM.top + 120 + math.sin(b.t * 1.3) * 25
+    d = V(tx, ty) - b.pos
+    if d.length() > 6:
+        b.steer(d.normalize() * min(b.speed, d.length() * 2), dt, 3)
+
+
+def mv_hop(b, dt, run):
+    """Mario bros: short hops around the room."""
+    b.move_t -= dt
+    if b.move_t <= 0:
+        b.move_t = random.uniform(0.6, 0.9)
+        a = random.uniform(0, TAU)
+        b.vel = vec_from_angle(a, b.speed * 2.6)
+        run.fx.ring(b.pos, 40, (255, 255, 255), 0.2)
+    b.vel *= 0.92
+
+
+def mv_drift(b, dt, run):
+    """Maikel-Blaas: drifts in a slow cold circle around the middle of the room."""
+    a = b.t * 0.35
+    tgt = V(ROOM.centerx + math.cos(a) * 260, ROOM.centery + math.sin(a) * 150)
+    d = tgt - b.pos
+    if d.length() > 4:
+        b.steer(d.normalize() * min(b.speed * 0.8, d.length() * 2), dt, 2)
+
+
+def mv_blink(b, dt, run):
+    """Blackjack Dealer: never walks - he blinks between tables."""
+    b.vel *= 0.8
+    b.move_t -= dt
+    if b.move_t <= 0:
+        b.move_t = random.uniform(1.3, 1.9)
+        run.fx.burst(b.pos, (240, 240, 240), 10, 200)
+        b.pos = random_room_point(120, b.tpos(), 260, ())
+        run.fx.burst(b.pos, (220, 40, 60), 10, 200)
+        run.sound.play("slots", 0.2, b.pos)
+
+
+def mv_stalk(b, dt, run):
+    """Maikel: lecturer pacing - walks, stops, walks."""
+    if int(b.t / 1.2) % 2 == 0:
+        b.steer(b.keep_range(260, 380), dt, 3)
+    else:
+        b.vel *= 0.85
+
+
+MOVES = dict(wander=mv_wander, chase=mv_chase, kite=mv_kite, orbit=mv_orbit, hover=mv_hover, hop=mv_hop,
+             drift=mv_drift, blink=mv_blink, stalk=mv_stalk)
+
+
+# ======================================================================= helpers
+def near_wall(b, pad=4):
+    r = b.radius * 0.8
+    return (b.pos.x <= ROOM.left + r + pad or b.pos.x >= ROOM.right - r - pad or
+            b.pos.y <= ROOM.top + r + pad or b.pos.y >= ROOM.bottom - r - pad)
+
+
+def targets(run):
+    return run.alive_players() or run.players
+
+
+def beam(run, origin, ang, length, width, dmg, life, tele, color=(255, 60, 90), rot=0.0, follow=None):
+    run.beams.append(Beam(origin, ang, length, width, dmg, life, "enemy", telegraph=tele, rot=rot, follow=follow,
+                          color=color))
+
+
+# ======================================================================= MARCEL VAN GINKEL - the bulldozer
+def bulldoze(self, run):
+    for _ in range(self.n(3)):
+        self.vel = V()
+        self.state = "windup"
+        for _ in range(7):
+            self.lock_ang = self.aim(0.3, 780)
+            yield 0.08
+        self.state = "charge"
+        t = 0
+        while t < 1.0:
+            self.vel = vec_from_angle(self.lock_ang, 790)
+            if t > 0.1 and near_wall(self):
+                break
+            t += 0.02
+            yield 0.02
+        self.vel = V()
+        self.state = "idle"
+        run.fx.add_shake(11)
+        run.sound.play("explode", pos=self.pos)
+        self.ring(self.n(12), 200, random.uniform(0, 1))
+        for _ in range(4):  # debris rains down near the impact
+            self.lob_at(self.pos + vec_from_angle(random.uniform(0, TAU), random.uniform(120, 260)), 0.7, 9, split=4,
+                        color=(130, 100, 70))
+        yield 0.45
+
+
+def quake(self, run):
+    for k in range(self.n(3)):
+        self.vel = V()
+        self.state = "windup"
+        yield 0.35
+        self.state = "idle"
+        base = random.uniform(0, TAU)
+        for i in range(6):
+            beam(run, self.pos, base + TAU * i / 6, 900, 18, self.dmg, 0.3, 0.55, (210, 150, 80))
+        run.fx.add_shake(7)
+        run.fx.ring(self.pos, 120, (210, 150, 80), 0.35)
+        yield 0.95
+
+
+def desk_toss(self, run):
+    for i in range(self.n(4)):
+        p = random.choice(targets(run))
+        self.lob_at(p.pos + p.vel * 0.6, 0.9, 18, split=8, color=(120, 84, 58))
+        run.sound.play("shoot_heavy", 0.1, self.pos)
+        yield 0.35
+
+
+def roar(self, run):
+    self.vel = V()
+    self.state = "windup"
+    yield 0.6
+    self.state = "idle"
+    for bl in run.bullets:
+        if bl.owner == "player" and bl.pos.distance_to(self.pos) < 380:
+            bl.alive = False
+    for p in run.alive_players():
+        d = p.pos - self.pos
+        if 0 < d.length() < 380:
+            p.vel += d.normalize() * 900
+    run.fx.ring(self.pos, 380, (255, 200, 140), 0.5)
+    run.fx.add_shake(14)
+    run.sound.play("boss", pos=self.pos)
+    self.ring(self.n(24), 140)
+    yield 0.3
+    self.ring(self.n(12), 240, 0.13)
+    yield 0.4
+
+
+# ======================================================================= MARIO - the jumping one
+def stomp_chain(self, run):
+    yield from self.atk_jump_slam(run)
+
+
+def fireball_bounce(self, run):
+    for w in range(2):
+        for i in range(self.n(5)):
+            b = self.shoot(self.aim() + random.uniform(-0.7, 0.7), 270, size=11, color=(255, 120, 40))
+            b.bounce = 4
+            b.range = 3000
+            yield 0.12
+        yield 0.5
+
+
+def coin_rain(self, run):
+    t = 0.0
+    while t < 2.6:
+        for p in targets(run):
+            x = p.pos.x + random.uniform(-150, 150)
+            b = Bullet((x, ROOM.top + 2), (0, 320 * run.enemy_bullet_speed()), self.dmg, "enemy", GOLD, 8, 1200,
+                       kind="coin")
+            run.bullets.append(b)
+        t += 0.11
+        yield 0.11
+
+
+# ======================================================================= DAVID MARIO - shells and pipes
+def shell_kick(self, run):
+    for _ in range(2):
+        self.vel = V()
+        self.state = "windup"
+        for _ in range(5):
+            self.lock_ang = self.aim(0.4, 520)
+            yield 0.08
+        self.state = "idle"
+        b = self.shoot(self.lock_ang, 520, size=20, color=(60, 200, 90))
+        b.bounce = 6
+        b.range = 9999
+        run.sound.play("shoot_heavy", pos=self.pos)
+        yield 0.9
+
+
+def pipe_warp(self, run):
+    for _ in range(3):
+        self.contact = False
+        for i in range(6):
+            self.alpha = int(255 * (1 - (i + 1) / 6))
+            yield 0.05
+        side = random.choice("LRTB")
+        if side in "LR":
+            self.pos = V(ROOM.left + 60 if side == "L" else ROOM.right - 60, random.uniform(ROOM.top + 80, ROOM.bottom - 80))
+        else:
+            self.pos = V(random.uniform(ROOM.left + 80, ROOM.right - 80), ROOM.top + 60 if side == "T" else ROOM.bottom - 60)
+        for i in range(6):
+            self.alpha = int(255 * (i + 1) / 6)
+            yield 0.05
+        self.contact = True
+        self.ring(self.n(16), 210, random.uniform(0, 1), color=GOLD, kind="coin")
+        self.fan(3, 30, 300, color=(255, 120, 40))
+        yield 0.6
+
+
+def ground_pound(self, run):
+    self.state = "air"
+    self.contact = False
+    self.jump_from = V(self.pos)
+    self.jump_to = V(self.tpos())
+    for i in range(40):
+        if i < 28:
+            self.jump_to = V(self.tpos())
+        self.st = min(0.27, (i + 1) / 40 * 0.55)
+        yield 0.025
+    self.pos = V(self.jump_to)
+    self.state = "idle"
+    self.contact = True
+    run.fx.add_shake(14)
+    run.fx.ring(self.pos, 170, (255, 255, 255), 0.4)
+    for p in run.alive_players():
+        if self.pos.distance_to(p.pos) < 170:
+            p.hurt(self.dmg, run)
+    self.ring(self.n(20), 230, random.uniform(0, 1))
+    base = random.uniform(0, TAU)
+    for i in range(4):
+        beam(run, self.pos, base + TAU * i / 4, 900, 16, self.dmg, 0.3, 0.4, (255, 160, 80))
+    run.sound.play("explode", pos=self.pos)
+    yield 0.8
+
+
+# ======================================================================= DAVID VAN GINKEL - the twin master
+def clone_army(self, run):
+    from .enemies import Enemy
+    alive = sum(1 for e in run.enemies if not e.boss and not e.dead)
+    self.vel = V()
+    self.state = "windup"
+    yield 0.5
+    self.state = "idle"
+    for cx, cy in ((ROOM.left + 80, ROOM.top + 80), (ROOM.right - 80, ROOM.top + 80), (ROOM.left + 80, ROOM.bottom - 80),
+                   (ROOM.right - 80, ROOM.bottom - 80))[:max(0, 6 - alive)]:
+        m = Enemy(run, "davides", (cx, cy), scale=0.7, minion=True)
+        run.enemies.append(m)
+    for _ in range(3):
+        self.fan(5, 40, 280)
+        yield 0.4
+
+
+def spiral_arms(self, run):
+    self.vel = V()
+    t = 0.0
+    arms = 4 if self.phase == 1 else 6
+    spin = random.choice([-0.7, 0.7])
+    while t < 3.0:
+        for k in range(arms):
+            b = self.shoot(t * 1.6 + TAU * k / arms, 200)
+            b.spin = spin
+        t += 0.11
+        yield 0.11
+
+
+def swap_dash(self, run):
+    for _ in range(2):
+        p = random.choice(targets(run))
+        d = self.pos - p.pos
+        if d.length() < 1:
+            d = V(1, 0)
+        run.fx.burst(self.pos, (230, 230, 240), 10, 180)
+        dest = p.pos - d.normalize() * 280
+        self.pos = V(max(ROOM.left + 60, min(ROOM.right - 60, dest.x)), max(ROOM.top + 60, min(ROOM.bottom - 60, dest.y)))
+        run.fx.burst(self.pos, (230, 230, 240), 10, 180)
+        self.state = "windup"
+        self.vel = V()
+        for _ in range(6):
+            self.lock_ang = self.aim()
+            yield 0.08
+        self.state = "charge"
+        for i in range(22):
+            self.vel = vec_from_angle(self.lock_ang, 820)
+            if i % 2 == 0:
+                for s in (-1, 1):
+                    self.shoot(self.lock_ang + s * math.pi / 2, 180, size=7)
+            yield 0.025
+        self.vel = V()
+        self.state = "idle"
+        yield 0.4
+
+
+def david_wall(self, run):
+    for w in range(self.n(3)):
+        a = self.aim()
+        perp = a + math.pi / 2
+        gap = random.randint(2, 8)
+        for i in range(11):
+            if abs(i - gap) <= 1:
+                continue
+            off = (i - 5) * 46
+            pos = self.pos + vec_from_angle(perp, off)
+            self.shoot_from(pos, a, 200, size=9)
+        run.sound.play("enemy_shot", pos=self.pos)
+        yield 0.8
+
+
+# ======================================================================= ALI SHALILEH (floor 2) - the businessman
+def briefcase(self, run):
+    for i in range(self.n(3)):
+        p = random.choice(targets(run))
+        self.lob_at(p.pos + p.vel * 0.7, 1.0, 14, split=10, color=(70, 160, 80))
+        yield 0.4
+
+
+def stock_crash(self, run):
+    for w in range(2):
+        xs = random.sample(range(ROOM.left + 40, ROOM.right - 40, 60), 6)
+        for p in targets(run)[:2]:
+            xs.append(int(p.pos.x))
+        for x in xs:
+            beam(run, (x, ROOM.top), math.pi / 2, ROOM.h, 34, self.dmg, 0.3, 0.85, (90, 220, 110))
+        run.sound.play("zap", pos=self.pos)
+        yield 1.4
+
+
+def contract(self, run):
+    for _ in range(2):
+        a = self.aim()
+        for d in (-0.18, 0.0, 0.18):
+            beam(run, self.pos, a + d, 1400, 20, self.dmg, 0.35, 0.8, (230, 230, 240), follow=self)
+        yield 1.3
+
+
+def tie_whip(self, run):
+    p = random.choice(targets(run))
+    for _ in range(14):
+        d = p.pos - self.pos
+        if d.length() > 160:
+            self.vel = d.normalize() * 620
+        yield 0.03
+    self.vel = V()
+    rot = random.choice([-6.0, 6.0])
+    beam(run, self.pos, random.uniform(0, TAU), 320, 22, self.dmg, 1.05, 0.3, (200, 30, 50), rot=rot, follow=self)
+    yield 1.5
+
+
+# ======================================================================= MAIKEL J. BRAAS - the lecturer
+def chalk_board(self, run):
+    for w in range(self.n(3)):
+        rows = 6
+        gap = random.randrange(rows)
+        left = w % 2 == 0
+        for r in range(rows):
+            if r == gap:
+                continue
+            y = ROOM.top + (r + 0.5) * ROOM.h / rows
+            for i in range(10):
+                x = (ROOM.left - 20 - i * 30) if left else (ROOM.right + 20 + i * 30)
+                b = Bullet((x, y), (240 if left else -240, 0), self.dmg, "enemy", (240, 240, 240), 7, 2600, ghost=True)
+                run.bullets.append(b)
+        run.sound.play("enemy_shot", pos=self.pos)
+        yield 1.5
+
+
+def pop_quiz(self, run):
+    qs = [(ROOM.left + ROOM.w * 0.25, ROOM.top + ROOM.h * 0.28), (ROOM.left + ROOM.w * 0.75, ROOM.top + ROOM.h * 0.28),
+          (ROOM.left + ROOM.w * 0.25, ROOM.top + ROOM.h * 0.72), (ROOM.left + ROOM.w * 0.75, ROOM.top + ROOM.h * 0.72)]
+    safe = random.randrange(4)
+    for i, (x, y) in enumerate(qs):
+        run.fx.text((x, y - 30), "ABCD"[i], (255, 255, 255), 48, 1.8)
+        if i == safe:
+            run.fx.ring((x, y), 160, (120, 255, 140), 1.8)
+            continue
+        run.hazards.append(Hazard((x, y), 165, 0, 0, "enemy", "bomb", (255, 80, 80), fuse=1.8, burst=self.dmg * 1.2))
+    run.sound.play("select", pos=self.pos)
+    yield 2.4
+
+
+def chalk_spray(self, run):
+    for i in range(self.n(14)):
+        self.shoot(self.aim(0.6, 340) + random.uniform(-0.08, 0.08), 340, size=6, color=(240, 240, 240))
+        yield 0.07
+
+
+def summon_students(self, run):
+    from .enemies import Enemy
+    alive = sum(1 for e in run.enemies if not e.boss and not e.dead)
+    self.vel = V()
+    self.state = "windup"
+    yield 0.6
+    self.state = "idle"
+    for eid in ["default", "nerd", "gangsta"][:max(0, 6 - alive)]:
+        run.enemies.append(Enemy(run, eid, random_room_point(80, self.tpos(), 220, run.room.obstacles), minion=True))
+    yield 0.4
+
+
+# ======================================================================= MAIKEL-BLAAS - ice
+def icicle_rain(self, run):
+    spots = [V(random.uniform(ROOM.left + 40, ROOM.right - 40), random.uniform(ROOM.top + 40, ROOM.bottom - 40))
+             for _ in range(self.n(10))] + [V(p.pos) for p in targets(run)]
+    for s in spots:
+        run.hazards.append(Hazard(s, 46, 0, 0, "enemy", "bomb", (150, 210, 255), fuse=random.uniform(0.9, 1.5),
+                                  burst=self.dmg))
+    yield 1.8
+
+
+def freeze_field(self, run):
+    for p in targets(run):
+        for i in range(5):
+            pos = p.pos + vec_from_angle(TAU * i / 5 + random.uniform(-0.3, 0.3), random.uniform(60, 160))
+            run.hazards.append(Hazard(pos, 48, 8 * run.dmg_mult(), 4.0, "enemy", "frost", (150, 210, 255)))
+    self.ring(self.n(14), 150, 0, color=(150, 210, 255))
+    yield 1.2
+
+
+# ======================================================================= ARNOUD VAN BREUKELEN - the director
+def board_meeting(self, run):
+    for w in range(2):
+        for p in targets(run):
+            for i in range(12):
+                pos = p.pos + vec_from_angle(TAU * i / 12, 260)
+                b = self.shoot_from(pos, 0, 0, size=9, kind="card")
+                b.delay = 0.8
+        run.sound.play("slots", pos=self.pos)
+        yield 1.4
+
+
+def memo_storm(self, run):
+    t = 0.0
+    while t < 3.0:
+        b = self.shoot(random.uniform(0, TAU), 190, size=8, color=(245, 245, 235))
+        b.spin = random.choice([-1.3, 1.3])
+        t += 0.06
+        yield 0.06
+
+
+def executive_order(self, run):
+    quads = [(0, 0), (1, 0), (0, 1), (1, 1)]
+    safe = random.randrange(4)
+    for i, (qx, qy) in enumerate(quads):
+        cx = ROOM.left + ROOM.w * (0.25 + 0.5 * qx)
+        cy = ROOM.top + ROOM.h * (0.25 + 0.5 * qy)
+        if i == safe:
+            run.fx.text((cx, cy), "SAFE", (120, 255, 140), 40, 1.8)
+            run.fx.ring((cx, cy), 140, (120, 255, 140), 1.8)
+            continue
+        for dx in (-0.12, 0.12):
+            for dy in (-0.12, 0.12):
+                run.hazards.append(Hazard((cx + ROOM.w * dx, cy + ROOM.h * dy), 120, 0, 0, "enemy", "bomb",
+                                          (255, 70, 70), fuse=1.8, burst=self.dmg * 1.3))
+    yield 2.4
+
+
+def hire(self, run):
+    from .enemies import Enemy
+    alive = sum(1 for e in run.enemies if not e.boss and not e.dead)
+    self.vel = V()
+    self.state = "windup"
+    yield 0.6
+    self.state = "idle"
+    for i, eid in enumerate(["streur", "elven", "bluestreur"][:max(0, 6 - alive)]):
+        pos = V(ROOM.left + ROOM.w * (0.3 + 0.2 * i), ROOM.top + 90)
+        run.enemies.append(Enemy(run, eid, pos, minion=True))
+    yield 0.4
+
+
+# ======================================================================= GOLDEN ARNOUD - Midas
+def gold_bars(self, run):
+    for w in range(2):
+        for i in range(self.n(6)):
+            if random.random() < 0.5:
+                y = random.uniform(ROOM.top + 30, ROOM.bottom - 30)
+                beam(run, (ROOM.left, y), 0.0, ROOM.w, 34, self.dmg, 0.35, 0.7, GOLD)
+            else:
+                x = random.uniform(ROOM.left + 30, ROOM.right - 30)
+                beam(run, (x, ROOM.top), math.pi / 2, ROOM.h, 34, self.dmg, 0.35, 0.7, GOLD)
+            yield 0.22
+        yield 0.6
+
+
+def midas_touch(self, run):
+    self.vel = V()
+    self.state = "windup"
+    run.fx.ring(self.pos, 450, GOLD, 0.6)
+    yield 0.6
+    self.state = "idle"
+    n = 0
+    for bl in list(run.bullets):
+        if bl.owner == "player" and bl.alive and bl.pos.distance_to(self.pos) < 450 and n < 40:
+            bl.alive = False
+            n += 1
+            p = run.target_player(bl.pos)
+            if p is not None:
+                a = math.atan2(p.pos.y - bl.pos.y, p.pos.x - bl.pos.x)
+                self.shoot_from(bl.pos, a, 300, size=8, color=GOLD, kind="coin")
+    run.fx.text(self.pos - V(0, 120), "MIDAS TOUCH", GOLD, 34, 1.2)
+    self.ring(self.n(20), 220, 0, color=GOLD, kind="coin")
+    run.sound.play("coin", pos=self.pos)
+    yield 0.8
+
+
+def jackpot(self, run):
+    syms = random.choice([("7", "7", "7"), ("$", "$", "$"), ("7", "$", "7")])
+    for i, s in enumerate(syms):
+        run.fx.text(self.pos + V(-50 + 50 * i, -130), s, GOLD, 52, 1.6)
+        run.sound.play("slots", pos=self.pos)
+        yield 0.3
+    picks = ["coin_shower", "gold_bars", "midas_touch"]
+    if syms == ("7", "7", "7"):
+        picks = ["coin_shower", "coin_shower", "gold_bars"]
+    old = self.rage
+    self.rage = old * 1.4
+    for a in random.sample(picks, 2):
+        yield from getattr(self, "atk_" + a)(run)
+    self.rage = old
+
+
+# ======================================================================= BLACKJACK DEALER
+def hit_or_stand(self, run):
+    for w in range(3):
+        for i in range(9):
+            x = ROOM.left + (i + 0.5) * ROOM.w / 9
+            b = self.shoot_from((x, ROOM.top + 10), math.pi / 2, 120, size=8, kind="card")
+            b.delay = 0.7 + i * 0.04
+        run.sound.play("slots", pos=self.pos)
+        yield 1.0
+
+
+def roulette(self, run):
+    for w in range(3):
+        n = 36
+        gap = random.randrange(n)
+        spin = random.choice([-0.5, 0.5])
+        for i in range(n):
+            if (i - gap) % n < 4:
+                continue
+            b = self.shoot(TAU * i / n, 180, size=7, color=(220, 40, 60) if i % 2 else (30, 30, 30))
+            b.spin = spin
+        run.sound.play("slots", pos=self.pos)
+        yield 0.9
+
+
+def bust(self, run):
+    p = random.choice(targets(run))
+    pts = [p.pos + vec_from_angle(random.uniform(0, TAU) + TAU * i / 3, 200) for i in range(3)]
+    for q in pts:
+        run.fx.ring(q, 60, (220, 40, 60), 0.8)
+        run.fx.text(q - V(0, 40), "21", (255, 255, 255), 36, 0.8)
+    yield 0.85
+    for q in pts:
+        for i in range(21):
+            self.shoot_from(q, TAU * i / 21, 230, size=7, color=(220, 40, 60))
+    run.sound.play("explode", pos=self.pos)
+    run.fx.add_shake(6)
+    yield 0.6
+
+
+ATTACKS = dict(bulldoze=bulldoze, quake=quake, desk_toss=desk_toss, roar=roar, stomp_chain=stomp_chain,
+               fireball_bounce=fireball_bounce, coin_rain=coin_rain, shell_kick=shell_kick, pipe_warp=pipe_warp,
+               ground_pound=ground_pound, clone_army=clone_army, spiral_arms=spiral_arms, swap_dash=swap_dash,
+               david_wall=david_wall, briefcase=briefcase, stock_crash=stock_crash, contract=contract,
+               tie_whip=tie_whip, chalk_board=chalk_board, pop_quiz=pop_quiz, chalk_spray=chalk_spray,
+               summon_students=summon_students, icicle_rain=icicle_rain, freeze_field=freeze_field,
+               board_meeting=board_meeting, memo_storm=memo_storm, executive_order=executive_order, hire=hire,
+               gold_bars=gold_bars, midas_touch=midas_touch, jackpot=jackpot, hit_or_stand=hit_or_stand,
+               roulette=roulette, bust=bust)

@@ -31,7 +31,7 @@ ACHIEVEMENTS = [
     ("b_arnoud", "Breukelen Point", "Defeat Arnoud van Breukelen", "Everyoen/Arnoud van Breukelen",
      _boss("arnoud"), None),
     ("b_golden", "All That Glitters", "Defeat Golden Arnoud", "Random shit/Golden Arnoud", _boss("golden"), None),
-    ("b_ali", "I'll Never Forget This", "Defeat ALI SHALILEH - ENRAGED", "Final/Ali Enraged", _boss("ali_final"),
+    ("b_ali", "Alles Is Yours", "Defeat ALI SHALILEH - ENRAGED", "Final/Ali Enraged", _boss("ali_final"),
      None),
     ("b_dealer", "The House Loses", "Defeat the Blackjack Dealer", "Random shit/Blackjack Dealer", _boss("dealer"),
      None),

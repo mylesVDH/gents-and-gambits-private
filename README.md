@@ -63,11 +63,14 @@ mute button.
   floor art done, its enemies/boss are placeholders for now), The Golden Vault. Every subfloor ends in a boss, so
   you beat **3 bosses per floor** (F1-1 -> F1-2 -> F1-3 -> F2-1 ...). Difficulty rises with depth, not with time.
 - ~40 enemy types, 5 elite affixes, 10 bosses (incl. the new standalone **Maikel-Blaas** and the secret Blackjack Dealer)
-- **Final boss: ALI SHALILEH - ENRAGED.** After Golden Arnoud (F5-3) it is "6:00 AM": you face him in a quiet
-  school hallway, he says his lines, then **enrages** - the room transforms into his arena (pulsing red, grid,
-  cracks, embers, his face looming in the floor; it gets worse every phase) and his boss tune from
-  *Five Nights at SWD4* kicks in. A normal shoot-him fight using his SWD4 attack set across 5 phases
-  (ties, doors, rulers, crush walls, eyes, tiles, bolts, crumble, FALL., FUTILE., pizza cutter, blasters, zone...).
+- **Final boss: ALI SHALILEH - ENRAGED**, the owner of ALLES, waiting at the heart of the Golden Vault after
+  F5-3. He talks, then **enrages**: the Vault transforms into his arena (pulsing red, grid, cracks, embers, his face
+  looming in the floor; worse every phase) and his boss tune kicks in. 5 phases of attacks (ties, doors, rulers,
+  crush walls, eyes, tiles, bolts, crumble, FALL., FUTILE., pizza cutter, blasters, zone...).
+- **Every enemy and boss is unique:** each of the 39 enemies has its own behaviour (lunger, drive-by, homework
+  papers, coal lobs, pinball toilet, boomerang rings, slasher, cannonballs, royal decree, burrowing sack,
+  searchlight lighthouse, ...) and every boss has its own attacks and way of approaching (Marcel bulldozes,
+  David van Ginkel circles, Ali Shalileh kites, Golden Arnoud hovers, the Dealer blinks between tables...).
 - **Enemy index** (everything you've encountered, with kill counts) and **29 achievements**
 - Hades-style meta progression: essence, the Mirror of Alles, character unlocks
 - HUD top-right shows your depth (e.g. **F2-3**) with a pip for every subfloor of the run

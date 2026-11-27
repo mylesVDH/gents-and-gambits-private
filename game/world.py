@@ -91,7 +91,7 @@ class World:
 
     def portal_label(self):
         if self.is_final_floor() and self.sub >= C.SUBFLOORS - 1:
-            return "It's almost 6:00 AM... go home"
+            return "Enter the heart of the Vault"
         if self.sub < C.SUBFLOORS - 1:
             return f"Descend to Sub {self.sub + 2} of {C.SUBFLOORS}"
         return f"Descend to {C.FLOORS[self.floor_idx + 1]['name']}"

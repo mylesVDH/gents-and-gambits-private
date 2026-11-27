@@ -147,6 +147,9 @@ class Enemy:
         if self.elite_shield < self.max_elite_shield and self.since_hit > 3:
             self.elite_shield = min(self.max_elite_shield, self.elite_shield + self.max_elite_shield * 0.3 * dt)
         slow = 0.55 if self.chill_t > 0 else 1.0
+        if getattr(self, "haste", 0) > 0:  # rallied by a David
+            self.haste -= dt
+            slow *= 1.35
         if self.stun_t > 0:
             self.stun_t -= dt
             self.vel *= 0.8
@@ -441,6 +444,9 @@ class Enemy:
 
     # ------------------------------------------------------------------ death
     def on_death(self, run):
+        from .ai_unique import DEATH
+        if self.ai in DEATH:
+            DEATH[self.ai](self, run)
         if self.ai == "splitter" and not self.minion:
             for i in range(2):
                 p = self.pos + V(-25 + 50 * i, 0)
@@ -493,7 +499,7 @@ class Enemy:
             end = self.pos + vec_from_angle(self.lock_ang, 1400)
             col = (255, 60, 60) if self.st > 0.6 else (255, 140, 140)
             pygame.draw.line(surf, col, (x, y - self.height * 0.35), (end.x + off[0], end.y + off[1]), 1)
-        if self.state == "windup" and self.ai in ("charger", "brute"):
+        if self.state == "windup" and self.ai in ("charger", "brute", "lunger", "pinball", "slasher", "zoomies"):
             end = self.pos + vec_from_angle(self.lock_ang, 220)
             pygame.draw.line(surf, (255, 200, 80), (x, y), (end.x + off[0], end.y + off[1]), 3)
         if self.state == "air":
@@ -564,19 +570,14 @@ class Boss(Enemy):
             self.gen = None
             self.wait = 1.0
         if self.gen is None:
-            # idle movement between attacks
-            self.move_t -= dt
-            if self.move_t <= 0:
-                self.move_t = random.uniform(0.8, 1.6)
-                self.target = random_room_point(140, self.tpos(), 260, ())
-            d = self.target - self.pos
-            if d.length() > 10:
-                self.steer(d.normalize() * self.speed, dt, 4)
-            else:
-                self.vel *= 0.9
+            # idle movement between attacks: every boss has its own way of approaching
+            from .boss_moves import MOVES
+            MOVES.get(self.bd.get("move", "wander"), MOVES["wander"])(self, dt, run)
             self.wait -= dt * self.rage
             if self.wait <= 0:
-                atk = random.choice(self.attacks)
+                choices = [a for a in self.attacks if a != getattr(self, "last_atk", None)] or self.attacks
+                atk = random.choice(choices)
+                self.last_atk = atk
                 self.gen = getattr(self, "atk_" + atk)(run)
                 self.gen_wait = 0.0
         else:
@@ -774,3 +775,15 @@ class Boss(Enemy):
         if self.state == "windup" and self.spawn_t <= 0:
             end = self.pos + vec_from_angle(self.lock_ang, 400)
             pygame.draw.line(surf, (255, 90, 90), self.pos + off, end + off, 3)
+
+
+# ---------------------------------------------------------------- unique behaviours (game/ai_unique.py)
+from .ai_unique import AI as _AI, HELPERS as _HELPERS  # noqa: E402
+for _name, _fn in _AI.items():
+    setattr(Enemy, "ai_" + _name, _fn)
+for _name, _fn in _HELPERS.items():
+    setattr(Enemy, _name, _fn)
+
+from .boss_moves import ATTACKS as _ATTACKS  # noqa: E402
+for _name, _fn in _ATTACKS.items():
+    setattr(Boss, "atk_" + _name, _fn)

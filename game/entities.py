@@ -9,6 +9,12 @@ from . import content as C
 
 # ============================================================================ bullets
 class Bullet:
+    spin = 0.0     # rad/s: curving bullets
+    rev = 0.0      # seconds until the bullet reverses (boomerang)
+    split = 0      # enemy bullets: shrapnel count when it dies
+    lob = None     # [from, to, t, T, arc]: lobbed projectile, lands at "to"
+    haz = None     # (radius, dps, life, kind, color): hazard left where a lob lands
+
     def __init__(self, pos, vel, dmg, owner, color, size=6, rng=800, pierce=0, bounce=0, homing=0.0,
                  explode=0, crit=False, burn=0, chill=0, chain=0, proc=1.0, streak=False, fade=False,
                  kind=None, delay=0.0, ghost=False, knock=0, src=None):
@@ -42,7 +48,23 @@ class Bullet:
 
     def update(self, dt, run):
         self.t += dt
-        if self.kind == "card" and self.delay > 0:
+        if self.lob is not None:
+            fr, to, t, T, arc = self.lob
+            t += dt
+            self.lob[2] = t
+            k = min(1.0, t / T)
+            self.pos = fr.lerp(to, k)
+            self.z = math.sin(k * math.pi) * arc
+            if k >= 1:
+                self.lob = None
+                self.die(run)
+            return
+        if self.spin:
+            self.vel.rotate_ip_rad(self.spin * dt)
+        if self.rev and self.t >= self.rev:
+            self.rev = 0.0
+            self.vel *= -1
+            self.range = max(self.range, 1200)
             self.delay -= dt
             self.vel *= max(0.0, 1 - 6 * dt)
             if self.delay <= 0:
@@ -112,6 +134,14 @@ class Bullet:
                 run.explode(self.pos, self.explode, self.dmg, "enemy", (255, 80, 120))
         else:
             run.fx.burst(self.pos, self.color, 3, 90, 0.2, 2)
+        if self.owner == "enemy" and self.split:
+            for i in range(self.split):
+                a = math.tau * i / self.split + random.uniform(-0.1, 0.1)
+                run.bullets.append(Bullet(self.pos, vec_from_angle(a, 220 * run.enemy_bullet_speed()),
+                                          self.dmg * 0.7, "enemy", self.color, max(4, self.size - 4), 900))
+        if self.haz is not None:
+            r, dps, life, kind, col = self.haz
+            run.hazards.append(Hazard(self.pos, r, dps, life, "enemy", kind, col))
 
     def draw(self, surf, off):
         x, y = self.pos.x + off[0], self.pos.y + off[1]
@@ -128,6 +158,10 @@ class Bullet:
                 pygame.draw.circle(surf, self.color, (int(x), int(y)), s)
                 pygame.draw.circle(surf, WHITE, (int(x), int(y)), max(1, s // 2))
         else:
+            z = getattr(self, "z", 0) if self.lob is not None else 0
+            if z:
+                pygame.draw.ellipse(surf, (0, 0, 0), (x - self.size, y - self.size * 0.4, self.size * 2, self.size * 0.8))
+                y -= z
             if self.kind == "coin":
                 pygame.draw.circle(surf, (120, 80, 0), (int(x), int(y)), self.size + 2)
                 pygame.draw.circle(surf, GOLD, (int(x), int(y)), self.size)
@@ -211,6 +245,7 @@ class Pickup:
 # ============================================================================ hazards
 class Hazard:
     """Ground effect. side 'enemy' hurts players, 'player' hurts enemies."""
+    grow = 0.0  # px/s radius growth (clouds)
 
     def __init__(self, pos, radius, dps, life, side, kind="fire", color=(255, 120, 40), fuse=0.0, burst=0,
                  src=None):
@@ -238,6 +273,8 @@ class Hazard:
         if self.life <= 0:
             self.alive = False
             return
+        if self.grow:
+            self.radius += self.grow * dt
         self.tick -= dt
         if self.tick <= 0:
             self.tick = 0.25

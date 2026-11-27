@@ -172,7 +172,7 @@ class Run(World):
             p.dash_t = 0
 
     def start_final(self):
-        """6:00 AM. Ali Shalileh blocks the exit. A normal boss room that turns into his arena."""
+        """The heart of the Vault: Ali Shalileh, owner of ALLES. A boss room that turns into his arena."""
         from .finalboss import AliEngine
         from .dungeon import Room
         self.clear_transients()

@@ -98,7 +98,7 @@ def draw_hud(surf, run):
     lab = run.diff_label()
     dr = pygame.Rect(W - 258, 6, 250, 62)
     panel(surf, dr, 230, lab[2])
-    depth = "6:00 AM" if in_final else run.depth_text()
+    depth = "FINAL" if in_final else run.depth_text()
     draw_text(surf, f_big, depth, (dr.x + 12, dr.y + 7), TEXT)
     draw_text(surf, f_med, lab[1], (dr.right - 12, dr.y + 10), lab[2], "topright")
     # progress pips: every subfloor of every floor
