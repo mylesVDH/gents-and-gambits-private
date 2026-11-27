@@ -117,9 +117,79 @@ teleport + chirp; kill sounds.
 - Targeting rule (switch every 2 attacks) maps nicely onto co-op; [CS] attacks = per-player copies.
 - Phase 2 at 50 % HP instead of gift progress (gifts are out of this game).
 
+## 10. Attack order and dodge mechanics - Chicken854's guide (5:00 to end)
+
+Source: "The only Celestial Guide YOU'LL ever NEED!" (Chicken854, 18:17), narration captured from the
+auto-generated English captions from 5:00 to the end, plus the author's pinned comment listing every rotation.
+**Limitation:** the browser pane was too narrow to read video frames, so the visual details below come from
+the narration and the wiki, not from watching the gameplay frames. The author also notes some info may be outdated
+after class buffs/nerfs. Some community names differ from the wiki's attack names.
+
+### Community terms
+
+| Term | Meaning |
+|---|---|
+| **Void implosions** ("vimps") | A recurring filler attack between the named ones. *(inference)* This is the wiki's "spheres around the target that explode outward into spikes" (BOOM.-style orbs); the guide never shows a name card for it. |
+| **PC / Pizza Cutter** | Rotating beam lines (the wiki's CUTTER.); "mini PC" = smaller cutters on non-targets. |
+| **Super Pizza Cutter** | Phase 2 version (the wiki's Triple Pizza Cutter: three giant swords plus beams). |
+| **D & F** | Daggers & Fall: SILENCE.-style orbiting daggers followed by FALL. beams. |
+| **Bitter 3 stars** | Phase 2 BITTER.: three asterisk lines, x3, then the volley. |
+| **360 Death in Bloom** | Phase 2 spinning DEATH IN BLOOM. (full-circle sweep). |
+| Parentheses | What players who are NOT targeted get during that attack. |
+
+### Phase cues
+
+- She shows an **indicator and plays an audio cue** whenever she changes phase. During her phase-change
+  animation it is "safe to greed" (no attacks).
+- Phases: **1** (start) -> **1.2** at 20 % of the level's objective -> **1.6** at 66 % -> **2** at 100 %.
+
+### Exact rotations (pinned comment; non-targeted variant in parentheses)
+
+- **Phase 1:** Fall, void implosions, Pizza Cutter, Crumble, void implosions, Fall, Pizza Cutter, Crumble, then repeat.
+- **Phase 1.2:** Futile (3x mini PC), void implosion, Fall, Crumble, void implosions, Pizza Cutter,
+  Bitter (2x Crumble), void implosions, Cease, then repeat.
+- **Phase 1.6:** Death in Bloom, void implosions, Futile (Fall), Cease, Pizza Cutter with Crumble circles,
+  void implosions, Bitter (2x Crumble), beams, void implosions, Futile (3x mini PC), Cease,
+  Pizza Cutter with Crumble circles, Bitter (Fall), void implosions, then repeat.
+- **Phase 2:** Futile (D&F), void implosions, Super Pizza Cutter, Cease, Bitter (Fall),
+  Dagger & Beam Super Pizza Cutter Crumble, void implosion, Futile (4x Crumble), Cease, Super Pizza Cutter,
+  Bitter 3 stars, IMMEDIATE Futile (D&F), Cease, Death in Bloom with Crumble, Futile (D&F), void implosion,
+  Super Pizza Cutter, Cease, Bitter (Fall), void implosions & Dagger, 360 Death in Bloom & Crumbles & Futile,
+  Cease, Bitter 3 stars, Death in Bloom & Crumbles, then repeat.
+- Phase 2 landmarks: the first **Dagger Pizza Cutter** comes right after the first **Bitter**;
+  the **360 Death in Bloom** comes after the **fourth void implosion**.
+
+### How each attack behaves (narration)
+
+| Attack | Mechanic | Dodge |
+|---|---|---|
+| **Void implosions** | Recurring hazards around you. | Keep track of them; they shape your route. You can greed a little while watching for them. |
+| **Crumble** | Circles that chase or settle near you, then beams fall on them. Phase 1.6+ Crumble circles are bigger and faster than the cutter lines. | Don't greed. Commit to one opening and don't reverse your movement. Read the Crumble circles first, then the lines. |
+| **Pizza Cutter (phase 1)** | **Spawn position can be manipulated.** If she targets you right before it spawns, it appears relative to her and you. | Pull it to where platforms are easy to walk. Check debris first, then the beams; follow the beams' rotation direction. If she isn't on you, stay at medium range. |
+| **Super Pizza Cutter** | Memorize when it comes; also manipulable. | Run away from her to gain distance (unless you can i-frame through it). Read the Crumbles first, then pick a path between the lines. |
+| **Daggers + beams + Pizza Cutter** (phase-2 combo) | Hardest attack. Daggers lock and fire straight, while beams track you between hits. | Walk away from her so the daggers fly straight in front of you, then sidestep left or right. Every hit: Crumbles first, then cutter lines; keep moving away. |
+| **Futile** | **Aims where you are going** (prioritizes your movement direction, e.g. upward if you're rising). Works like a pizza cutter you can steer. | Counter-strafe: reverse direction once it commits (rise, then drop, then rise again). Non-target in phase 1 = dodge like pizza cutters; in phase 2 = dodge like Crumble. |
+| **Daggers & Fall** | Daggers circle you, activate and aim, then Fall beams follow shortly. | Keep moving until the daggers activate, then strafe away from them. For Fall: change height or keep moving. |
+| **Bitter** | Rotating star formations. Non-target = treat as Crumble. | Commit to one direction and don't contradict yourself. "Bitter 3 stars": read Bitter first, then find an opening; a **Futile follows immediately**. |
+| **Cease** | **Lines are placed based on where you are facing and moving**, so they block your path; giant Crumble circles sit underneath. | Gain height, then drop. For the circles underneath, **keep moving forward and they won't hit you**; walking also works. |
+| **Death in Bloom** | Its indicator points at the targeted player. In phase 2 Crumbles spawn with it. | If targeted, take it slow; otherwise greed but watch for players dragging it past you. |
+| **360 Death in Bloom** | Full-circle sweep, plus Daggers & Fall on you, Crumbles and Futile; a **Cease hits when it ends**. | Be above or below her before the beam reaches you, dodge the daggers and Fall, then find the Cease opening. |
+
+### Takeaways for an ALLES OR NOTHING Void boss *(inference)*
+
+- **Mechanics to copy:**
+  - **Cease** places lines ahead of your heading. In a top-down game: put warning lines across the player's
+    velocity vector, and make the zone under you hit only players who stop.
+  - **Futile** leads its target based on movement, like our enemy `aim(lead=...)`.
+  - **Pizza Cutter** spawns relative to the boss and its target.
+- **Structure:** a fixed, memorizable rotation per phase, with "void implosion" filler between named attacks. Phase
+  changes at HP thresholds (1.2 / 1.6 / 2 at 80 / 34 / 0 % "objective"), each signalled by a safe animation and audio cue.
+- **Co-op:** non-targeted players get their own lighter version of each attack (the parenthesized variants).
+
 ## Sources
 
 - Official wiki: https://nullscape.wiki/The_Celestial , https://nullscape.wiki/Palettes , https://nullscape.wiki/Hollow_Tiles
 - Villains Wiki: https://villains.fandom.com/wiki/The_Celestial
 - NamuWiki (enemy list, footnotes on Cutter / poems / Catalyst): https://en.namu.wiki/w/Nullscape/%EC%A0%81
-- Video guides: https://www.youtube.com/watch?v=G7MkOJFZi2M , https://www.youtube.com/watch?v=ZAKMuISDY7Y
+- Video guides: https://www.youtube.com/watch?v=G7MkOJFZi2M (Chicken854, narration 5:00-18:17 + pinned comment
+  with all rotations), https://www.youtube.com/watch?v=ZAKMuISDY7Y
