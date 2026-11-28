@@ -716,10 +716,8 @@ class LobbyScene(MenuScene):
             if e.unicode and e.unicode.isdigit():
                 self.code = (self.code + e.unicode)[-4:]
                 if self.code == self.CHEAT_CODE:
-                    self.cheats_open = True
                     self.code = ""
-                    self.app.sound.play("achievement")
-                    self.app.tracker.event("cheat_menu")
+                    self.open_cheats()
             elif e.key in (pygame.K_LEFT, pygame.K_a):
                 self.pick((self.sel - 1) % len(C.CHARACTERS))
             elif e.key in (pygame.K_RIGHT, pygame.K_d):
@@ -766,6 +764,15 @@ class LobbyScene(MenuScene):
         except Exception:
             pass
 
+    def open_cheats(self):
+        """The cheat menu: the CHEATS button in the header, or typing 2018 in the lobby."""
+        if self.cheats_open:
+            self.cheats_open = False
+            return
+        self.cheats_open = True
+        self.app.sound.play("achievement")
+        self.app.tracker.event("cheat_menu")
+
     def draw(self, surf):
         self.bg.draw(surf)
         self.ui.begin()
@@ -787,9 +794,12 @@ class LobbyScene(MenuScene):
         set_x = W - 32 - 140
         self.ui.button(surf, pygame.Rect(set_x, 26, 140, 44), "SETTINGS",
                        lambda: self.app.set_scene(SettingsScene(self.app, self)), size=21)
+        cheat_x = set_x - 10 - 104
+        self.ui.button(surf, pygame.Rect(cheat_x, 26, 104, 44), "CHEATS", self.open_cheats, size=20,
+                       accent=T.RED, color=T.RED, selected=self.cheats_open)
         can = s.mode != "client"
-        widths = [70, 92, 70, 92]
-        x = set_x - 18 - sum(widths) - 6 * 3
+        widths = [64, 84, 64, 84]
+        x = cheat_x - 14 - sum(widths) - 6 * 3
         T.text(surf, T.body(13), "DIFFICULTY", (x - 12, 48), T.MUTED, "midright")
         for i, d in enumerate(C.DIFFICULTIES):
             col = T.DIFF_COLORS[i % len(T.DIFF_COLORS)]
