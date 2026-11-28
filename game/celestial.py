@@ -956,25 +956,48 @@ class CelestialEngine(AliEngine):
     DIB_FIRE = 13.0
 
     def a_DIB(self, crumble=False):
-        """DEATH IN BLOOM. - charges for as long as its charge sound, then a massive beam that chases the target
-        for as long as its firing sound."""
+        """DEATH IN BLOOM. - she floats to the middle and blooms. The chasing beam charges for as long as its charge
+        sound, then hunts the target for as long as its firing sound, turning faster and faster. Four petal beams
+        open with it and turn slowly round her; halfway through, four more open the other way. FALL strikes from her
+        every few seconds while it fires."""
         yield from self.float_to(ROOM.center)  # she floats to the middle of the arena and blooms from there
         tg = self.tgt_pt()
+        if tg is None:
+            return
         self.play("FinalSwing", 0.6, then="Idle")
         self.snd("Death_in_Bloom_Charge", 0.2)
         bx, by = self.bpos()
-        o = self.ray_px(bx, by, math.atan2(tg["y"] - by, tg["x"] - bx), 76, self.DIB_CHARGE, self.DIB_FIRE, "p",
+        aim = math.atan2(tg["y"] - by, tg["x"] - bx)
+        o = self.ray_px(bx, by, aim, 76, self.DIB_CHARGE, self.DIB_FIRE, "p",
                         trk=tg.p.pid, fb=1)  # two-sided: it runs straight through her both ways
         o["tact"], o["turn"] = 1, 0.42
+        spin = random.choice([-1, 1])
+        for k in range(4):  # the first petals: shown during the charge, then they turn slowly round her
+            self.ray_px(bx, by, aim + (k + 0.5) * TAU / 4, 30, self.DIB_CHARGE, self.DIB_FIRE, "p", one=True,
+                        rot=spin * 0.32, wr=0.15)
         yield self.DIB_CHARGE
         self.snd("Death_in_Bloom_Firing", 0.2)
         self.run.fx.add_shake(10)
-        t = 0.0
+        t, next_fall, bloomed = 0.0, 1.6, False
         while t < self.DIB_FIRE:
+            o["turn"] = 0.42 + 0.6 * t / self.DIB_FIRE  # it hunts faster and faster
+            if t >= next_fall:  # FALL from her while the beam hunts
+                h = self.tgt_pt()
+                if h is not None:
+                    self.spawn(self.fall_on(h, final=False, count=1))
+                next_fall += 3.0
+            if not bloomed and t >= self.DIB_FIRE * 0.5:  # the flower opens fully: four more petals, other way
+                bloomed = True
+                left = self.DIB_FIRE - t
+                for k in range(4):
+                    self.ray_px(bx, by, aim + k * TAU / 4 + t * spin * 0.32, 30, 0.9, left - 0.9, "p", one=True,
+                                rot=-spin * 0.4, wr=0.2)
+                self.snd("Scream_Variation_2", 0.5)
+                self.run.fx.ring(V(bx, by), 260, PINK, 0.6)
             if crumble and t % 4.5 < 0.05:  # crumbles keep coming while the beam hunts you
                 for h in self.everyone():
                     self.spawn(self.crumble_on(h, 6, 2.4))
-            step = min(0.5, self.DIB_FIRE - t)
+            step = min(0.25, self.DIB_FIRE - t)
             yield step
             t += step
         yield from self.float_to()  # and floats back up to her usual spot
