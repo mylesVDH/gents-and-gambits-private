@@ -658,7 +658,8 @@ class CelestialEngine(AliEngine):
             a = self.T * 1.5 + k * math.pi / 2
             pygame.draw.line(surf, PINK, (x + math.cos(a) * (r - 8), y - 14 + math.sin(a) * (r - 8)),
                              (x + math.cos(a) * (r + 8), y - 14 + math.sin(a) * (r + 8)), 3)
-        f = pygame.font.Font(None, 22)
+        from .i18n import make_font
+        f = make_font(None, 22)
         img = f.render("STAND-IN", True, (255, 200, 240))
         surf.blit(img, img.get_rect(midtop=(x, y + 22)))
 

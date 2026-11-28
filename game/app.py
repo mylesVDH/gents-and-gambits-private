@@ -24,6 +24,10 @@ class App:
         self._fullscreen = bool(self.meta.settings.get("fullscreen"))
         self.clock = pygame.time.Clock()
         self.assets = Assets()
+        from . import i18n
+        lang = os.environ.get("GG_LANG") or self.meta.settings.get("lang", "en")  # GG_LANG: tests
+        i18n.load(lang)  # the chosen language
+        self.meta.settings["lang"] = lang
         self.sound = Audio(self.meta.settings)
         if os.path.exists(FINAL_MUSIC):
             self.sound.music_ready["final"] = FINAL_MUSIC
@@ -51,6 +55,9 @@ class App:
 
     def apply_settings(self):
         s = self.meta.settings
+        from . import i18n
+        if s.get("lang", "en") != i18n.LANG:
+            i18n.load(s.get("lang", "en"))
         want = bool(s.get("fullscreen"))
         if want != self._fullscreen:
             self._fullscreen = want

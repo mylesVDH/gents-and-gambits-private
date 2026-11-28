@@ -515,9 +515,15 @@ def draw_item_icon(surf, assets, item_id, center, size=40, kind="item"):
         img = assets.token(d["icon"], int(size * 0.85))
         surf.blit(img, img.get_rect(center=r.center))
     else:
-        words = d["name"].replace("'", "").split()
-        txt = "".join(w[0] for w in words[:2]).upper()
-        f = assets.font(int(size * 0.62), True)
+        from .i18n import tr, has_cjk
+        name = tr(d["name"])
+        if has_cjk(name):  # Chinese: the first two characters of the name
+            txt = name[:2]
+            f = assets.font(int(size * 0.5), True)
+        else:
+            words = d["name"].replace("'", "").split()
+            txt = "".join(w[0] for w in words[:2]).upper()
+            f = assets.font(int(size * 0.62), True)
         draw_text(surf, f, txt, r.center, col, anchor="center")
 
 

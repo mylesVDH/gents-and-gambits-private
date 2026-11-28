@@ -1504,6 +1504,12 @@ class SettingsScene(MenuScene):
                            lambda v: self.set("fullscreen", v), "Fullscreen")
             self.ui.cycle(surf, pygame.Rect(x, r.y + 250, w, 40), [47474, 47475, 47476, 27015, 7777], st["port"],
                           lambda v: self.set("port", v), "Network port (host & join)")
+            from . import i18n
+            self.ui.cycle(surf, pygame.Rect(r.centerx + 20, r.y + 70, w, 40), list(i18n.LANGS), st.get("lang", "en"),
+                          lambda v: self.set("lang", v), "Language", dict(i18n.LANGS))
+            if not i18n.cjk_available():
+                T.text(surf, T.body(13), "No Chinese font found on this computer.", (r.centerx + 20, r.y + 118),
+                       T.ORANGE)
             # reset progress: two clicks within 3 s
             T.caps(surf, "PROGRESS", (x, r.y + 330), T.MUTED, 13)
             T.text(surf, T.body(14), "Wipes essence, upgrades, unlocked characters, trophies, the index and run "

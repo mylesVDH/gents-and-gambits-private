@@ -98,16 +98,5 @@ def draw_text(surf, font, text, pos, color=(255, 255, 255), anchor="topleft", sh
 
 
 def wrap_text(font, text, width):
-    words = text.split()
-    lines, cur = [], ""
-    for w in words:
-        t = (cur + " " + w).strip()
-        if font.size(t)[0] <= width:
-            cur = t
-        else:
-            if cur:
-                lines.append(cur)
-            cur = w
-    if cur:
-        lines.append(cur)
-    return lines
+    from .i18n import wrap
+    return wrap(font, text, width)

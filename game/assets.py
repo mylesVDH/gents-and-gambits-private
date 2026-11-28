@@ -9,14 +9,15 @@ class Assets:
         self._raw = {}
         self._scaled = {}
         self._fonts = {}
+        from .i18n import on_change
+        on_change(self._fonts.clear)
 
     # ---------------------------------------------------------------- fonts
     def font(self, size, bold=False):
         key = (size, bold)
         if key not in self._fonts:
-            f = pygame.font.Font(None, size)
-            f.set_bold(bold)
-            self._fonts[key] = f
+            from .i18n import make_font
+            self._fonts[key] = make_font(None, size, bold)
         return self._fonts[key]
 
     # -------------------------------------------------------------- sprites

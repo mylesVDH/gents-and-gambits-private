@@ -123,6 +123,8 @@ class UI:
         idx = options.index(current) if current in options else 0
         name = (names or {}).get(current, str(current)) if names else str(current)
         f = a.font(22, True)
+        from .i18n import tr
+        name = tr(name)
         while f.size(name)[0] > box.width - 70 and len(name) > 4:
             name = name[:-2]
         draw_text(surf, f, name, box.center, ACCENT, "center")
@@ -441,13 +443,19 @@ class Chat:
         for name, text, col, t in reversed(shown):
             alpha = 255 if (self.typing or not fade) else int(255 * max(0, min(1, (9 - (now - t)) / 1.5)))
             full = f"{name}: {text}" if name else text
-            for line in reversed(wrap_text(f, full, rect.width - 20)):
+            from .i18n import verbatim, tr
+            if not name:  # system lines are the game's own text
+                full = tr(full)
+            with verbatim():  # what players typed stays as typed
+                lines = wrap_text(f, full, rect.width - 20)
+            for line in reversed(lines):
                 y -= 19
                 if y < rect.y + 4:
                     break
-                img = f.render(line, True, col)
+                with verbatim():
+                    img = f.render(line, True, col)
+                    sh = f.render(line, True, (0, 0, 0))
                 img.set_alpha(alpha)
-                sh = f.render(line, True, (0, 0, 0))
                 sh.set_alpha(alpha)
                 surf.blit(sh, (rect.x + 11, y + 1))
                 surf.blit(img, (rect.x + 10, y))

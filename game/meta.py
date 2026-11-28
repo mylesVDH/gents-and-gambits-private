@@ -18,6 +18,7 @@ DEFAULT_SETTINGS = dict(
     mute_all_voice=False,
     screen_shake=True,
     damage_numbers=True,
+    lang="en",              # en | zh
     fullscreen=False,
     last_host="127.0.0.1",
     port=47474,

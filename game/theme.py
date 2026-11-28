@@ -6,6 +6,7 @@ accent, a condensed display face for headings (Bahnschrift, like Chakra Petch) a
 """
 import os
 import pygame
+from . import i18n
 
 # ---------------------------------------------------------------- palette
 BG = (14, 10, 20)
@@ -64,11 +65,9 @@ def display(size, bold=True):
     key = ("d", size, bold)
     if key not in _cache:
         if _DISPLAY:
-            f = pygame.font.Font(_DISPLAY, size)
-            f.set_bold(bold)
+            f = i18n.make_font(_DISPLAY, size, bold, "bold")
         else:
-            f = pygame.font.Font(None, int(size * 1.35))
-            f.set_bold(bold)
+            f = i18n.make_font(None, int(size * 1.35), bold, "bold")
         _cache[key] = f
     return _cache[key]
 
@@ -80,10 +79,9 @@ def body(size, semi=False):
     if key not in _cache:
         p = _BODY_SEMI if semi else _BODY
         if p:
-            f = pygame.font.Font(p, size)
+            f = i18n.make_font(p, size, False, "bold" if semi else "regular")
         else:
-            f = pygame.font.Font(None, int(size * 1.35))
-            f.set_bold(semi)
+            f = i18n.make_font(None, int(size * 1.35), semi, "bold" if semi else "regular")
         _cache[key] = f
     return _cache[key]
 
@@ -102,7 +100,9 @@ def caps(surf, s, pos, col=MUTED, size=14, spacing=0.16, anchor="topleft", font=
     """Spaced-out small caps heading (SQUAD · 4 / 8)."""
     f = font or display(size, True)
     gap = max(1, int(size * spacing))
-    glyphs = [f.render(ch, True, col) for ch in str(s).upper()]
+    s = i18n.tr(str(s))
+    with i18n.quiet():
+        glyphs = [f.render(ch, True, col) for ch in s.upper()]
     w = sum(g.get_width() for g in glyphs) + gap * max(0, len(glyphs) - 1)
     h = f.get_height()
     r = pygame.Rect(0, 0, w, h)
@@ -214,7 +214,7 @@ def portrait(assets, key, size, circle=False):
 
 def fit(font, s, width):
     """Trim text with an ellipsis so it fits in `width` px."""
-    s = str(s)
+    s = i18n.tr(str(s))
     if font.size(s)[0] <= width:
         return s
     while len(s) > 1 and font.size(s + "…")[0] > width:
@@ -223,15 +223,4 @@ def fit(font, s, width):
 
 
 def wrap(font, s, width):
-    words = str(s).split()
-    lines, cur = [], ""
-    for w in words:
-        t = (cur + " " + w).strip()
-        if font.size(t)[0] <= width or not cur:
-            cur = t
-        else:
-            lines.append(cur)
-            cur = w
-    if cur:
-        lines.append(cur)
-    return lines
+    return i18n.wrap(font, s, width)
