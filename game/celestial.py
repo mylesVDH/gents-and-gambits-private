@@ -1153,22 +1153,18 @@ class CelestialEngine(AliEngine):
             base = random.uniform(0, math.pi)
             spin = [self.ray_px(x, y, base + i * math.pi / 3, 26, self.MEMORY_SPIN, 0.05, "p", rot=rot, ease=1, nd=1,
                                 q=1) for i in range(3)]
-            self.snd("Cutter_Charge" if r == 0 else "Cutter_Charge_Var", 0.1)
+            self.snd("Memory_Slash_Fire", 0.0)  # sounds as each cutter appears
             yield self.MEMORY_SPIN
-            self.snd("Cutter_Impact", 0.05)  # it stops... and stays, harmless for now
-            held.append([self.ray_px(x, y, o["a"], 26, 99.0, 0.34, "p", q=1, held=1) for o in spin])
+            held.append([self.ray_px(x, y, o["a"], 26, 99.0, 0.34, "p", q=1, held=1) for o in spin])  # stays
             yield self.MEMORY_REST
         if not held:
             return
-        for group in held:  # all of them charge up together ...
+        for group in held:  # all of them charge up together (silently) ...
             for o in group:
                 o["warn"] = o["w0"] = self.MEMORY_HOLD
                 o.pop("held", None)
-        for _ in held:  # ... one fire sound per cutter
-            self.snd("Memory_Slash_Fire", 0.0)
-            yield 0.12
-        yield max(0.0, self.MEMORY_HOLD - 0.12 * len(held))
-        self.snd("Memory_Slash_Impact", 0.2)  # ... and hit at once
+        yield self.MEMORY_HOLD
+        self.snd("Memory_Slash_Impact", 0.2)  # ... and ONE impact sound the moment they all activate
         self.run.fx.add_shake(12)
         yield 0.7
 
