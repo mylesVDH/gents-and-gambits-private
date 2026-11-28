@@ -1,7 +1,7 @@
 """HUD, minimap, upgrade picker, pause and the M map/upgrades screen (void-arcade theme, see theme.py)."""
 import math
 import pygame
-from .settings import W, H, ROOM, ROOM_OUTER, BOON_RARITY, RARITY_COL, VIEW_INNER
+from .settings import W, H, ROOM, ROOM_OUTER, BOON_RARITY, RARITY_COL, VIEW_INNER, VIEW
 from .util import draw_text
 from .entities import draw_item_icon
 from . import content as C
@@ -204,6 +204,60 @@ def _depth_panel(surf, run, in_final):
                 col = T.PINK_SOFT
             sw = (seg - 2 * (ns - 1)) / ns
             pygame.draw.rect(surf, col, (int(fx + si * (sw + 2)), dr.bottom - 11, max(2, int(sw)), 5))
+
+
+def draw_offscreen(surf, w):
+    """Arrows at the edge of the view for what you can't see in a big room: enemies (red; elites in their colour),
+    bosses (bigger, gold, pulsing) and teammates in your room (their colour). Drawn over the HUD so a corner panel
+    never hides one; nearer ones are drawn bigger."""
+    off = getattr(w, "view_off", None)
+    if off is None:
+        return
+    box = VIEW.inflate(-44, -44)   # where the arrows sit
+    seen = VIEW.inflate(-8, -8)    # what counts as on screen
+    t = pygame.time.get_ticks() / 1000
+    marks = []
+    for e in w.enemies:
+        if e.dead or not getattr(e, "active", True):
+            continue
+        sx, sy = e.pos.x + off[0], e.pos.y + off[1] - getattr(e, "height", 60) * 0.35
+        if seen.collidepoint(sx, sy):
+            continue
+        if e.boss:
+            marks.append((sx, sy, T.GOLD, 15 + 3 * math.sin(t * 6), True))
+        elif e.elite and e.elite in C.ELITES:
+            marks.append((sx, sy, C.ELITES[e.elite]["color"], 13, False))
+        else:
+            marks.append((sx, sy, (255, 70, 90), 11, False))
+    if w.multiplayer:
+        me = w.player
+        for p in w.visible_players():
+            if p is me or p.dead:
+                continue
+            sx, sy = p.pos.x + off[0], p.pos.y + off[1] - 30
+            if not seen.collidepoint(sx, sy):
+                marks.append((sx, sy, p.color, 12, False))
+    cx, cy = box.center
+    for sx, sy, col, size, boss in marks:
+        dx, dy = sx - cx, sy - cy
+        if abs(dx) < 1e-3 and abs(dy) < 1e-3:
+            continue
+        k = min(box.width / 2 / abs(dx) if dx else 1e9, box.height / 2 / abs(dy) if dy else 1e9)
+        ex, ey = cx + dx * k, cy + dy * k
+        dist = math.hypot(sx - ex, sy - ey)
+        size *= 1.35 if dist < 260 else (1.0 if dist < 700 else 0.8)
+        a = math.atan2(dy, dx)
+        pts = [(ex + math.cos(a) * size, ey + math.sin(a) * size),
+               (ex + math.cos(a + 2.45) * size, ey + math.sin(a + 2.45) * size),
+               (ex - math.cos(a) * size * 0.3, ey - math.sin(a) * size * 0.3),
+               (ex + math.cos(a - 2.45) * size, ey + math.sin(a - 2.45) * size)]
+        # a white rim and a dark edge: readable on the cream marble, the void and busy bullet patterns alike
+        pygame.draw.polygon(surf, (12, 8, 16), [(x + (x - ex) * 0.45, y + (y - ey) * 0.45) for x, y in pts])
+        pygame.draw.polygon(surf, (255, 255, 255), [(x + (x - ex) * 0.22, y + (y - ey) * 0.22) for x, y in pts])
+        pygame.draw.polygon(surf, col, pts)
+        if boss:
+            pygame.draw.circle(surf, col, (int(ex - math.cos(a) * size * 1.2), int(ey - math.sin(a) * size * 1.2)),
+                               4)
 
 
 def draw_hud(surf, run):

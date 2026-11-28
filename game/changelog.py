@@ -1,6 +1,8 @@
 """Update log shown on the main menu (newest first). Add an entry at the top for every release."""
 
 UPDATES = [
+    dict(version="0.11.1", date="2026-11-28", title="Eyes Open",
+         notes=["Arrows at the edge of the screen point at enemies you can't see in the bigger rooms (bosses gold and pulsing, elites in their colour, teammates in theirs)"]),
     dict(version="0.11", date="2026-11-28", title="Bigger Rooms",
          notes=["Co-op: split up! Walk into cleared rooms, shops and treasure rooms on your own; a room with enemies only opens when everyone is in the same room (away from the group you can't shoot or use abilities)",
                 "Co-op scaling is gentler: per extra player enemies get +30% HP (was 40%), +4% damage (was 8%), 40% more of them (was 50%), 3% faster (was 5%); bosses +55% HP (was 70%)",

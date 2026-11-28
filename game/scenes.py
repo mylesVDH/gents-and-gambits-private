@@ -4,7 +4,7 @@ import random
 import pygame
 from .settings import W, H, TEXT, TEXT_DIM, GOLD, ROOM, RARITY_COL, VIEW_INNER
 from .util import draw_text, V
-from .ui import draw_hud, draw_boon_choice, draw_pause, draw_map_screen, draw_team, draw_mic, panel
+from .ui import draw_hud, draw_offscreen, draw_boon_choice, draw_pause, draw_map_screen, draw_team, draw_mic, panel
 from .netsync import common_snapshot, room_snapshot, me_snapshot, floor_msg, ClientWorld
 from . import content as C
 
@@ -308,6 +308,7 @@ class GameScene(PlayScene):
         speaking = self.session.voice.speaking_set([p.pid for p in run.players]) if self.session.online else ()
         run.draw_world(surf, speaking)
         draw_hud(surf, run)
+        draw_offscreen(surf, run)
         self.draw_overlays(surf)
 
 
@@ -415,6 +416,7 @@ class ClientGameScene(PlayScene):
         speaking = self.session.voice.speaking_set([p.pid for p in cw.players])
         cw.draw_world(surf, speaking)
         draw_hud(surf, cw)
+        draw_offscreen(surf, cw)
         self.draw_overlays(surf)
 
 

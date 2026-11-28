@@ -315,6 +315,7 @@ class World:
         sx, sy = self.fx.offset()
         cam = self.update_camera()
         off = (sx - round(cam.x), sy - round(cam.y))  # world -> screen: the shake and the camera
+        self.view_off = off
         if f is not None:
             f.draw_arena(self, surf, off)
         else:
