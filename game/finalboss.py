@@ -1,10 +1,13 @@
-"""ALI SHALILEH - ENRAGED: the ultimate final boss.
+"""ALI SHALILEH - ENRAGED: the ultimate final boss (remastered).
 
-The owner of ALLES, waiting in The Ball Room. A normal twin-stick boss fight (you shoot him, he
-has an HP bar) with a 5-phase attack set (ties, cheese, doors, rulers, crush walls, eyes, tiles, bolts, spiral,
-crumble, FALL., FUTILE., pizza cutter, blasters, zone, tunnel...) scaled to the whole room, plus his boss tune.
-The room starts as the calm grand ballroom and transforms into his arena when he enrages; it gets worse
-every phase.
+The owner of ALLES, waiting in The Ball Room. A twin-stick boss fight (you shoot him, he has an HP bar) with a
+5-phase attack set built on what he is: a casino owner in a ballroom. Cards that stop mid-air and fly at you, coins
+tossed all over the room, organ pipes erupting in a TOCCATA, a ROULETTE wheel over the whole floor (only one pocket
+pays), the marble floor striking square by square (CHECKMATE), INVOICES that hunt you and burst, a 3/4 WALTZ where
+he dashes round you, and ALL IN: a lattice of gold beams. The older school attacks (ties, doors, rulers, eyes,
+swords...) stay in the mix. No Celestial-style attacks any more (no FALL, FUTILE, CRUMBLE or cutters).
+The room starts as the calm grand ballroom; when he enrages it turns into a burning, cracking ballroom that gets
+worse every phase.
 
 Everything that has to be drawn lives in plain dicts/lists so the host can send it to clients as JSON.
 """
@@ -16,7 +19,8 @@ from .util import V, draw_text, wrap_text
 from .enemies import Enemy
 from . import content as C
 
-CFG = dict(attack_time=[8.5, 9.0, 9.5, 10.0, 10.5], speed=[1.3, 1.4, 1.5, 1.6, 1.7], density=0.85, breather=1.8)
+CFG = dict(attack_time=[9.0, 9.5, 10.0, 10.5, 11.0], speed=[1.45, 1.6, 1.75, 1.9, 2.05], density=0.72,
+           breather=1.25)
 INTRO = ["So. You made it through every floor.",
          "The Classroom. David's Domain. The Storm. Even The Void.",
          "Every item. Every blessing. Every coin in my Vault... taken.",
@@ -36,31 +40,45 @@ DEFEAT = ["...Impossible.", "You actually... took it all.", "Then take it. ALLES
           "...everything has a price."]
 
 PATTERNS = {
-    1: [["ties"], ["cheese"], ["doors"], ["math"], ["papers", "ties"], ["hats"], ["dash"], ["corners"],
-        ["ties", "cheese"], ["math", "doors"], ["hats", "dash"], ["corners", "math"], ["cheese", "hats"]],
-    2: [["crush", "buttons"], ["phone"], ["sidebuttons"], ["rulers"], ["corridor"], ["beams"], ["spot"],
-        ["rulers", "beams"], ["phone", "sidebuttons"], ["spot", "buttons"], ["crush", "beams"],
-        ["sidebuttons", "buttons"]],
-    3: [["ring"], ["eyes"], ["tiles"], ["bolts"], ["burst"], ["spiral"], ["x_bombs"], ["x_heads"],
-        ["ring", "eyes"], ["burst", "spiral"], ["x_bombs", "eyes"], ["x_heads", "ring"], ["tiles", "bolts"],
-        ["bolts", "burst"], ["x_heads", "tiles"]],
-    4: [["slam"], ["projectors"], ["aimed"], ["x_chaos"], ["x_swords"], ["x_scythe", "aimed"], ["x_scythe"],
-        ["crumble"], ["projectors", "aimed"], ["x_swords", "aimed"], ["x_scythe", "projectors"], ["x_chaos", "aimed"]],
-    5: [["fall"], ["futile"], ["pizza"], ["x_slash"], ["x_blaster"], ["x_rotslash"], ["x_zone"], ["x_tunnel"],
-        ["fall", "futile"], ["futile", "pizza"]],
+    1: [["cards"], ["ties"], ["coins"], ["doors"], ["math", "cards"], ["hats", "dash"], ["corners", "coins"],
+        ["ties", "cheese"], ["papers", "cards"], ["math", "doors"], ["coins", "hats"]],
+    2: [["toccata"], ["invoices"], ["crush", "buttons"], ["rulers", "cards"], ["phone", "sidebuttons"],
+        ["corridor"], ["spot", "coins"], ["toccata", "buttons"], ["invoices", "rulers"], ["beams", "cards"],
+        ["toccata", "coins"]],
+    3: [["roulette"], ["checker"], ["ring", "invoices"], ["bolts", "burst"], ["spiral", "cards"],
+        ["x_heads", "tiles"], ["checker", "bolts"], ["roulette", "coins"], ["toccata", "x_bombs"],
+        ["eyes", "invoices"], ["checker", "cards"]],
+    4: [["waltz"], ["roulette", "cards"], ["checker", "x_chaos"], ["toccata", "x_swords"], ["slam", "invoices"],
+        ["projectors", "aimed", "coins"], ["waltz", "cards"], ["x_scythe", "checker"], ["roulette", "projectors"],
+        ["toccata", "invoices", "aimed"]],
+    5: [["allin"], ["roulette", "waltz"], ["checker", "invoices", "cards"], ["toccata", "x_blaster", "coins"],
+        ["allin", "cards"], ["waltz", "x_swords", "coins"], ["roulette", "toccata"], ["checker", "x_scythe", "invoices"],
+        ["allin", "waltz"]],
 }
+# OVERWHELM: on top of every attack he keeps a constant pressure layer going (at PRESSURE_SLOW x its usual interval)
+PRESSURE = {1: [], 2: ["cards"], 3: ["cards", "coins"], 4: ["cards", "coins", "invoices"],
+            5: ["cards", "coins", "invoices"]}
+PRESSURE_SLOW = 1.9
+BREATHER = [1.25, 1.1, 0.95, 0.8, 0.6]  # the pause between attacks shrinks every phase
 INTERVALS = {"ties": 0.28, "doors": 1.1, "buttons": 0.48, "beams": 0.8, "cheese": 0.9, "math": 0.24, "crush": 3.6,
              "spot": 1.9, "papers": 0.48, "hats": 0.65, "dash": 0.95, "ring": 1.5, "eyes": 1.6, "tiles": 1.45,
              "phone": 3.2, "bolts": 0.6, "spiral": 0.16, "sidebuttons": 0.3, "burst": 1.3, "aimed": 0.85,
              "corners": 1.4, "rulers": 0.95, "slam": 2.35, "projectors": 0.92, "corridor": 0.17, "fall": 1.02,
              "futile": 1.35, "crumble": 1.5, "pizza": 99.0, "x_bombs": 1.0, "x_scythe": 3.2, "x_chaos": 1.0,
              "x_heads": 0.85, "x_swords": 0.26, "x_slash": 1.6, "x_blaster": 1.25, "x_zone": 99.0,
-             "x_rotslash": 0.2, "x_tunnel": 0.1}
+             "x_rotslash": 0.2, "x_tunnel": 0.1,
+             # the remaster's own attacks
+             "cards": 1.55, "coins": 1.25, "toccata": 3.4, "roulette": 4.6, "checker": 3.9, "invoices": 1.5,
+             "waltz": 5.0, "allin": 2.3}
 FIRST = {"crush": 0.4, "phone": 0.3, "tiles": 0.3, "slam": 0.2, "corridor": 0.4, "pizza": 0.1, "fall": 0.7,
-         "futile": 0.7, "crumble": 0.7, "spiral": 0.1, "x_zone": 0.1, "x_scythe": 0.3}
+         "futile": 0.7, "crumble": 0.7, "spiral": 0.1, "x_zone": 0.1, "x_scythe": 0.3,
+         "cards": 0.3, "coins": 0.4, "toccata": 0.3, "roulette": 0.2, "checker": 0.3, "invoices": 0.5, "waltz": 0.4,
+         "allin": 0.4}
 
 RED, PINK, ORANGE, WHITE = (230, 40, 50), (255, 90, 200), (255, 150, 40), (240, 240, 245)
-COLS = {"r": RED, "p": PINK, "o": ORANGE, "w": WHITE, "b": (60, 170, 255), "y": (255, 230, 80)}
+GOLD = (255, 205, 70)
+GOLD_DARK = (150, 100, 30)
+COLS = {"r": RED, "p": PINK, "o": ORANGE, "w": WHITE, "b": (60, 170, 255), "y": (255, 230, 80), "g": GOLD}
 SUIT_COLS = [(30, 30, 40), (230, 40, 60), (30, 30, 40), (230, 40, 60)]
 S = 1.6    # speed / geometry scale from the original 460x220 box to the room
 SZ = 1.4   # projectile / beam size scale
@@ -134,6 +152,15 @@ class AliBoss(Enemy):
     def think(self, dt, run):
         e = self.engine
         self.t += dt
+        wz = e.spc.get("waltz")
+        if wz:  # WALTZ: hold still on the warning, then dash to the shown spot
+            if wz["st"] == "dash":
+                d = V(wz["x"], wz["y"]) - self.pos
+                if d.length() > 1:
+                    self.vel = d.normalize() * min(980 * min(1.25, e.speed / 1.6), d.length() * 14)
+            else:
+                self.vel *= 0.75
+            return
         tx = ROOM.centerx + math.sin(self.t * 0.45) * (ROOM.w * 0.32)
         ty = ROOM.top + 130 + math.sin(self.t * 0.9) * 30
         if e.mode == "intro":
@@ -195,6 +222,7 @@ class AliEngine:
                 y += math.sin(a) * rng.uniform(12, 34)
                 pts.append((x, y))
             self.cracks.append(pts)
+        self.hit_dmg = 26  # was 16 (The Celestial sets her own)
         if not view:
             self.boss = AliBoss(run, self)
             run.enemies.append(self.boss)
@@ -230,7 +258,7 @@ class AliEngine:
         objs = []
         for o in self.objs:
             objs.append({k: (_r(v, 2) if isinstance(v, float) else v) for k, v in o.items() if not k.startswith("_")})
-        spc = {k: v for k, v in self.spc.items() if k in ("crush", "safe")}
+        spc = {k: v for k, v in self.spc.items() if k in ("crush", "safe", "roulette", "checker", "waltz")}
         bp = self.boss.pos if self.boss is not None else V(self.boss_pos)
         return dict(ty="ali", m=self.mode, t=_r(self.t, 2), T=_r(self.T, 2), ph=self.phase, en=_r(self.enraged, 2),
                     say=self.say, st=_r(self.say_t, 2), lb=self.label, lt=_r(self.label_t, 2), objs=objs, spc=spc,
@@ -307,7 +335,8 @@ class AliEngine:
         self.objs = []
         self.spc = {}
         self.timers = {k: FIRST.get(k, 0.6) for k in self.pattern}
-        if self.turn % 2 == 0:  # heal pickup every 2nd attack, like the original
+        self.pressure = {k: 0.8 + 0.4 * i for i, k in enumerate(PRESSURE.get(self.phase, [])) if k not in self.pattern}
+        if self.turn % 3 == 0:  # a heal pickup every 3rd attack (was every 2nd)
             from .entities import Pickup
             x, y = self.rand_in_box(60)
             self.run.room.pickups.append(Pickup((x, y), "heart", vel=(0, 0)))
@@ -329,6 +358,12 @@ class AliEngine:
                 if self.timers[k] <= 0:
                     self.timers[k] += self.next_spawn(k)
                     getattr(self, "sp_" + k)()
+            for k in list(getattr(self, "pressure", {})):  # the never-ending pressure layer
+                self.pressure[k] -= dt
+                if self.pressure[k] <= 0:
+                    self.pressure[k] += self.next_spawn(k) * PRESSURE_SLOW
+                    getattr(self, "sp_" + k)()
+        self.update_props(dt)
         self.update_objs(dt)
         self.update_special(dt)
         self.check_hits()
@@ -340,7 +375,7 @@ class AliEngine:
 
     def m_breather(self, dt, skip):
         self.check_phase()
-        if self.mode == "breather" and self.t > CFG["breather"]:
+        if self.mode == "breather" and self.t > BREATHER[self.phase - 1]:
             self.start_attack()
 
     def check_phase(self):
@@ -502,7 +537,8 @@ class AliEngine:
                     o["t1"] -= dt
                     if o["t1"] <= 0:
                         o["st"] = "fly"
-                        o["vx"], o["vy"] = math.cos(o["a"]) * 760, math.sin(o["a"]) * 760
+                        sp = o.get("spd", 760)
+                        o["vx"], o["vy"] = math.cos(o["a"]) * sp, math.sin(o["a"]) * sp
                         self.snd("Silence_Daggers_Fire", 0.15)
                 else:
                     o["x"] += o["vx"] * dt
@@ -620,6 +656,13 @@ class AliEngine:
                                   vy=math.sin(a) * v, b=99, life=6.0, w=20, h=20))
         elif kind == "spiral_on":
             self.spc["spiral_on"] = 1
+        elif kind == "coin":  # GOLD RUSH: a tossed coin lands and bursts
+            n = 6 + (2 if self.phase >= 4 else 0)
+            off = random.uniform(0, math.tau)
+            for i in range(n):
+                self.btn(o["x"], o["y"], off + math.tau * i / n, 125 * min(1.5, self.speed) * S, r=6)
+            self.run.fx.burst((o["x"], o["y"]), GOLD, 10, 220)
+            self.run.sound.play("coin", 0.05, (o["x"], o["y"]))
         return False
 
     # ---------------------------------------------------------- primitives
@@ -1046,9 +1089,236 @@ class AliEngine:
         if bh > 1:
             self.objs.append(dict(k="tsword", x=b.right + 10, y=b.bottom - bh / 2, w=12, h=bh / SZ, vx=v, vy=0.0))
 
+    # ======================================================= THE REMASTER'S ATTACKS
+    def boss_xy(self):
+        return (self.boss.pos.x, self.boss.pos.y) if self.boss is not None else self.fbox.center
+
+    def sp_cards(self):
+        """CARDS: he deals a fan of cards; they slide out, stop mid-air, aim at you, and fly."""
+        bx, by = self.boss_xy()
+        n = 5 + self.phase // 2
+        base = random.uniform(0, math.tau)
+        pid = self.heart_pid()
+        for i in range(n):
+            a = base + math.tau * i / n
+            v = random.uniform(330, 420) * S
+            self.objs.append(dict(k="card", x=bx, y=by, r=7, vx=math.cos(a) * v, vy=math.sin(a) * v, st="out",
+                                  t1=0.5 + 0.06 * i, a=a, su=i % 4, trk=pid))
+        self.run.sound.play("dash", 0.05)
+
+    def sp_coins(self):
+        """GOLD RUSH: coins tossed in high arcs land all over the room (some right on you) and burst."""
+        bx, by = self.boss_xy()
+        for _ in range(2 + self.phase):
+            tx, ty = self.rand_in_box(40)
+            h = self.tgt()
+            if h and random.random() < 0.4:
+                tx = min(self.fbox.right - 20, max(self.fbox.x + 20, h["x"] + random.uniform(-50, 50)))
+                ty = min(self.fbox.bottom - 20, max(self.fbox.y + 20, h["y"] + random.uniform(-50, 50)))
+            t = random.uniform(0.85, 1.15) * self.wscale
+            self.mark("coin", bx, by, t, sx=bx, sy=by, mx=tx, my=ty, mt=t, arc=170)
+
+    def sp_toccata(self):
+        """TOCCATA: organ pipes erupt column by column across the room; the gap between them wanders like a melody."""
+        b = self.fbox
+        step = 78
+        cols = int(b.w // step)
+        ltr = random.random() < 0.5
+        gap = max(100, 150 - 10 * self.phase)
+        y = random.uniform(b.y + gap, b.bottom - gap)
+        w = self.wscale
+        for i in range(cols):
+            x = b.x + step / 2 + (i if ltr else cols - 1 - i) * step
+            y = min(b.bottom - gap / 2 - 10, max(b.y + gap / 2 + 10, y + random.choice((-2, -1, -1, 0, 1, 1, 2)) * 44))
+            top_h = (y - gap / 2) - b.y
+            bot_h = b.bottom - (y + gap / 2)
+            warn = (0.8 + i * 0.085) * w
+            if top_h > 4:
+                self.zone("rect", x, b.y + top_h / 2, warn, 0.26, col="y", w=step - 10, h=top_h, pipe=1, end=1)
+            if bot_h > 4:
+                self.zone("rect", x, b.bottom - bot_h / 2, warn, 0.26, col="y", w=step - 10, h=bot_h, pipe=1, end=-1)
+        self.run.sound.play("br_organ", 0.2)
+
+    def sp_roulette(self):
+        """ROULETTE: a wheel over the whole floor spins, slows, shows the one pocket that pays (never the one you are
+        standing in, and it keeps turning), then every other pocket strikes."""
+        if "roulette" in self.spc:
+            return
+        b = self.fbox
+        n = 8 if self.phase < 5 else 10
+        self.spc["roulette"] = dict(x=b.centerx, y=b.centery, a=random.uniform(0, math.tau),
+                                    sp=random.choice((-1, 1)) * 6.5, n=n, st="spin", t=1.5 * self.wscale, win=-1,
+                                    ball=0.0)
+        self.run.sound.play("slots", 0.1)
+
+    @staticmethod
+    def sector(r, x, y):
+        ang = math.atan2(y - r["y"], x - r["x"]) - r["a"]
+        return int((ang % math.tau) / (math.tau / r["n"])) % r["n"]
+
+    def sp_checker(self):
+        """CHECKMATE: the marble floor strikes square by square - one colour, then the other, a few times over."""
+        if "checker" in self.spc:
+            return
+        b = self.fbox
+        self.spc["checker"] = dict(x=b.centerx, y=b.centery, par=random.randint(0, 1), st="warn",
+                                   t=0.95 * self.wscale, n=3 + (1 if self.phase >= 5 else 0), s=92)
+
+    @staticmethod
+    def parity(c, x, y):
+        u = ((x - c["x"]) + (y - c["y"])) / c["s"]
+        v = ((x - c["x"]) - (y - c["y"])) / c["s"]
+        return (math.floor(u) + math.floor(v)) % 2
+
+    def sp_invoices(self):
+        """INVOICES: bills flutter out of him, hunt you down, and burst when they come due."""
+        bx, by = self.boss_xy()
+        for i in range(1 + self.phase // 2):
+            a = random.uniform(0, math.tau)
+            v = 230 * S
+            self.objs.append(dict(k="bill", x=bx, y=by, r=9, vx=math.cos(a) * v, vy=math.sin(a) * v,
+                                  trk=self.heart_pid(), fuse=(2.3 + 0.35 * i) * self.wscale, w=18, h=12))
+
+    def sp_waltz(self):
+        """WALTZ: he dances at you in 3/4 - three dashes in a triangle round you, then three back; every step lands
+        with a ring of card suits. Each dash is shown first."""
+        if "waltz" in self.spc or self.boss is None:
+            return
+        self.spc["waltz"] = dict(a0=random.uniform(0, math.tau), k=0, st="warn", t=0.6 * self.wscale, x=0.0, y=0.0)
+        self.waltz_target(self.spc["waltz"])
+
+    def waltz_target(self, wz):
+        b = self.fbox
+        h = self.tgt()
+        cx, cy = (h["x"], h["y"]) if h else b.center
+        a = wz["a0"] + wz["k"] * math.tau / 3 * (1 if wz["k"] < 3 else -1)
+        wz["x"] = min(b.right - 60, max(b.x + 60, cx + math.cos(a) * 200))
+        wz["y"] = min(b.bottom - 60, max(b.y + 60, cy + math.sin(a) * 200))
+
+    def sp_allin(self):
+        """ALL IN: a lattice of gold beams across the whole room; the open squares shift every time."""
+        b = self.fbox
+        st = self.spc.get("allin_i", 0)
+        self.spc["allin_i"] = st + 1
+        sx, sy = 150, 140
+        ox, oy = (st % 2) * sx / 2, (st % 2) * sy / 2
+        w = self.wscale
+        x = b.x + 40 + ox
+        while x < b.right - 10:
+            self.ray(x, b.centery, math.pi / 2, 16, 1.0 * w, 0.3, "g", q=1)
+            x += sx
+        y = b.y + 40 + oy
+        while y < b.bottom - 10:
+            self.ray(b.centerx, y, 0.0, 16, 1.0 * w, 0.3, "g", q=1)
+            y += sy
+        self.run.sound.play("zap", 0.1)
+
+    def update_props(self, dt):
+        """Stop-and-go cards and homing invoices (update_objs then moves them)."""
+        for o in list(self.objs):
+            k = o["k"]
+            if k == "card":
+                o["t1"] -= dt
+                if o["st"] == "out":
+                    f = math.exp(-4.5 * dt)
+                    o["vx"] *= f
+                    o["vy"] *= f
+                    if o["t1"] <= 0:
+                        o["st"], o["t1"] = "hold", 0.42 * self.wscale
+                        o["vx"] = o["vy"] = 0.0
+                elif o["st"] == "hold":
+                    h = self.hearts.get(str(o.get("trk"))) or self.tgt()
+                    if h:
+                        o["a"] = math.atan2(h["y"] - o["y"], h["x"] - o["x"])
+                    if o["t1"] <= 0:
+                        o["st"] = "go"
+                        v = 540 * S * min(1.35, self.speed / 1.45)
+                        o["vx"], o["vy"] = math.cos(o["a"]) * v, math.sin(o["a"]) * v
+            elif k == "bill":
+                o["fuse"] -= dt
+                h = self.hearts.get(str(o.get("trk")))
+                if h and not h["down"]:
+                    want = math.atan2(h["y"] - o["y"], h["x"] - o["x"])
+                    cur = math.atan2(o["vy"], o["vx"])
+                    diff = (want - cur + math.pi) % math.tau - math.pi
+                    cur += max(-1.7 * dt, min(1.7 * dt, diff))
+                    sp = math.hypot(o["vx"], o["vy"])
+                    o["vx"], o["vy"] = math.cos(cur) * sp, math.sin(cur) * sp
+                if o["fuse"] <= 0 and "life" not in o:
+                    n = 8 if self.phase < 4 else 10
+                    off = random.uniform(0, math.tau)
+                    for i in range(n):
+                        self.btn(o["x"], o["y"], off + math.tau * i / n, 150 * min(1.4, self.speed) * S)
+                    self.run.fx.burst((o["x"], o["y"]), (255, 80, 80), 12, 200)
+                    self.run.sound.play("explode", 0.08, (o["x"], o["y"]))
+                    o["life"] = 0.0
+
     # ---------------------------------------------------------- specials
     def update_special(self, dt):
         b = self.fbox
+        r = self.spc.get("roulette")
+        if r:
+            r["t"] -= dt
+            r["a"] += r["sp"] * dt
+            r["ball"] -= r["sp"] * 1.7 * dt
+            if r["st"] == "spin":
+                r["sp"] *= math.exp(-0.8 * dt)
+                if r["t"] <= 0:
+                    r["st"], r["t"] = "settle", max(0.75, 1.0 * self.wscale)
+                    taken = {self.sector(r, h["x"], h["y"]) for _, h in self.alive_hearts()}
+                    pockets = [i for i in range(r["n"]) if i not in taken] or list(range(r["n"]))
+                    r["win"] = random.choice(pockets)
+                    self.run.sound.play("coin", 0.1)
+            elif r["st"] == "settle":
+                r["sp"] *= math.exp(-2.4 * dt)
+                if r["t"] <= 0:
+                    r["st"], r["t"] = "pay", 0.4
+                    self.run.fx.add_shake(10)
+                    self.run.sound.play("explode", 0.1)
+            elif r["t"] <= 0:
+                del self.spc["roulette"]
+        c = self.spc.get("checker")
+        if c:
+            c["t"] -= dt
+            if c["st"] == "warn" and c["t"] <= 0:
+                c["st"], c["t"] = "act", 0.3
+                self.run.fx.add_shake(5)
+                self.run.sound.play("blank", 0.1)
+            elif c["st"] == "act" and c["t"] <= 0:
+                c["n"] -= 1
+                if c["n"] <= 0:
+                    del self.spc["checker"]
+                else:
+                    c["par"] ^= 1
+                    c["st"], c["t"] = "warn", 0.72 * self.wscale
+        wz = self.spc.get("waltz")
+        if wz:
+            wz["t"] -= dt
+            if wz["st"] == "warn":
+                if wz["t"] <= 0:
+                    wz["st"], wz["t"] = "dash", 0.0
+                    self.run.sound.play("dash", 0.05)
+            elif self.boss is None or self.boss.dead:
+                del self.spc["waltz"]
+            else:
+                bp = self.boss.pos
+                if math.hypot(wz["x"] - bp.x, wz["y"] - bp.y) < 24 or wz["t"] < -0.7:
+                    n = 10 + 2 * self.phase
+                    off = random.uniform(0, math.tau)
+                    for i in range(n):
+                        a = off + math.tau * i / n
+                        v = 150 * min(1.4, self.speed) * S
+                        self.objs.append(dict(k="suit", su=i % 4, x=bp.x, y=bp.y, r=8, vx=math.cos(a) * v,
+                                              vy=math.sin(a) * v))
+                    self.run.fx.add_shake(7)
+                    self.run.fx.ring(bp, 120, GOLD, 0.35)
+                    self.run.sound.play("explode", 0.05, bp)
+                    wz["k"] += 1
+                    if wz["k"] >= 6:
+                        del self.spc["waltz"]
+                    else:
+                        self.waltz_target(wz)
+                        wz["st"], wz["t"] = "warn", 0.34 * self.wscale
         c = self.spc.get("crush")
         if c:
             v = 130 * self.speed * S
@@ -1104,6 +1374,12 @@ class AliEngine:
                 hit = True
             if z and z["warn"] <= 0 and (abs(hx - z["x"]) > z["s"] / 2 or abs(hy - z["y"]) > z["s"] / 2):
                 hit = True
+            ro = self.spc.get("roulette")
+            if ro and ro["st"] == "pay" and self.sector(ro, hx, hy) != ro["win"]:
+                hit = True
+            ck = self.spc.get("checker")
+            if ck and ck["st"] == "act" and self.parity(ck, hx, hy) == ck["par"]:
+                hit = True
             for o in self.objs:
                 if hit:
                     break
@@ -1132,7 +1408,7 @@ class AliEngine:
                 if k == "dagger":
                     if o["st"] != "fly":
                         continue
-                    hit = math.hypot(o["x"] - hx, o["y"] - hy) < 16 + HIT_R * 0.5
+                    hit = math.hypot(o["x"] - hx, o["y"] - hy) < o.get("hr", 16) + HIT_R * 0.5
                     continue
                 if k in ("sword", "scythe"):
                     L, a = o["L"], o["a"]
@@ -1174,27 +1450,20 @@ class AliEngine:
             self._hall = final_hall(world.assets)
         return self._hall
 
-    def arena_base(self):
+    def arena_base(self, world=None):
+        """The enraged arena: the grand ballroom, darkened and burning (made once)."""
         if self._arena is None:
-            s = pygame.Surface((W, H))
-            s.fill((8, 2, 4))
-            pygame.draw.rect(s, (36, 4, 8), ROOM_OUTER, border_radius=8)
-            rng = random.Random(7)
-            for _ in range(70):  # veins in the walls
-                x = rng.choice([rng.uniform(ROOM_OUTER.x, ROOM.x), rng.uniform(ROOM.right, ROOM_OUTER.right),
-                                rng.uniform(ROOM_OUTER.x, ROOM_OUTER.right)])
-                y = rng.choice([rng.uniform(ROOM_OUTER.y, ROOM.y), rng.uniform(ROOM.bottom, ROOM_OUTER.bottom),
-                                rng.uniform(ROOM_OUTER.y, ROOM_OUTER.bottom)])
-                if ROOM.collidepoint(x, y):
-                    continue
-                pts = [(x, y)]
-                for _k in range(5):
-                    x += rng.uniform(-14, 14)
-                    y += rng.uniform(-14, 14)
-                    pts.append((x, y))
-                pygame.draw.lines(s, (110, 10, 20), False, pts, 2)
-            pygame.draw.rect(s, (12, 2, 4), ROOM)
-            pygame.draw.rect(s, (160, 20, 30), ROOM, 3)
+            if world is not None:
+                s = self.hallway(world).copy()
+            else:
+                s = pygame.Surface((W, H))
+                s.fill((40, 20, 24))
+            s.fill((120, 52, 58), special_flags=pygame.BLEND_MULT)  # embers-and-blood tint
+            vig = pygame.Surface((W, H), pygame.SRCALPHA)
+            for i in range(18):  # dark vignette toward the walls
+                pygame.draw.rect(vig, (0, 0, 0, 12), pygame.Rect(0, 0, W, H).inflate(-i * 34, -i * 20), 18)
+            s.blit(vig, (0, 0))
+            pygame.draw.rect(s, GOLD_DARK, ROOM, 3)
             self._arena = s
         return self._arena
 
@@ -1204,42 +1473,52 @@ class AliEngine:
             surf.blit(self.hallway(world), off)
         if e <= 0:
             return
-        layer = self.arena_base().copy()
+        layer = self.arena_base(world).copy()
         T = self.T
         beat = (1 - (T % 0.4) / 0.4) ** 3  # 150 bpm, the boss tune's tempo
         if self._glow is None:
             g = pygame.Surface((W, H), pygame.SRCALPHA)
             for i in range(26, 0, -1):
-                pygame.draw.circle(g, (140, 10, 18, 9), (W // 2, H // 2), i * 26)
+                pygame.draw.circle(g, (150, 24, 20, 8), (W // 2, H // 2), i * 26)
             self._glow = g
-        self._glow.set_alpha(int((110 + 30 * self.phase) + 90 * beat))
+        self._glow.set_alpha(int((90 + 30 * self.phase) + 80 * beat))
         layer.blit(self._glow, (0, 0))
-        gc = (min(255, 30 + 14 * self.phase), 4, 8)
-        o = (T * (16 + 6 * self.phase)) % 48
         prev = layer.get_clip()
         layer.set_clip(ROOM)
-        for x in range(ROOM.x - 48, ROOM.right + 48, 48):
-            pygame.draw.line(layer, gc, (x + o, ROOM.y), (x + o, ROOM.bottom))
-        for y in range(ROOM.y - 48, ROOM.bottom + 48, 48):
-            pygame.draw.line(layer, gc, (ROOM.x, y + o), (ROOM.right, y + o))
-        n_cracks = int(len(self.cracks) * min(1.0, (self.phase - 1) / 4 + 0.1))
+        # the marble cracks open as he loses it: glowing red-gold fissures
+        n_cracks = int(len(self.cracks) * min(1.0, (self.phase - 1) / 4 + 0.15))
+        hot = (min(255, 150 + int(100 * beat)), 60 + 20 * self.phase, 30)
         for pts in self.cracks[:n_cracks]:
-            pygame.draw.lines(layer, (90 + int(120 * beat), 10, 20), False, pts, 2)
+            pygame.draw.lines(layer, (60, 8, 8), False, pts, 5)
+            pygame.draw.lines(layer, hot, False, pts, 2)
         if self.phase >= 4:  # his face looming under the floor
             face = self.face(world.assets, 1.0, 420)
             ghost = face.copy()
-            ghost.set_alpha(int(28 + 20 * beat))
+            ghost.set_alpha(int(24 + 22 * beat))
             layer.blit(ghost, ghost.get_rect(center=(ROOM.centerx, ROOM.centery + 20)))
         layer.set_clip(prev)
-        for em in self.embers:
-            pygame.draw.circle(layer, (255, 90 + int(em[4] * 20), 40), (int(em[0]), int(em[1])), int(em[4]))
-        if self.phase >= 5:
-            for _ in range(120):
-                x, y = random.randrange(W), random.randrange(H)
-                c = random.randint(40, 120)
-                layer.fill((c, c // 4, c // 4), (x, y, 3, 2))
-        pulse = int(120 + 120 * beat) if self.mode in ("fight", "breather") else 160
-        pygame.draw.rect(layer, (pulse, 20, 30), ROOM, 3)
+        # chandeliers swinging overhead (they flicker red as the fight goes on)
+        for k, cx in enumerate((ROOM.x + ROOM.w * 0.22, ROOM.centerx, ROOM.x + ROOM.w * 0.78)):
+            sw = math.sin(T * (1.1 + 0.15 * self.phase) + k * 1.7) * (8 + 5 * self.phase)
+            top = (int(cx), ROOM_OUTER.y - 4)
+            hub = (int(cx + sw), ROOM.y + 26)
+            pygame.draw.line(layer, (60, 40, 20), top, hub, 2)
+            pygame.draw.ellipse(layer, GOLD_DARK, (hub[0] - 46, hub[1] - 6, 92, 14), 3)
+            for c in range(6):
+                fx = hub[0] - 40 + c * 16
+                flick = random.random() < 0.04 * self.phase
+                col = (255, 70, 40) if flick else (255, 210, 120)
+                pygame.draw.circle(layer, col, (fx, hub[1] - 6), 3)
+        for em in self.embers:  # embers and gold dust
+            col = (255, 200, 90) if em[4] > 3.3 else (255, 90 + int(em[4] * 20), 40)
+            pygame.draw.circle(layer, col, (int(em[0]), int(em[1])), int(em[4]))
+        if self.phase >= 5:  # the floor itself starts to break up
+            for _ in range(90):
+                x, y = random.randrange(ROOM.x, ROOM.right), random.randrange(ROOM.y, ROOM.bottom)
+                c = random.randint(60, 160)
+                layer.fill((c, c // 3, c // 6), (x, y, 3, 2))
+        pulse = int(130 + 110 * beat) if self.mode in ("fight", "breather") else 160
+        pygame.draw.rect(layer, (pulse, int(pulse * 0.6), 40), ROOM, 3)
         if e < 1.0:
             layer.set_alpha(int(255 * e))
         surf.blit(layer, off)
@@ -1304,6 +1583,7 @@ class AliEngine:
                 pygame.draw.rect(layer, (255, 40, 40, int(60 + 50 * math.sin(T * 20))), (0, 0, gx - g, b.h))
                 pygame.draw.rect(layer, (255, 40, 40, int(60 + 50 * math.sin(T * 20))), (gx + g, 0, b.w - gx - g, b.h))
                 pygame.draw.rect(layer, (80, 255, 120, 110), (gx - g, 0, 2 * g, b.h))
+        self.draw_specials(layer, ox, oy, T)
         z = self.spc.get("safe")
         if z:
             al = 200 if z["warn"] <= 0 else int(60 + 60 * math.sin(T * 20))
@@ -1318,6 +1598,63 @@ class AliEngine:
         for o in self.objs:
             if o["k"] in ("zone", "ray"):
                 self.draw_fixture(surf, o, off)
+
+    def draw_specials(self, layer, ox, oy, T):
+        r = self.spc.get("roulette")
+        if r:
+            cx, cy = r["x"] - ox, r["y"] - oy
+            n = r["n"]
+            for i in range(n):
+                a0 = r["a"] + i * math.tau / n
+                pts = [(cx, cy)] + [(cx + math.cos(a0 + f * math.tau / n) * 1500, cy + math.sin(a0 + f * math.tau / n) * 1500)
+                                    for f in (0, 0.25, 0.5, 0.75, 1.0)]
+                win = i == r["win"]
+                if r["st"] == "spin":
+                    col = (170, 20, 30, 55) if i % 2 else (10, 8, 12, 80)
+                elif r["st"] == "settle":
+                    col = (60, 230, 120, 110) if win else (255, 50, 50, int(60 + 50 * math.sin(T * 24)))
+                else:
+                    col = (60, 230, 120, 70) if win else (255, 40, 40, 205)
+                pygame.draw.polygon(layer, col, pts)
+            for i in range(n):  # pocket dividers
+                a0 = r["a"] + i * math.tau / n
+                pygame.draw.line(layer, (*GOLD, 150), (cx, cy), (cx + math.cos(a0) * 1500, cy + math.sin(a0) * 1500), 2)
+            pygame.draw.circle(layer, (40, 10, 8, 230), (int(cx), int(cy)), 78)
+            pygame.draw.circle(layer, (*GOLD, 255), (int(cx), int(cy)), 78, 5)
+            pygame.draw.circle(layer, (*GOLD_DARK, 255), (int(cx), int(cy)), 50, 3)
+            bx, by = cx + math.cos(r["ball"]) * 64, cy + math.sin(r["ball"]) * 64
+            pygame.draw.circle(layer, (255, 255, 255, 255), (int(bx), int(by)), 7)
+        c = self.spc.get("checker")
+        if c:
+            s = c["s"]
+            cx, cy = c["x"] - ox, c["y"] - oy
+            if c["st"] == "warn":
+                k = 1 - c["t"] / max(0.01, 0.95 * self.wscale)
+                fill = (255, 60, 60, int(50 + 90 * k + 30 * math.sin(T * 22)))
+            else:
+                fill = (255, 40, 40, 225)
+            span = int(math.hypot(self.fbox.w, self.fbox.h) / s) + 2
+            for i in range(-span, span):
+                for j in range(-span, span):
+                    if (i + j) % 2 != c["par"]:
+                        continue
+                    quad = [(i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)]
+                    pts = [(cx + (u + v) * s / 2, cy + (u - v) * s / 2) for u, v in quad]
+                    if all(not (-60 < px < self.fbox.w + 60 and -60 < py < self.fbox.h + 60) for px, py in pts):
+                        continue
+                    pygame.draw.polygon(layer, fill, pts)
+                    if c["st"] == "act":
+                        pygame.draw.polygon(layer, (255, 230, 200, 255), pts, 2)
+        wz = self.spc.get("waltz")
+        if wz and wz["st"] == "warn":
+            bx, by = self.boss_pos
+            x0, y0, x1, y1 = bx - ox, by - oy, wz["x"] - ox, wz["y"] - oy
+            d = math.hypot(x1 - x0, y1 - y0) or 1
+            for f in range(0, int(d), 26):  # a dashed gold path
+                a, bb = f / d, min(1.0, (f + 14) / d)
+                pygame.draw.line(layer, (*GOLD, 230), (x0 + (x1 - x0) * a, y0 + (y1 - y0) * a),
+                                 (x0 + (x1 - x0) * bb, y0 + (y1 - y0) * bb), 5)
+            pygame.draw.circle(layer, (*GOLD, 255), (int(x1), int(y1)), 34 + int(4 * math.sin(T * 20)), 3)
 
     def draw_over(self, surf, off, assets):
         """Projectiles and markers (over the entities)."""
@@ -1376,6 +1713,25 @@ class AliEngine:
         y = boss.pos.y + off[1] + math.sin(self.T * 2.2) * 3
         rect = img.get_rect(center=(x, y))
         pygame.draw.ellipse(surf, (0, 0, 0), (x - 80, rect.bottom - 10, 160, 24))
+        if self.enraged > 0:  # a golden roulette halo behind him, and coins orbiting him (more every phase)
+            beat = (1 - (self.T % 0.4) / 0.4) ** 3
+            rr = int(112 + 6 * beat)
+            halo = pygame.Surface((rr * 2 + 8, rr * 2 + 8), pygame.SRCALPHA)
+            c = rr + 4
+            pygame.draw.circle(halo, (200, 30, 30, int(40 + 50 * beat)), (c, c), rr)
+            pygame.draw.circle(halo, (*GOLD, 220), (c, c), rr, 4)
+            for i in range(16):
+                a = self.T * 0.8 + i * math.tau / 16
+                pygame.draw.line(halo, (*GOLD, 200), (c + math.cos(a) * (rr - 14), c + math.sin(a) * (rr - 14)),
+                                 (c + math.cos(a) * rr, c + math.sin(a) * rr), 3)
+            halo.set_alpha(int(255 * self.enraged))
+            surf.blit(halo, halo.get_rect(center=(x, y)))
+            for i in range(2 + self.phase):
+                a = -self.T * 1.6 + i * math.tau / (2 + self.phase)
+                cx, cy = x + math.cos(a) * 138, y + math.sin(a) * 62
+                wdt = 16 * abs(math.sin(self.T * 6 + i))
+                pygame.draw.ellipse(surf, GOLD, (cx - wdt / 2 - 2, cy - 9, wdt + 4, 18))
+                pygame.draw.ellipse(surf, GOLD_DARK, (cx - wdt / 2 - 2, cy - 9, wdt + 4, 18), 2)
         if self.enraged > 0.5 and self.phase >= 3:
             glow = self.face(assets, 1.0).copy()
             glow.fill((255, 40, 40, 70), special_flags=pygame.BLEND_RGBA_MULT)
@@ -1418,6 +1774,21 @@ class AliEngine:
             pts = [(x + math.cos(o["a"] + d) * r, y + math.sin(o["a"] + d) * r) for d, r in
                    ((0, 22), (2.4, 18), (-2.4, 18))]
             pygame.draw.polygon(surf, col, pts)
+        elif o["k"] == "zone" and o.get("pipe"):
+            r = pygame.Rect(0, 0, int(o["w"]), int(o["h"]))
+            r.center = (x, y)
+            if o["warn"] > 0:
+                k = 1 - o["warn"] / o["w0"]
+                if k > 0.55:  # the pipe rises out of the floor just before it sounds
+                    pr = r.inflate(-r.w * 0.55, 0)
+                    pygame.draw.rect(surf, GOLD_DARK, pr, 2)
+            else:
+                body = r.inflate(-14, 0)
+                pygame.draw.rect(surf, GOLD_DARK, body)
+                pygame.draw.rect(surf, GOLD, body.inflate(-8, 0))
+                pygame.draw.line(surf, (255, 245, 200), (body.x + 8, body.y), (body.x + 8, body.bottom), 3)
+                my = body.bottom - 14 if o.get("end", 1) > 0 else body.y + 6
+                pygame.draw.ellipse(surf, (30, 10, 10), (body.centerx - 12, my, 24, 8))  # the mouth
         elif o["k"] == "zone" and o.get("bolt") and o["warn"] <= 0:
             pts = [(x + (14 if i % 2 else -14), o["y"] + off[1] - o["h"] / 2 + o["h"] * i / 10) for i in range(11)]
             pygame.draw.lines(surf, (255, 240, 120), False, pts, 5)
@@ -1457,6 +1828,11 @@ class AliEngine:
                     pygame.draw.line(surf, (255, 80, 80), (x, y), (x + random.randint(-26, 26), y + random.randint(-26, 26)), 3)
             elif m == "scythe":
                 pygame.draw.circle(surf, RED, (x, y), 40 + int(4 * math.sin(T * 20)), 3)
+            elif m == "coin":  # a tossed coin, spinning, and where it will land
+                lx, ly = int(o["mx"] + (x - o["x"])), int(o["my"] + (y - o["y"]))
+                pygame.draw.circle(surf, RED, (lx, ly), int(14 + 26 * (1 - kk)), 2)
+                pygame.draw.ellipse(surf, GOLD, (x - 11 * abs(math.sin(T * 9)) - 2, y - 11, 22 * abs(math.sin(T * 9)) + 4, 22))
+                pygame.draw.ellipse(surf, GOLD_DARK, (x - 11 * abs(math.sin(T * 9)) - 2, y - 11, 22 * abs(math.sin(T * 9)) + 4, 22), 2)
             return
         w, h = int(o.get("w", 12) * SZ), int(o.get("h", 12) * SZ)
         rect = pygame.Rect(0, 0, w, h)
@@ -1530,6 +1906,25 @@ class AliEngine:
             pygame.draw.circle(surf, tuple(c // 3 for c in col), (x, y), r)
             pygame.draw.circle(surf, col, (x, y), r, 3)
             pygame.draw.circle(surf, (255, 255, 255), (x, y), max(2, r // 4))
+        elif k == "card":
+            card = pygame.Surface((24, 34), pygame.SRCALPHA)
+            pygame.draw.rect(card, (250, 246, 238), card.get_rect(), border_radius=4)
+            pygame.draw.rect(card, (30, 20, 20), card.get_rect(), 2, border_radius=4)
+            sc = SUIT_COLS[o.get("su", 0) % 4]
+            pygame.draw.circle(card, sc, (12, 17), 6)
+            rot = -math.degrees(o.get("a", 0)) - 90 if o["st"] != "out" else (self.T * 900 + id(o) % 360)
+            img = pygame.transform.rotate(card, rot)
+            surf.blit(img, img.get_rect(center=(x, y)))
+            if o["st"] == "hold":
+                ang = o["a"]
+                pygame.draw.line(surf, (255, 80, 80), (x, y), (x + math.cos(ang) * 240, y + math.sin(ang) * 240), 1)
+        elif k == "bill":
+            due = o.get("fuse", 1) < 0.6 and int(self.T * 14) % 2 == 0
+            r = pygame.Rect(0, 0, 30, 20)
+            r.center = (x, y)
+            pygame.draw.rect(surf, (255, 90, 90) if due else (230, 240, 220), r, border_radius=3)
+            pygame.draw.rect(surf, (40, 90, 50), r, 2, border_radius=3)
+            draw_text(surf, a.font(20, True), "$", r.center, (40, 90, 50), "center", shadow=False)
         elif k == "dagger":
             ang = o["a"]
             tip = (x + math.cos(ang) * 26, y + math.sin(ang) * 26)
