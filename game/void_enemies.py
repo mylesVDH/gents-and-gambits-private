@@ -578,6 +578,8 @@ def operator_update(run, dt, inputs):
             if p.op_still >= OP_STILL and p.op_t > 0.15:
                 p.op_state, p.op_t = "ok", 0.0
                 p.op_cd = 5.0 if test else (random.uniform(20, 32) if extreme(run) else random.uniform(28, 45))
+                run.sound.stop("void/Operator_Spawn")  # evaded: its ding and ticking cut off at once
+                run.sound.stop("void/Operator_Ticking")
                 run.sound.play("void/Operator_Success", 0.2)
             elif p.op_t >= OP_WINDOW:
                 p.op_state, p.op_t = "kill", 0.0

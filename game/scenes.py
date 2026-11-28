@@ -372,6 +372,8 @@ class ClientGameScene(PlayScene):
             k = ev[0]
             if k == "snd":
                 self.app.sound.play(ev[1], 0.03, ev[2])
+            elif k == "stop":
+                self.app.sound.stop(ev[1])
             elif k == "ev":
                 _, kind, pid, data = ev
                 if pid is None or pid == self.session.local_pid:

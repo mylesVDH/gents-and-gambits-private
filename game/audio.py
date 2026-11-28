@@ -319,6 +319,15 @@ class Audio:
         s = self.settings
         return s.get("master", 1.0) * s.get(kind, 1.0)
 
+    def stop(self, name):
+        """Cut every playing copy of a sound (also sent to co-op clients)."""
+        if self.record is not None:
+            self.record.append(("stop", name))
+        if not self.ok:
+            return
+        for snd in self.sounds.get(name, []):
+            snd.stop()
+
     def play(self, name, min_gap=0.03, pos=None):
         if self.record is not None:
             self.record.append(("snd", name, None if pos is None else (int(pos[0]), int(pos[1]))))
