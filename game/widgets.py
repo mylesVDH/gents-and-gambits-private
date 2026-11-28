@@ -20,7 +20,8 @@ class UI:
         self.app = app
         self.regions = []
         self.hot = None
-        self.last_hot = None
+        self.last_hot = None    # the hovered button (by its rect), so its hover sound plays once
+        self.any_hot = False
         self.drag = None
         self.dd_open = None     # key of the open dropdown
         self.dd_scroll = 0
@@ -28,6 +29,9 @@ class UI:
         self.dd_list = None     # the list's rect this frame
 
     def begin(self):
+        if not self.any_hot:  # the mouse left every button: hovering one again plays the sound again
+            self.last_hot = None
+        self.any_hot = False
         self.regions = []
         self.dd_pending = None
         self.dd_list = None
@@ -61,9 +65,14 @@ class UI:
             T.text(surf, f, T.fit(f, label, rect.width - 12), (x, rect.centery), fg, "center")
         if enabled:
             self.regions.append((rect, action))
-        if hover and self.last_hot != id(action) and enabled:
-            self.app.sound.play("hover", 0.05)
-            self.last_hot = id(action)
+        if hover and enabled:
+            # keyed by the rect, not id(action): many buttons pass a fresh lambda every frame, which made the
+            # hover sound retrigger (loop) while the mouse rested on them
+            key = (rect.x, rect.y, rect.w, rect.h)
+            self.any_hot = True
+            if self.last_hot != key:
+                self.app.sound.play("hover", 0.05)
+                self.last_hot = key
         return hover
 
     def slider(self, surf, rect, value, on_change, label=None, fmt="{:.0%}", lo=0.0, hi=1.0, meter=None):

@@ -7,6 +7,7 @@ import array
 import math
 import os
 import random
+import time
 import threading
 import wave
 
@@ -421,6 +422,7 @@ class Audio:
         self.music_ready = {}
         self.current_track = None
         self.wanted_track = None
+        self._switch_at = None  # pending track switch: load once the old track has faded out
         try:
             pygame.mixer.pre_init(MIX_RATE, -16, 2, 512)
             pygame.mixer.init(MIX_RATE, -16, 2, 512)
@@ -527,12 +529,24 @@ class Audio:
             self.current_track = "silence"
             return
         if w and w != self.current_track and w in self.music_ready:
+            # Fade the old track out first and load the new one on a later frame: SDL's music.load blocks until a
+            # running fade-out has finished, which froze the game for ~0.5 s at every switch (boss start / end).
             try:
-                pygame.mixer.music.fadeout(400)
+                now = time.monotonic()
+                if self._switch_at is None:
+                    if pygame.mixer.music.get_busy():
+                        pygame.mixer.music.fadeout(400)
+                        self._switch_at = now + 0.45
+                        return
+                    self._switch_at = now
+                if now < self._switch_at and pygame.mixer.music.get_busy():
+                    return
+                self._switch_at = None
                 pygame.mixer.music.load(self.music_ready[w])
                 pygame.mixer.music.play(-1, fade_ms=900)
                 self.current_track = w
             except pygame.error:
+                self._switch_at = None
                 self.current_track = w
 
     def wait_music(self, timeout=60):
