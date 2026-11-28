@@ -379,6 +379,8 @@ BEACON_TIME = 1.0    # ... for this long to light it
 
 class CelestialEngine(AliEngine):
     """Reuses the hazard engine (beams, zones, marks, daggers...) with her own scheduler, art and sound."""
+    POP_HALOS = False  # her own look
+    FLAT_DMG = False   # her hits keep scaling with depth
 
     def __init__(self, run, view=False):
         super().__init__(run, view=True)  # base init without spawning Ali
