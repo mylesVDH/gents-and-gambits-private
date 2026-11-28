@@ -53,6 +53,11 @@ class Run(World):
             self.emit("coop", None, players=len(self.players))
         self.floor_idx = int(self.options.get("start_floor", 0))
         self.sub = int(self.options.get("start_sub", 0))
+        test = self.options.get("enemy_test")
+        if test:  # enemy tester: that enemy's floor, so it looks and scales right
+            from .void_enemies import EVENTS
+            self.floor_idx = next((i for i, f in enumerate(C.FLOORS)
+                                   if test in f["enemies"] or (test in EVENTS and f.get("style") == "void")), 0)
         self.boss_order = []
         boss = self.options.get("boss")
         if boss == "celestial":
@@ -72,6 +77,10 @@ class Run(World):
             self.start_final()
             return
         self.start_floor()
+        if test:
+            self.room.interactables = []
+            self.room.doors = {}  # a sealed test room: just you and the chosen enemy
+            self.banner("ENEMY TEST", C.ENEMIES[test]["name"] if test in C.ENEMIES else test.title())
         if boss:
             br = next(r for r in self.rooms.values() if r.kind == "boss")
             self.banner_data = None
@@ -933,8 +942,10 @@ class Run(World):
 
         for p in self.players:
             p.update(dt, self, inputs.get(p.pid, EMPTY_INPUT))
-        from .void_enemies import operator_update
+        from .void_enemies import operator_update, scrapmaw_update, enemy_test_update
         operator_update(self, dt, inputs)
+        scrapmaw_update(self, dt)
+        enemy_test_update(self, dt)
         if self.final is not None:
             self.final.update(dt, inputs)
             if self.over:

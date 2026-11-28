@@ -122,7 +122,7 @@ class Bot:
         dt = 1 / 60
         self.t += dt
         p = w.player
-        if p is None or (not w.room.doors and w.room.kind != "final"):
+        if p is None or (not w.room.doors and w.room.kind != "final" and not getattr(w, "options", {}).get("enemy_test")):
             return inp
         if w.room is not self.room:
             self.room = w.room

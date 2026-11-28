@@ -107,7 +107,7 @@ class World:
             return None
         best, bd = None, 90
         for it in self.room.interactables:
-            if not it.alive or type(it).__name__ == "CelestialVision":  # a vision, not something to use
+            if not it.alive or getattr(it, "ghost", False) or type(it).__name__ == "CelestialVision":
                 continue
             d = it.pos.distance_to(player.pos) - it.radius
             if d < bd:

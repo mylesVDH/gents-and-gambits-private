@@ -1274,3 +1274,5 @@ class CelestialEngine(AliEngine):
 from .entities import INTERACTABLE_CLASSES as _IC  # noqa: E402
 _IC["Pylon"] = Pylon
 _IC["CelestialVision"] = CelestialVision
+from .void_enemies import Scrapmaw as _Scrapmaw  # noqa: E402
+_IC["Scrapmaw"] = _Scrapmaw

@@ -28,10 +28,12 @@ SOUNDS = ["Baby/Baby_Alarm.ogg", "Baby/Baby_Scream.ogg", "ICBM/ICBM_Indicator.wa
           "ICBM/ICBM_falling_and_exploding.ogg", "Guardian/Guardian_Indicator.ogg",
           "Guardian/Patch5_Guardian_Shoot.ogg", "Guardian/Patch5_Guardian_BulletCollide.ogg",
           "Guardian/Patch5_Guardian_Move.ogg", "Guardian/Patch5_Guardian_Move_2.ogg", "operator/Operator_Spawn.ogg",
-          "operator/Operator_Ticking.ogg", "operator/Operator_Success.ogg", "operator/Operator_Fail.ogg"]
+          "operator/Operator_Ticking.ogg", "operator/Operator_Success.ogg", "operator/Operator_Fail.ogg",
+          "scrap maw/Scrapmaw_Portal.ogg", "scrap maw/Scrapmaw_Spawn.ogg", "scrap maw/ScrapmawLazerCharging.ogg",
+          "scrap maw/ScrapmawLazerFire.ogg", "scrap maw/Scrapmaw_Leave.ogg"]
 # Operator is a HUD face, not a room enemy: its four PNG states are copied as they are
 PNGS = ["operator/Operator_Idle.png", "operator/Operator_Waiting.png", "operator/Operator_Danger.png",
-        "operator/Operator_Killing.png"]
+        "operator/Operator_Killing.png", "scrap maw/Scrapmaw.png"]
 
 
 def square(fr):

@@ -386,7 +386,7 @@ class LobbyScene(MenuScene):
         self.sel = ids.index(m.last_char) if m.last_char in ids else 0
         self.code = ""
         self.cheats_open = False
-        self.cheat = dict(god=False, start_floor=0, boss="", items=0, gold=0)
+        self.cheat = dict(god=False, start_floor=0, boss="", items=0, gold=0, enemy="")
         self.msg = ""
         self.msg_t = 0.0
         self.confirm_reset = 0.0
@@ -423,7 +423,7 @@ class LobbyScene(MenuScene):
         self.session.close()
         self.app.set_scene(MainMenu(self.app))
 
-    def start(self, boss=None, floor_now=False):
+    def start(self, boss=None, floor_now=False, enemy=None):
         s = self.session
         m = self.app.meta
         ch = C.CHARACTERS[self.sel]
@@ -434,7 +434,7 @@ class LobbyScene(MenuScene):
             s.set_ready(not s.me["ready"])
             return
         not_ready = [p["name"] for p in s.players.values() if not p["ready"]]
-        if not_ready and boss is None and not floor_now:
+        if not_ready and boss is None and not floor_now and enemy is None:
             self.say("Waiting for: " + ", ".join(not_ready))
             return
         from .run import Run
@@ -451,6 +451,8 @@ class LobbyScene(MenuScene):
             opts["gold"] = c["gold"]
         if boss:
             opts["boss"] = boss
+        if enemy:
+            opts["enemy_test"] = enemy
         if opts:
             opts["cheats"] = True
         s.me["char"] = ch["id"]
@@ -935,9 +937,17 @@ class LobbyScene(MenuScene):
             cur = c["boss"] or bosses[0]
             self.ui.cycle(surf, pygame.Rect(x2, y + 250, bw, 40), bosses, cur, lambda v: c.update(boss=v),
                           "Boss test", names)
-            self.ui.button(surf, pygame.Rect(x2, y + 300, bw, 54), "FIGHT THIS BOSS NOW",
-                           lambda: self.start(boss=c["boss"] or bosses[0]), accent=(255, 100, 100), size=28)
-            draw_text(surf, a.font(20), "Run cheats apply when you press START (or ENTER / FIGHT).", (x2, y + 368),
+            self.ui.button(surf, pygame.Rect(x2, y + 300, bw, 48), "FIGHT THIS BOSS NOW",
+                           lambda: self.start(boss=c["boss"] or bosses[0]), accent=(255, 100, 100), size=26)
+            from .void_enemies import EVENTS
+            foes = [k for k in C.ENEMIES if not k.startswith("_")] + list(EVENTS)
+            fnames = {k: (C.ENEMIES[k]["name"] if k in C.ENEMIES else EVENTS[k]) for k in foes}
+            cur_e = c.get("enemy") or foes[0]
+            self.ui.cycle(surf, pygame.Rect(x2, y + 362, bw - 110, 40), foes, cur_e, lambda v: c.update(enemy=v),
+                          "Test enemy", fnames)
+            self.ui.button(surf, pygame.Rect(x2 + bw - 100, y + 362, 100, 40), "TEST",
+                           lambda: self.start(enemy=c.get("enemy") or foes[0]), accent=(255, 100, 100), size=22)
+            draw_text(surf, a.font(20), "Run cheats apply on START / ENTER / FIGHT / TEST.", (x2, y + 412),
                       TEXT_DIM)
         self.ui.button(surf, pygame.Rect(r.centerx - 120, r.bottom - 64, 240, 48), "CLOSE [ESC]",
                        lambda: setattr(self, "cheats_open", False), size=26)

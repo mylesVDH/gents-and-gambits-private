@@ -450,17 +450,22 @@ OP_STATES = ("watch", "kill", "ok")
 def operator_update(run, dt, inputs):
     """Operator (per player, on The Void): a traffic-light face at the left of your screen. Let go of every key
     (no moving, shooting or abilities) for a moment before its time runs out, or it kills you. Host side."""
-    if run.floor_def.get("style") != "void" or run.final is not None or getattr(run.room, "kind", "") == "final":
+    test = run.options.get("enemy_test")
+    if test and test != "operator":
+        return
+    if not test and (run.floor_def.get("style") != "void" or run.final is not None
+                     or getattr(run.room, "kind", "") == "final"):
         return
     for p in run.players:
         if not hasattr(p, "op_cd"):
-            p.op_state, p.op_t, p.op_cd, p.op_still, p.op_move = "", 0.0, random.uniform(12, 22), 0.0, False
+            p.op_state, p.op_t, p.op_cd, p.op_still, p.op_move = "", 0.0, (3.0 if test else
+                                                                           random.uniform(12, 22)), 0.0, False
         if p.dead or p.downed:
             if p.op_state == "watch":
                 p.op_state, p.op_t = "", 0.0
             continue
         if p.op_state == "":
-            busy = p.boon_choice or not run.room.started or run.room.cleared
+            busy = p.boon_choice or ((not run.room.started or run.room.cleared) and not test)
             if not busy:
                 p.op_cd -= dt
             if p.op_cd <= 0:
@@ -480,11 +485,11 @@ def operator_update(run, dt, inputs):
             p.op_still = 0.0 if moving else p.op_still + dt
             if p.op_still >= OP_STILL and p.op_t > 0.15:
                 p.op_state, p.op_t = "ok", 0.0
-                p.op_cd = random.uniform(20, 32) if extreme(run) else random.uniform(28, 45)
+                p.op_cd = 5.0 if test else (random.uniform(20, 32) if extreme(run) else random.uniform(28, 45))
                 run.sound.play("void/Operator_Success", 0.2)
             elif p.op_t >= OP_WINDOW:
                 p.op_state, p.op_t = "kill", 0.0
-                p.op_cd = random.uniform(20, 32) if extreme(run) else random.uniform(28, 45)
+                p.op_cd = 5.0 if test else (random.uniform(20, 32) if extreme(run) else random.uniform(28, 45))
                 run.sound.play("void/Operator_Fail", 0.2)
                 lethal(run, p)
         else:  # "ok" / "kill": a short goodbye, then hidden until next time
@@ -543,8 +548,207 @@ def draw_operator(surf, p):
                 (255, 110, 122) if left < 0.8 else (255, 212, 90), (14, 10, 20), (58, 47, 74), 0)
 
 
+# =============================================================================== Scrapmaw
+SCRAP_WARN, SCRAP_DASH, SCRAP_LASER_WARN, SCRAP_LASER_ON = 1.8, 0.9, 1.3, 0.5
+SCRAP_ORANGE = (255, 120, 30)
+SCRAP_LEN = 560      # how long the train is behind its head
+
+
+from .entities import Interactable as _Interactable  # noqa: E402
+
+
+class Scrapmaw(_Interactable):
+    """Scrapmaw (an event, not a room enemy): a horn and an orange beam mark its path, then the serpent train
+    blitzes across the room (lethal to touch) and fires a row of parallel lasers (lethal). D Mode: an extra laser
+    aimed at where the target stands, pointing where they look."""
+    radius = 0
+    solid = False
+    ghost = True
+
+    def __init__(self, pos=(0, 0), path=None, tgt=None):
+        super().__init__(pos)
+        self.path = list(path or [0, 0, 1, 0])
+        self.phase = "warn"
+        self.pt = 0.0
+        self.tgt = tgt
+        self._fired = False
+
+    def prompt(self, run, player):
+        return None
+
+    def ends(self):
+        x0, y0, x1, y1 = self.path
+        return V(x0, y0), V(x1, y1)
+
+    def head(self):
+        a, b = self.ends()
+        if self.phase == "warn":
+            return a
+        k = min(1.0, self.pt / SCRAP_DASH) if self.phase == "dash" else 1.0
+        return a + (b - a) * k
+
+    def update(self, dt, run):
+        super().update(dt, run)
+        self.pt += dt
+        a, b = self.ends()
+        if self.phase == "warn":
+            if self.pt >= SCRAP_WARN:
+                self.phase, self.pt = "dash", 0.0
+        elif self.phase == "dash":
+            h = self.head()
+            d = (b - a)
+            u = d / max(1.0, d.length())
+            tail = h - u * SCRAP_LEN
+            for p in run.alive_players():  # the whole train is lethal while it passes
+                if _seg_dist(p.pos, tail, h) < 38 + p.radius * 0.5:
+                    lethal(run, p)
+            if self.pt >= SCRAP_DASH + SCRAP_LEN / max(1.0, d.length()) * SCRAP_DASH:
+                self.phase, self.pt = "laser", 0.0
+                run.sound.play("void/Scrapmaw_Leave", 0.2)
+                self.fire_lasers(run)
+        elif self.phase == "laser":
+            if self.pt >= SCRAP_LASER_WARN + SCRAP_LASER_ON + 0.2:
+                self.alive = False
+
+    def fire_lasers(self, run):
+        """A row of parallel lasers across the room, random direction, gaps to stand in."""
+        from .entities import Beam
+        p = next((q for q in run.alive_players() if q.pid == self.tgt), None) or run.target_player()
+        ang = random.choice([0.0, math.pi / 2, math.pi / 4, -math.pi / 4])
+        normal = ang + math.pi / 2
+        n = V(math.cos(normal), math.sin(normal))
+        u = V(math.cos(ang), math.sin(ang))
+        c = V(ROOM.center)
+        spacing = 125
+        shift = random.uniform(0, spacing)
+        for k in range(-7, 8):
+            mid = c + n * (k * spacing + shift)
+            start = mid - u * 1100
+            run.beams.append(Beam(start, ang, 2200, 42, LETHAL, SCRAP_LASER_ON, "enemy", telegraph=SCRAP_LASER_WARN,
+                                  color=SCRAP_ORANGE))
+        if extreme(run) and p is not None:  # aimed where you stand, pointing where you look
+            look = getattr(p, "aim", 0.0)
+            ang2 = look if isinstance(look, (int, float)) else 0.0
+            run.beams.append(Beam(p.pos - vec_from_angle(ang2, 1100), ang2, 2200, 42, LETHAL, SCRAP_LASER_ON,
+                                  "enemy", telegraph=SCRAP_LASER_WARN + 0.5, color=(255, 60, 30)))
+        run.sound.play("void/ScrapmawLazerCharging", 0.2)
+        run.timers.append([SCRAP_LASER_WARN, lambda: run.sound.play("void/ScrapmawLazerFire", 0.2)])
+
+    def draw(self, surf, off, assets):
+        a, b = self.ends()
+        d = b - a
+        ln = max(1.0, d.length())
+        u = d / ln
+        ang = math.degrees(math.atan2(d.y, d.x))
+        if self.phase == "warn":
+            k = min(1.0, self.pt / SCRAP_WARN)
+            w = int(6 + 30 * k)
+            pulse = 0.6 + 0.4 * math.sin(self.pt * 18)
+            band = pygame.Surface((int(ln), w * 3), pygame.SRCALPHA)
+            band.fill((*SCRAP_ORANGE, int(40 * pulse)))
+            pygame.draw.rect(band, (*SCRAP_ORANGE, int(200 * pulse)), (0, w, int(ln), w))
+            pygame.draw.rect(band, (255, 230, 180, int(220 * pulse)), (0, w + w // 2 - 1, int(ln), 2))
+            rot = pygame.transform.rotate(band, -ang)
+            mid = (a + b) / 2
+            surf.blit(rot, rot.get_rect(center=(mid.x + off[0], mid.y + off[1])))
+            return
+        if self.phase != "dash":
+            return
+        h = self.head()
+        # carriages behind the head
+        for i in range(1, 9):
+            c = h - u * (i * SCRAP_LEN / 9)
+            car = pygame.Surface((60, 50), pygame.SRCALPHA)
+            pygame.draw.rect(car, (24, 34, 40), (0, 0, 60, 50))
+            pygame.draw.rect(car, (40, 70, 80) if i % 2 else (30, 52, 64), (4, 4, 52, 42))
+            pygame.draw.rect(car, SCRAP_ORANGE, (24, 2, 12, 4))
+            pygame.draw.rect(car, SCRAP_ORANGE, (24, 44, 12, 4))
+            pygame.draw.circle(car, (90, 90, 100), (12, 25), 7, 2)
+            pygame.draw.circle(car, (90, 90, 100), (48, 25), 7, 2)
+            rot = pygame.transform.rotate(car, -ang)
+            surf.blit(rot, rot.get_rect(center=(c.x + off[0], c.y + off[1])))
+        img = _scrap_head(150)
+        rot = pygame.transform.rotate(img, -ang)
+        surf.blit(rot, rot.get_rect(center=(h.x + off[0], h.y + off[1])))
+
+
+_SCRAP_IMG = {}
+
+
+def _scrap_head(size):
+    if size not in _SCRAP_IMG:
+        try:
+            im = pygame.image.load(os.path.join(_VOID, "Scrapmaw.png")).convert_alpha()
+            im = pygame.transform.smoothscale(im, (size, size))
+            _SCRAP_IMG[size] = pygame.transform.rotate(im, -25)  # the art faces down-right; make it face right
+        except (OSError, pygame.error):
+            s = pygame.Surface((size, size // 2), pygame.SRCALPHA)
+            pygame.draw.polygon(s, SCRAP_ORANGE, [(0, 0), (size, size // 4), (0, size // 2)])
+            _SCRAP_IMG[size] = s
+    return _SCRAP_IMG[size]
+
+
+def _seg_dist(p, a, b):
+    ab = b - a
+    t = 0.0 if ab.length_squared() == 0 else max(0.0, min(1.0, (p - a).dot(ab) / ab.length_squared()))
+    return p.distance_to(a + ab * t)
+
+
+def scrapmaw_update(run, dt):
+    """Every 20-30 s (Easy ~40 s, D Mode 18-24 s) during a fight on The Void, Scrapmaw comes for a random player."""
+    test = run.options.get("enemy_test")
+    if test not in (None, "scrapmaw") and test:
+        return
+    if test != "scrapmaw":
+        if run.floor_def.get("style") != "void" or run.final is not None or getattr(run.room, "kind", "") == "final":
+            return
+        if not run.room.started or run.room.cleared:
+            return
+    if not hasattr(run, "scrap_cd"):
+        run.scrap_cd = 6.0 if test else random.uniform(14, 22)
+    if any(isinstance(it, Scrapmaw) and it.alive for it in run.room.interactables):
+        return
+    run.scrap_cd -= dt
+    if run.scrap_cd > 0:
+        return
+    diff = getattr(run, "difficulty", 1)
+    run.scrap_cd = 7.0 if test else (random.uniform(36, 44) if diff == 0 else
+                                     random.uniform(18, 24) if extreme(run) else random.uniform(20, 30))
+    alive = run.alive_players()
+    if not alive:
+        return
+    p = random.choice(alive)
+    ang = random.uniform(0, math.tau)
+    u = V(math.cos(ang), math.sin(ang))
+    nrm = V(-u.y, u.x)
+    through = p.pos + nrm * random.uniform(-50, 50)
+    a, b = through - u * 1100, through + u * 1100
+    run.room.interactables.append(Scrapmaw(through, [a.x, a.y, b.x, b.y], p.pid))
+    run.sound.play("void/Scrapmaw_Portal", 0.2)
+    run.sound.play("void/Scrapmaw_Spawn", 0.2)
+
+
 AI = {"baby": ai_baby, "icbm": ai_icbm, "mart": ai_mart, "guardian": ai_guardian}
 METHODS = {"baby_lock": baby_lock, "icbm_follow": icbm_follow, "icbm_blast": icbm_blast, "guard_aim": guard_aim}
 DRAW = {"baby": draw_baby, "icbm": draw_icbm, "mart": draw_mart, "guardian": draw_guardian}
 PHASE = ("baby", "icbm", "mart", "guardian")  # pass through desks and walls of debris
 NO_CONTACT = ("icbm", "guardian")  # only their blast / bullets hurt
+
+
+# events that are not room enemies, for the cheat menu's enemy tester
+EVENTS = {"operator": "Operator (event)", "scrapmaw": "Scrapmaw (event)"}
+
+
+def enemy_test_update(run, dt):
+    """Cheat menu: an empty room with one chosen enemy, which comes back shortly after it dies."""
+    eid = run.options.get("enemy_test")
+    if not eid or eid in EVENTS:
+        return
+    if any(e.eid == eid and not e.dead for e in run.enemies):
+        run.test_respawn = 1.5
+        return
+    run.test_respawn = getattr(run, "test_respawn", 0.3) - dt
+    if run.test_respawn <= 0:
+        from .enemies import Enemy
+        run.enemies.append(Enemy(run, eid, V(ROOM.centerx, ROOM.top + 170)))
+        run.test_respawn = 1.5
