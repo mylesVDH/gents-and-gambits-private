@@ -161,7 +161,7 @@ class CelestialBoss(Enemy):
         self.bid = "celestial"
         self.name = "THE CELESTIAL"
         # not part of the game-wide C.HARDER boost: she keeps her HP
-        self.hp = self.max_hp = 3400 * run.hp_mult(harder=False) * run.coop_boss_scale() * (1 + 0.25 * run.loop)
+        self.hp = self.max_hp = 2400 * run.hp_mult(harder=False) * run.coop_boss_scale() * (1 + 0.25 * run.loop)
         self.radius = 78
         self.spawn_t = 0.0
         self.active = True
@@ -372,11 +372,17 @@ class CelestialVision(Interactable):
 
 
 # =============================================================================== the fight
+BEACONS = 3          # beacons to light every phase before she can be hurt
+BEACON_R = 64        # stand within this of a beacon ...
+BEACON_TIME = 1.0    # ... for this long to light it
+
+
 class CelestialEngine(AliEngine):
     """Reuses the hazard engine (beams, zones, marks, daggers...) with her own scheduler, art and sound."""
 
     def __init__(self, run, view=False):
         super().__init__(run, view=True)  # base init without spawning Ali
+        self.beacons = []
         self.view = view
         self.mode = "cocoon"   # cocoon | awaken | fight | cue | beaten | done
         self.phase = 1
@@ -527,7 +533,7 @@ class CelestialEngine(AliEngine):
         if self.t > 3.1:
             self.play("Idle")
             self.mode, self.t = "fight", 0.0
-            self.boss.invuln = False
+            self.spawn_beacons()  # shielded until the first three beacons are lit
             n = len(self.run.players)
             shields = 2 if n <= 2 else 1 if n <= 5 else 0
             for p in self.run.players:
@@ -535,6 +541,78 @@ class CelestialEngine(AliEngine):
             if shields:
                 self.run.toast(f"THE CELESTIAL GRANTS YOU {shields} SHIELD{'S' if shields > 1 else ''}.", PINK)
             self.gap = 0.8
+
+    # ================================================================ beacons
+    def spawn_beacons(self):
+        """Every phase she is shielded until three beacons, spawned at random spots, are lit. Stand in a beacon's
+        ring for a moment to light it. They have no hitboxes: nothing collides with them."""
+        bx, by = self.bpos()
+        pts = []
+        for spread in (320, 260, 200, 140):
+            for _ in range(300):
+                if len(pts) >= BEACONS:
+                    break
+                x = random.uniform(ROOM.left + 90, ROOM.right - 90)
+                y = random.uniform(ROOM.top + 90, ROOM.bottom - 70)
+                if math.hypot(x - bx, y - by) < 200 or any(math.hypot(x - px, y - py) < spread for px, py in pts):
+                    continue
+                pts.append((x, y))
+        self.beacons = [dict(x=x, y=y, c=0.0, lit=0) for x, y in pts]
+        if self.boss is not None:
+            self.boss.invuln = True
+        self.run.toast(f"Light the {len(pts)} beacons to break her shield!", PINK)
+
+    def update_beacons(self, dt):
+        if not self.beacons:
+            return
+        players = self.run.alive_players()
+        for bc in self.beacons:
+            if bc["lit"]:
+                continue
+            on = any(math.hypot(p.pos.x - bc["x"], p.pos.y - bc["y"]) < BEACON_R for p in players)
+            bc["c"] = min(1.0, bc["c"] + dt / BEACON_TIME) if on else max(0.0, bc["c"] - dt * 0.5)
+            if bc["c"] >= 1.0:
+                bc["lit"] = 1
+                self.run.fx.ring((bc["x"], bc["y"]), 120, PINK, 0.5)
+                self.run.fx.burst((bc["x"], bc["y"]), (255, 200, 240), 24, 260)
+                self.run.sound.play("item", 0.05, (bc["x"], bc["y"]))
+        shielded = any(not bc["lit"] for bc in self.beacons)
+        if self.boss is not None and not self.boss.dead and self.mode in ("fight", "cue"):
+            if self.boss.invuln and not shielded:
+                self.run.fx.add_shake(10)
+                self.run.fx.ring(self.boss.pos, 260, PINK, 0.6)
+                self.snd("Celestial_Chirp2", 0.3)
+                self.run.toast("HER SHIELD IS DOWN!", PINK)
+            self.boss.invuln = shielded
+
+    def draw_beacons(self, surf, off):
+        T = self.T
+        bx, by = self.bpos()
+        for bc in self.beacons:
+            x, y = int(bc["x"] + off[0]), int(bc["y"] + off[1])
+            if bc["lit"]:
+                beam = pygame.Surface((40, y), pygame.SRCALPHA)
+                beam.fill((255, 120, 220, 60))
+                pygame.draw.rect(beam, (255, 230, 250, 120), (16, 0, 8, y))
+                surf.blit(beam, (x - 20, 0))
+                pygame.draw.line(surf, (255, 150, 230), (x, y), (int(bx + off[0]), int(by + off[1])), 1)
+            else:
+                k = bc["c"]
+                ring = pygame.Surface((BEACON_R * 2 + 4, BEACON_R * 2 + 4), pygame.SRCALPHA)
+                c = BEACON_R + 2
+                pygame.draw.circle(ring, (255, 90, 200, 40 + int(30 * math.sin(T * 5))), (c, c), BEACON_R)
+                pygame.draw.circle(ring, (255, 120, 220, 200), (c, c), BEACON_R, 2)
+                if k > 0:
+                    pygame.draw.arc(ring, (255, 255, 255, 255), (2, 2, BEACON_R * 2, BEACON_R * 2),
+                                    math.pi / 2, math.pi / 2 + k * TAU, 6)
+                surf.blit(ring, (x - c, y - c))
+            h = 30 + int(3 * math.sin(T * 3 + bc["x"]))
+            col = (255, 235, 250) if bc["lit"] else (40, 6, 44)
+            edge = (255, 255, 255) if bc["lit"] else PINK
+            pts = [(x, y - h - 18), (x + 13, y - h + 6), (x, y - 2), (x - 13, y - h + 6)]
+            pygame.draw.ellipse(surf, (0, 0, 0), (x - 16, y - 6, 32, 10))
+            pygame.draw.polygon(surf, col, pts)
+            pygame.draw.polygon(surf, edge, pts, 2)
 
     def m_fight(self, dt, skip):
         if self.boss is not None and not self.boss.dead:
@@ -545,6 +623,7 @@ class CelestialEngine(AliEngine):
         self.step_gens(dt)
         self.update_objs(dt)
         self.update_special(dt)
+        self.update_beacons(dt)
         self.check_hits()
         if self.main is None:
             self.gap -= dt
@@ -552,7 +631,8 @@ class CelestialEngine(AliEngine):
                 self.start_next()
 
     def m_cue(self, dt, skip):
-        """Phase change: she plays her cue - a safe moment to greed."""
+        """Phase change: she plays her cue - a safe moment to light beacons."""
+        self.update_beacons(dt)
         self.step_gens(dt)
         self.update_objs(dt)
         self.check_hits()
@@ -582,6 +662,7 @@ class CelestialEngine(AliEngine):
                 new = ph
         if new > self.phase:
             self.phase = new
+            self.spawn_beacons()  # every phase: three new beacons before she can be hurt again
             self.rot_i = 0
             self.main = None
             self.side = []
@@ -1186,6 +1267,14 @@ class CelestialEngine(AliEngine):
             img = img.copy()
             img.set_alpha(self.alpha)
         surf.blit(img, img.get_rect(center=(x, y)))
+        if any(not bc["lit"] for bc in self.beacons) and self.mode in ("fight", "cue"):  # her shield
+            sh = pygame.Surface((360, 360), pygame.SRCALPHA)
+            pygame.draw.circle(sh, (255, 90, 200, 38 + int(18 * math.sin(self.T * 4))), (180, 180), 170)
+            pygame.draw.circle(sh, (255, 200, 245, 170), (180, 180), 170, 3)
+            for i in range(6):
+                a = self.T * 0.6 + i * TAU / 6
+                pygame.draw.circle(sh, (255, 220, 250, 150), (int(180 + math.cos(a) * 170), int(180 + math.sin(a) * 170)), 5)
+            surf.blit(sh, sh.get_rect(center=(x, y)))
         if getattr(boss, "flash", 0) > 0:
             w = img.copy()
             w.fill((255, 255, 255, 0), special_flags=pygame.BLEND_RGBA_MAX)
@@ -1194,6 +1283,11 @@ class CelestialEngine(AliEngine):
 
     def draw_overlay(self, world, surf):
         a = world.assets
+        left = [bc for bc in self.beacons if not bc["lit"]]
+        if left and self.mode in ("fight", "cue"):
+            lit = len(self.beacons) - len(left)
+            draw_text(surf, a.font(26, True), f"SHIELDED  -  LIGHT THE BEACONS  {lit}/{len(self.beacons)}",
+                      (W // 2, 78), (255, 150, 230), "midtop")
         if self.attack_name_t > 0 and self.attack_name:
             k = min(1.0, self.attack_name_t / 0.3)
             f = a.font(44, True)
@@ -1223,6 +1317,7 @@ class CelestialEngine(AliEngine):
     def draw_under(self, surf, off):
         self.draw_target_mark(surf, off)  # beneath the telegraphs so hazards stay readable
         super().draw_under(surf, off)
+        self.draw_beacons(surf, off)
 
     def draw_target_mark(self, surf, off):
         if self.mode != "fight" or self.target is None:
@@ -1374,13 +1469,14 @@ class CelestialEngine(AliEngine):
         d = super().to_net()
         d.update(ty="cel", an=self.anim, at=round(self.anim_t, 2), asp=self.anim_speed, ln=self.line,
                  lc=round(self.line_c, 1), atn=self.attack_name, att=round(self.attack_name_t, 2), al=self.alpha,
-                 tg=self.target)
+                 tg=self.target, bc=self.beacons)
         return d
 
     def load(self, d):
         super().load(d)
         self.anim, self.anim_t, self.anim_speed = d["an"], d["at"], d["asp"]
         self.line, self.line_c = d["ln"], d["lc"]
+        self.beacons = d.get("bc", [])
         self.attack_name, self.attack_name_t, self.alpha = d["atn"], d["att"], d["al"]
         self.target = d.get("tg")
 

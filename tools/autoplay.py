@@ -154,6 +154,8 @@ class Bot:
             return dict(inp, move=V(), fire=False, pressed=set())
         pylon = next((it for it in w.room.interactables if getattr(it, "surv", 0) and not getattr(it, "done", 0)),
                      None)
+        fin = getattr(w, "final", None) or getattr(w, "final_view", None)
+        beacons = [b for b in getattr(fin, "beacons", []) if not b.get("lit")] if fin is not None else []
         if pylon is not None:
             d = pylon.pos - p.pos
             move = d if d.length() > 90 else V(-d.y, d.x) * 0.4
@@ -163,6 +165,15 @@ class Bot:
                 fire = True
             if random.random() < 0.02:
                 pressed.add("special")
+        elif beacons:  # The Celestial is shielded: go light the nearest beacon, shooting on the way
+            bc = min(beacons, key=lambda b: (b["x"] - p.pos.x) ** 2 + (b["y"] - p.pos.y) ** 2)
+            move = V(bc["x"], bc["y"]) - p.pos
+            if move.length() < 25:
+                move = V()
+            if enemies:
+                e = min(enemies, key=lambda e: e.pos.distance_to(p.pos))
+                aim = V(e.pos)
+                fire = True
         elif downed and len(enemies) < 4:
             move = downed[0].pos - p.pos
             if move.length() < 30:
