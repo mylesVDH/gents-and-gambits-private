@@ -158,7 +158,7 @@ class Enemy:
             self.elite_update(dt, run)
         self.pos += (self.vel * slow + self.knock) * dt
         self.knock *= max(0.0, 1 - 9 * dt)
-        if self.ai != "ghost" and not self.boss:
+        if self.ai != "ghost" and self.ai not in ("baby", "icbm", "mart") and not self.boss:
             for o in run.room.obstacles:
                 circle_rect_resolve(self.pos, self.radius * 0.8, o)
         keep_in_room(self.pos, self.radius * 0.8)
@@ -172,6 +172,8 @@ class Enemy:
                         p.gold = max(0, p.gold - 3)
 
     def contact_enabled(self):
+        if self.ai == "icbm":
+            return False  # it only hurts through its blast
         return self.state != "air" and self.alpha > 120
 
     def elite_update(self, dt, run):
@@ -468,6 +470,10 @@ class Enemy:
             r = int(10 + 26 * k)
             pygame.draw.circle(surf, (255, 60, 90), (int(x), int(y)), r, 2)
             pygame.draw.circle(surf, (255, 60, 90), (int(x), int(y)), max(2, r // 3))
+            return
+        from .void_enemies import DRAW as _VDRAW
+        if self.ai in _VDRAW:
+            _VDRAW[self.ai](self, surf, off, assets)
             return
         sh_w = self.radius * 2.2
         pygame.draw.ellipse(surf, (0, 0, 0), (x - sh_w / 2, y + self.radius * 0.4, sh_w, sh_w * 0.3))
@@ -782,6 +788,13 @@ from .ai_unique import AI as _AI, HELPERS as _HELPERS  # noqa: E402
 for _name, _fn in _AI.items():
     setattr(Enemy, "ai_" + _name, _fn)
 for _name, _fn in _HELPERS.items():
+    setattr(Enemy, _name, _fn)
+
+# The Void's NULLSCAPE enemies (game/void_enemies.py): AI, helper methods and their own drawing
+from . import void_enemies as _VE  # noqa: E402
+for _name, _fn in _VE.AI.items():
+    setattr(Enemy, "ai_" + _name, _fn)
+for _name, _fn in _VE.METHODS.items():
     setattr(Enemy, _name, _fn)
 
 from .boss_moves import ATTACKS as _ATTACKS  # noqa: E402

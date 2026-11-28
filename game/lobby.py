@@ -1097,7 +1097,10 @@ AI_DESC = {"chaser": "Runs straight at you.", "brute": "Slow tank that charges a
            "teleporter": "Blinks around and fires 3-shot bursts.", "healer": "Heals nearby enemies. Kill first!",
            "summoner": "Spawns minions.", "bomber": "Kamikaze - explodes next to you.",
            "poisoner": "Leaves poison puddles.", "mirror": "Mirrors your position across the room.",
-           "wanderer": "Wanders and sprays random shots.", "frostshooter": "Shots chill and slow you."}
+           "wanderer": "Wanders and sprays random shots.", "frostshooter": "Shots chill and slow you.",
+           "baby": "Locks on (dashed line), then dashes straight at you. Touching it kills.",
+           "icbm": "Its circle follows you, then it falls and explodes. Stay out of the blast.",
+           "mart": "Floats slowly after you, kills on touch. Two Marts merge into a bigger, faster one."}
 
 
 class IndexScene(MenuScene):

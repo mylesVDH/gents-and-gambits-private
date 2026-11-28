@@ -327,6 +327,8 @@ class Audio:
         if name not in self.sounds and "/" in name:
             self.sounds[name] = []
             path = os.path.join(ROOT, "assets", "sounds", name.replace("cel/", "celestial/") + ".ogg")
+            if not os.path.exists(path) and os.path.exists(path[:-4] + ".wav"):
+                path = path[:-4] + ".wav"
             try:
                 snd = pygame.mixer.Sound(path)
                 if name.startswith("cel/"):

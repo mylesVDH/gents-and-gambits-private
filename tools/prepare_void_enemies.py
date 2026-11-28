@@ -1,0 +1,72 @@
+"""Import the Void enemy art + sounds (needs Pillow).
+
+    python tools/prepare_void_enemies.py [downloads_dir]
+
+Reads <downloads>/Baby, <downloads>/ICBM and <downloads>/mart. GIFs become horizontal frame strips in
+assets/sprites/Void/<Name>.png (160x160 frames) plus frames.json (frame counts + per-frame durations) and a still
+<Enemy>.png for menus; sounds are copied to assets/sounds/void/.
+"""
+import json
+import os
+import shutil
+import sys
+from PIL import Image
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DL = sys.argv[1] if len(sys.argv) > 1 else os.path.expanduser("~/Downloads")
+OUT = os.path.join(ROOT, "assets", "sprites", "Void")
+OUT_SND = os.path.join(ROOT, "assets", "sounds", "void")
+FRAME = 160
+
+# source gif -> (strip name, keep every Nth frame)
+GIFS = {"Baby/Babyidle.gif": ("BabyIdle", 1), "Baby/Babycharge.gif": ("BabyCharge", 1),
+        "Baby/Babytransition.gif": ("BabyTrans", 1), "ICBM/ICBMAnimated.gif": ("ICBMAnim", 1),
+        "mart/Mart_beacon-idle.gif": ("MartIdle", 2)}
+STILLS = {"Baby": "BabyIdle", "ICBM": "ICBMAnim", "Mart": "MartIdle"}
+SOUNDS = ["Baby/Baby_Alarm.ogg", "Baby/Baby_Scream.ogg", "ICBM/ICBM_Indicator.wav",
+          "ICBM/ICBM_falling_and_exploding.ogg"]
+
+
+def square(fr):
+    w, h = fr.size
+    s = max(w, h)
+    sq = Image.new("RGBA", (s, s), (0, 0, 0, 0))
+    sq.paste(fr, ((s - w) // 2, (s - h) // 2))
+    return sq.resize((FRAME, FRAME), Image.LANCZOS)
+
+
+def main():
+    os.makedirs(OUT, exist_ok=True)
+    meta = {}
+    for src, (name, step) in GIFS.items():
+        path = os.path.join(DL, src)
+        if not os.path.exists(path):
+            print("missing", src)
+            continue
+        im = Image.open(path)
+        idx = list(range(0, im.n_frames, step))
+        strip = Image.new("RGBA", (FRAME * len(idx), FRAME), (0, 0, 0, 0))
+        durs = []
+        for k, i in enumerate(idx):
+            im.seek(i)
+            strip.paste(square(im.convert("RGBA")), (k * FRAME, 0))
+            durs.append(im.info.get("duration", 50) * step / 1000)
+        strip.save(os.path.join(OUT, name + ".png"))
+        meta[name] = dict(frames=len(idx), durs=durs)
+        print(f"{name:10s} {len(idx)} frames")
+    for still, strip in STILLS.items():
+        p = os.path.join(OUT, strip + ".png")
+        if os.path.exists(p):
+            Image.open(p).crop((0, 0, FRAME, FRAME)).save(os.path.join(OUT, still + ".png"))
+    with open(os.path.join(OUT, "frames.json"), "w") as f:
+        json.dump(meta, f)
+    os.makedirs(OUT_SND, exist_ok=True)
+    for s in SOUNDS:
+        p = os.path.join(DL, s)
+        if os.path.exists(p):
+            shutil.copy(p, os.path.join(OUT_SND, os.path.basename(s)))
+            print("sound", os.path.basename(s))
+
+
+if __name__ == "__main__":
+    main()

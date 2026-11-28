@@ -326,14 +326,21 @@ class Run(World):
         elite_chance = min(0.4, 0.03 + (self.coef - 1) * 0.06)
         n = 0
         cap = 10 + 2 * (len(self.players) - 1)
+        alive_of = {}
+        for e in self.enemies:
+            if not e.dead:
+                alive_of[e.eid] = alive_of.get(e.eid, 0) + 1
+        coop_cap = 1 + 0.5 * (len(self.players) - 1)
         while budget >= 1 and n < cap:
-            choices = [e for e in pool if C.ENEMIES[e]["cost"] <= budget]
+            choices = [e for e in pool if C.ENEMIES[e]["cost"] <= budget
+                       and alive_of.get(e, 0) < C.ENEMIES[e].get("cap", 99) * coop_cap]
             if not choices:
                 break
             eid = random.choice(choices)
             cost = C.ENEMIES[eid]["cost"]
             elite = None
-            if random.random() < elite_chance and budget >= cost * 2.5:
+            alive_of[eid] = alive_of.get(eid, 0) + 1
+            if random.random() < elite_chance and budget >= cost * 2.5 and not C.ENEMIES[eid].get("no_elite"):
                 elite = random.choice(list(C.ELITES))
                 cost *= 2.5
             budget -= cost
