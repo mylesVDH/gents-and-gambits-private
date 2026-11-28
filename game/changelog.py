@@ -2,7 +2,8 @@
 
 UPDATES = [
     dict(version="0.12", date="2026-11-28", title="Your Way",
-         notes=["Arrows at the edge of the screen point at enemies you can't see in the bigger rooms (bosses gold and pulsing, elites in their colour, teammates in theirs)",
+         notes=["Reviving: the revive bar keeps its progress when you step away from a downed teammate (it used to drain)",
+                "Arrows at the edge of the screen point at enemies you can't see in the bigger rooms (bosses gold and pulsing, elites in their colour, teammates in theirs)",
                 "Two new modes in the lobby: DAILY (today's dungeon is the same for everyone, and the lobby shows your best today) and BOSS RUSH (boss after boss, with a room of rewards before each one)",
                 "7 new active items: Fire Drill, Silent Reading, Cardboard Cutout, Overhead Projector, Double Espresso, Group Project and Lost & Found (13 in all)",
                 "13 item synergies: some pairs of items work together for an extra effect (Sugar Rush, Deep Freeze, Wildfire...). Find them in the Index under Upgrades > Synergies and on the TAB screen",

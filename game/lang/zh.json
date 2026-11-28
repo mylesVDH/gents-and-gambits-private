@@ -1038,6 +1038,7 @@
 "Revive a teammate": "复活一名队友",
 "Revive once with full HP (consumed)": "满生命复活一次（消耗）",
 "Revive your teammates first!": "先复活你的队友！",
+"Reviving: the revive bar keeps its progress when you step away from a downed teammate (it used to drain)": "救援：离开倒地的队友时，救援进度条会保留进度（以前会慢慢减少）",
 "Revolver": "左轮手枪",
 "Ricochet Lab": "弹射实验室",
 "Ricochet Rifle": "跳弹步枪",

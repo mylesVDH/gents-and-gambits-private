@@ -1360,8 +1360,7 @@ class Run(World):
                     self.sound.play("revive", pos=p.pos)
                     for q in helpers:
                         self.emit("revive", q, who=p.pid)
-            else:
-                p.revive_t = max(0.0, p.revive_t - dt * 0.5)
+            # nobody close: the bar keeps its progress (it only starts over when someone goes down again)
 
         room = self.room
         pe = getattr(self, "pylon_event", None)
