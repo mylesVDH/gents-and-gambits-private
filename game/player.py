@@ -16,6 +16,11 @@ PLAYER_COLORS = [(255, 220, 90), (90, 200, 255), (255, 110, 140), (130, 240, 120
 REVIVE_TIME = 2.5
 
 
+
+def stack_value(n):
+    """What n copies of an item are worth: 1 -> 1, 2 -> 1.75, 3 -> 2.31, 5 -> 3.05, 7 -> 3.47 (max 4)."""
+    return 4 * (1 - 0.75 ** max(0, n))
+
 class Weapon:
     def __init__(self, wid, starter=False):
         self.id = wid
@@ -172,7 +177,9 @@ class Player:
         s["max_hp"] += 5 * m.get("vitality", 0)
         s["dmg"] += 0.03 * m.get("might", 0)
         s["dash"] += m.get("swift", 0) // 2
-        for iid, n in self.items.items():
+        # stacking copies of an item has diminishing returns: 1, +0.75, +0.56, ... never more than 4 copies' worth
+        self.stacks = {iid: stack_value(n) for iid, n in self.items.items()}
+        for iid, n in self.stacks.items():
             for k, v in C.ITEMS[iid].get("stats", {}).items():
                 s[k] += v * n
         b = self.boon
@@ -191,7 +198,9 @@ class Player:
         s["firerate"] += b("ch_mayhem") / 100
         if self.slots.get("attack") == "bw_attack":
             s["pierce"] += 1
-        s["armor"] = min(0.75, s["armor"])
+        s["armor"] = min(0.5, s["armor"])  # was 0.75
+        for k in ("dash", "pierce", "bounce", "proj", "luck"):  # whole numbers
+            s[k] = int(s[k] + 1e-6)
         old_max = getattr(self, "max_hp", s["max_hp"])
         self.stats = s
         self.max_hp = int(s["max_hp"])
@@ -294,14 +303,14 @@ class Player:
 
         if self.stats["regen"] > 0:
             self.heal(self.stats["regen"] * dt, run, quiet=True)
-        if self.shield_hp < self.stats["shield"] and self.since_hit > 3.5:
-            self.shield_hp = min(self.stats["shield"], self.shield_hp + self.stats["shield"] * 0.5 * dt)
+        if self.shield_hp < self.stats["shield"] and self.since_hit > 5.0:  # was 3.5 s and 50%/s
+            self.shield_hp = min(self.stats["shield"], self.shield_hp + self.stats["shield"] * 0.2 * dt)
         if self.barrier > 0:
-            self.barrier = max(0.0, self.barrier - self.max_hp * 0.04 * dt)
+            self.barrier = max(0.0, self.barrier - self.max_hp * 0.08 * dt)  # was 4%/s
         if self.bandaid_t > 0:
             self.bandaid_t -= dt
             if self.bandaid_t <= 0:
-                self.heal(20 * self.items.get("bandaid", 0), run)
+                self.heal(10 * self.stacks.get("bandaid", 0), run)
 
         aim = inp.get("aim", self.pos + V(1, 0))
         if V(aim).distance_to(self.pos) > 1:
@@ -338,7 +347,7 @@ class Player:
         else:
             self.still_t += dt
             if self.items.get("pillow") and self.still_t > 1.0:
-                self.heal(self.max_hp * 0.04 * self.items["pillow"] * dt, run, quiet=True)
+                self.heal(self.max_hp * 0.04 * self.stacks["pillow"] * dt, run, quiet=True)
 
         for w in self.weapons:
             w.update(dt, self)
@@ -610,8 +619,9 @@ class Player:
             run.sound.play("hurt", pos=self.pos)
             run.flash_screen((255, 40, 40), 0.25, self)
             run.stats["hits_taken"] += 1
-            if self.items.get("bandaid"):
+            if self.items.get("bandaid") and run.time >= getattr(self, "bandaid_ready", 0.0):
                 self.bandaid_t = 1.5
+                self.bandaid_ready = run.time + 6.0  # one Band-Aid heal per 6 s
             th = int(self.boon("bw_thorns"))
             for i in range(th):
                 a = math.tau * i / th

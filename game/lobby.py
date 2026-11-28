@@ -21,6 +21,19 @@ ALL_SPRITES = ([c["sprite"] for c in C.CHARACTERS] + [e["sprite"] for e in C.ENE
                + [b["sprite"] for b in C.BOSSES.values()])
 
 
+
+def boss_phases(bid):
+    """Phase names of a boss, for the cheat menu's phase picker (the run jumps there: Run.apply_boss_phase)."""
+    if bid == "ali_final":
+        return ["Calm", "Phase 2", "Phase 3", "Phase 4", "Phase 5"]
+    if bid == "celestial":
+        return ["Opening", "Phase 2", "Phase 3", "Break free"]
+    bd = C.BOSSES.get(bid, {})
+    names = ["Phase 1", (bd.get("phase2") or {}).get("name", "Phase 2")]
+    if bd.get("final"):
+        names.append("Getting serious")
+    return names
+
 class Backdrop:
     """Drifting, darkened faces behind every menu."""
 
@@ -559,7 +572,7 @@ class LobbyScene(MenuScene):
         self.sel = ids.index(m.last_char) if m.last_char in ids else 0
         self.code = ""
         self.cheats_open = False
-        self.cheat = dict(god=False, start_floor=0, boss="", items=0, gold=0, enemy="")
+        self.cheat = dict(god=False, start_floor=0, boss="", items=0, gold=0, enemy="", phase=1)
         self.msg = ""
         self.msg_t = 0.0
         self.confirm_reset = 0.0
@@ -624,6 +637,9 @@ class LobbyScene(MenuScene):
             opts["gold"] = c["gold"]
         if boss:
             opts["boss"] = boss
+            ph = min(c.get("phase", 1), len(boss_phases(boss)))
+            if ph > 1:
+                opts["boss_phase"] = ph
         if enemy:
             opts["enemy_test"] = enemy
         if opts:
@@ -1168,9 +1184,17 @@ class LobbyScene(MenuScene):
             names["celestial"] = "THE CELESTIAL (Void)"
             names["davidmario"] = "David Mario (duo)"
             cur = c["boss"] or bosses[0]
-            self.ui.dropdown(surf, pygame.Rect(x2, y + 250, bw, 40), bosses, cur, lambda v: c.update(boss=v),
-                          "Boss test", names)
-            self.ui.button(surf, pygame.Rect(x2, y + 300, bw, 48), "FIGHT THIS BOSS NOW",
+            phases = boss_phases(cur)
+            if c.get("phase", 1) > len(phases):
+                c["phase"] = 1
+            self.ui.dropdown(surf, pygame.Rect(x2, y + 250, bw - 150, 40), bosses, cur,
+                             lambda v: c.update(boss=v, phase=1), "Boss test", names)
+            self.ui.dropdown(surf, pygame.Rect(x2 + bw - 140, y + 250, 140, 40), list(range(1, len(phases) + 1)),
+                             c.get("phase", 1), lambda v: c.update(phase=v), "Phase",
+                             {i + 1: str(i + 1) for i in range(len(phases))})
+            ph = c.get("phase", 1)
+            self.ui.button(surf, pygame.Rect(x2, y + 300, bw, 48),
+                           "FIGHT THIS BOSS NOW" if ph == 1 else f"FIGHT: {phases[ph - 1].upper()}",
                            lambda: self.start(boss=c["boss"] or bosses[0]), accent=(255, 100, 100), size=26)
             from .void_enemies import EVENTS
             foes = [k for k in C.ENEMIES if not k.startswith("_")] + list(EVENTS)

@@ -21,6 +21,12 @@ UPDATES = [
                 "Price labels show what you actually pay; the cursor shows over in-game menus",
                 "Enemies find their way round walls instead of getting stuck on them",
                 "Void enemies' sounds stop when they die",
+                "Item stacks have diminishing returns (1, +75%, +56%, ... at most 4 copies' worth)",
+                "Bosses can no longer be melted: past ~4% of their HP per second (Ali: 2.2%) damage only counts 15%; "
+                "bouncing bullets can't re-hit a boss; Steel Ruler is halved on bosses",
+                "Defence reined in: Hoodie shield refills slower, Hall Pass barrier max 40% HP and decays faster, "
+                "Band-Aid every 6 s, Juice Box on 30% of hits, armour max 50%",
+                "Cheat menu: pick the boss phase to start a boss test in",
                 "Settings > Game: RESET PROGRESS"]),
     dict(version="0.7", date="2026-11-28", title="Gents & Gambits",
          notes=["The game is now called Gents & Gambits",

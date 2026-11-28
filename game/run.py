@@ -16,6 +16,10 @@ from . import content as C
 EMPTY_INPUT = dict(move=(0, 0), aim=(640, 360), fire=False, pressed=())
 
 
+BOSS_RATE = 0.04      # a boss takes at most ~4% of its max HP per second at full value ...
+BOSS_OVERFLOW = 0.15  # ... and only 15% of anything beyond that (The Celestial is exempt)
+FINAL_RATE = 0.022    # Ali's final: slower still, so every one of his five phases gets played
+
 class Run(World):
     """roster: list of dict(pid, name, char (id), upgrades). options: cheat/test options."""
 
@@ -495,7 +499,7 @@ class Run(World):
                 if p.boon("gr_mercy"):
                     p.heal(p.max_hp * p.boon("gr_mercy") / 100, self)
                 if p.items.get("essheart"):
-                    p.heal(p.max_hp * 0.1 * p.items["essheart"], self)
+                    p.heal(p.max_hp * 0.1 * p.stacks["essheart"], self)
             if p.boon("md_interest"):
                 gain = min(30 * p.boons["md_interest"][1], int(p.gold * p.boon("md_interest") / 100))
                 if gain > 0:
@@ -821,9 +825,11 @@ class Run(World):
         if p is not None:
             e.last_src = p
             if p.items.get("ruler") and e.hp >= e.max_hp * 0.9:
-                dmg *= 1 + 0.75 * p.items["ruler"]
+                dmg *= 1 + 0.5 * p.stacks["ruler"] * (0.5 if e.boss else 1.0)
             if e.chill_t > 0 and p.slots["attack"] == "fr_attack":
                 dmg *= 1 + p.boon("fr_attack") / 100
+        if e.boss and e.key != "boss:celestial":
+            dmg = self.boss_damage_cap(e, dmg)
         if e.elite_shield > 0:
             take = min(e.elite_shield, dmg)
             e.elite_shield -= take
@@ -848,10 +854,45 @@ class Run(World):
         if e.hp <= 0 and not e.dead:
             self.kill_enemy(e, src=p)
 
+    def apply_boss_phase(self):
+        """Cheat menu: start the boss fight in a later phase, by setting the boss's HP just past that phase's
+        threshold (the fight's own phase logic then takes over)."""
+        bosses = [e for e in self.enemies if e.boss and not e.dead and e.max_hp > 1]
+        if not bosses:
+            return
+        ph = self.options["boss_phase"]
+        for e in bosses:
+            if e.key == "boss:ali_final":
+                frac = 1 - (ph - 1) / 5 - 0.01
+            elif e.key == "boss:celestial":
+                from .celestial import PHASE_AT
+                frac = dict((p, t) for t, p in PHASE_AT).get(ph, 1.0) - 0.01
+            else:
+                frac = {2: 0.49, 3: 0.24}.get(ph, 1.0)
+            e.hp = e.max_hp * frac
+        self._phase_done = True
+
+    def boss_damage_cap(self, e, dmg):
+        """No build melts a boss in seconds: a boss takes damage at up to BOSS_RATE of its max HP per second (with a
+        little burst); anything above that only counts BOSS_OVERFLOW. Normal builds never notice it."""
+        rate = (FINAL_RATE if e.key == "boss:ali_final" else BOSS_RATE) * e.max_hp
+        cap = getattr(e, "_cap", None)
+        if cap is None:
+            cap = e._cap = [rate * 2.0, self.time]
+        cap[0] = min(rate * 2.0, cap[0] + (self.time - cap[1]) * rate)
+        cap[1] = self.time
+        if dmg <= cap[0]:
+            cap[0] -= dmg
+            return dmg
+        over = dmg - cap[0]
+        dmg = cap[0] + over * BOSS_OVERFLOW
+        cap[0] = 0.0
+        return dmg
+
     def on_hit_procs(self, e, dmg, crit, proc, bullet, p):
-        it = p.items
+        it = p.stacks
         luck = p.stats["luck"]
-        if it.get("juicebox") and proc >= 0.5:
+        if it.get("juicebox") and proc >= 0.5 and random.random() < 0.3:
             p.heal(it["juicebox"], self, quiet=True)
         if p.slots["attack"] == "gr_attack" and roll(p.boon("gr_attack") / 100 * proc, luck):
             p.heal(2, self, quiet=True)
@@ -861,7 +902,7 @@ class Run(World):
             e.chill_t = max(e.chill_t, 2.5)
         chain = 0
         if it.get("charger") and roll(0.25 * proc, luck):
-            chain = 2 + it["charger"]
+            chain = 2 + int(it["charger"])
         if bullet is not None and bullet.chain and roll(bullet.chain * proc, luck):
             chain = max(chain, 2)
         if chain:
@@ -883,10 +924,10 @@ class Run(World):
             if it.get("badge"):
                 p.heal(3 * it["badge"], self, quiet=True)
             if it.get("caffeine"):
-                p.caffeine_stacks = min(3 * it["caffeine"], p.caffeine_stacks + 1)
+                p.caffeine_stacks = min(int(3 * it["caffeine"]), p.caffeine_stacks + 1)
                 p.caffeine_t = 3.0
             if it.get("deck") and proc >= 0.5:
-                self.chain_lightning(e, dmg * 0.6, it["deck"], color=(255, 80, 80), src=p)
+                self.chain_lightning(e, dmg * 0.6, max(1, int(it["deck"])), color=(255, 80, 80), src=p)
 
     def chain_lightning(self, src_enemy, dmg, n, color=(170, 200, 255), src=None):
         hit = {id(src_enemy)}
@@ -948,7 +989,7 @@ class Run(World):
                 ncoins = 4
                 self.stats["elites"] += 1
             if killer.items.get("piggy"):
-                ncoins += 1 if random.random() < 0.3 * killer.items["piggy"] else 0
+                ncoins += 1 if random.random() < 0.3 * killer.stacks["piggy"] else 0
             for _ in range(ncoins):
                 self.room.pickups.append(self.make_pickup(e.pos, "coin", max(1, int(round(gold_v)))))
             if roll(0.03, luck):
@@ -962,12 +1003,12 @@ class Run(World):
             if e.elite and roll(0.35, luck):
                 self.room.pickups.append(self.make_pickup(e.pos, "essence", 2))
         if p is not None:
-            it = p.items
+            it = p.stacks
             m = p.damage_mult()
             if it.get("cinnamon"):
                 self.room.pickups.append(self.make_pickup(e.pos, "orb", 6 * it["cinnamon"]))
             if it.get("hallpass"):
-                p.barrier = min(p.max_hp, p.barrier + 15 * it["hallpass"])
+                p.barrier = min(p.max_hp * 0.4, p.barrier + 10 * it["hallpass"])
             if it.get("stinkbomb"):
                 self.explode(e.pos, 120, 35 * m * it["stinkbomb"], "player", (150, 220, 80), src=p)
             if it.get("lighter"):
@@ -978,7 +1019,7 @@ class Run(World):
                         o.burn_src = p
                 self.fx.ring(e.pos, 160, (255, 140, 40), 0.3)
             if it.get("compass"):
-                for i in range(3 * it["compass"]):
+                for i in range(int(3 * it["compass"])):
                     a = random.uniform(0, math.tau)
                     self.bullets.append(Bullet(e.pos, vec_from_angle(a, 600), 30 * m, "player", (230, 230, 255), 4,
                                                1000, homing=3.0, proc=0.3, streak=True, src=p))
@@ -1017,6 +1058,8 @@ class Run(World):
         operator_update(self, dt, inputs)
         scrapmaw_update(self, dt)
         enemy_test_update(self, dt)
+        if self.options.get("boss_phase", 1) > 1 and not getattr(self, "_phase_done", False):
+            self.apply_boss_phase()
         if self.final is not None:
             self.final.update(dt, inputs)
             if self.over:
@@ -1145,6 +1188,8 @@ class Run(World):
                     cy = e.pos.y - e.height * 0.25
                     if abs(b.pos.x - e.pos.x) < hr and abs(b.pos.y - cy) < hr + e.height * 0.2:
                         b.hit_ids.add(id(e))
+                        if e.boss:
+                            b.boss_hits = getattr(b, "boss_hits", set()) | {id(e)}
                         self.damage_enemy(e, b.dmg, crit=b.crit, color=b.color, proc=b.proc,
                                           burn=b.burn, chill=b.chill, bullet=b, src=b.src)
                         if b.knock and not e.boss and b.vel.length_squared() > 0:

@@ -127,7 +127,7 @@ class Bullet:
         if hit_wall:
             if self.bounce > 0:
                 self.bounce -= 1
-                self.hit_ids.clear()
+                self.hit_ids = set(getattr(self, 'boss_hits', ()))  # a bounce may re-hit enemies, not bosses
             else:
                 self.die(run)
 
