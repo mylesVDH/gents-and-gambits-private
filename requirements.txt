@@ -1,1 +1,2 @@
 pygame-ce>=2.4
+audioop-lts; python_version >= "3.13"  # voice chat on Python 3.13+ (audioop left the standard library)

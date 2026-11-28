@@ -4,14 +4,22 @@ A top-down twin-stick roguelite in Python/pygame-ce, built from the ALLES sprite
 online co-op**, voice chat and a final boss ported from *Five Nights at SWD4*.
 Gameplay borrows heavily from **The Binding of Isaac**, **Enter the Gungeon**, **Hades** and **Risk of Rain 2**.
 
-## Run it
+## Just want to play?
+
+Download **GentsAndGambits.exe** from the
+[releases page](https://github.com/mylesVDH/gents-and-gambits-private/releases/latest) and double-click it: no Python
+needed. It updates itself when the computer has a GitHub login (the GitHub CLI `gh`); otherwise get new versions
+from the same page. (Everything below is for running the source code.)
+
+## Run it from the source
 
 ```
 pip install -r requirements.txt
 python main.py
 ```
 
-(or double-click `play.bat`). The first launch spends a few seconds composing the music in the background; it is
+(or double-click `play.bat`: it installs pygame-ce the first time, and without Python it explains where to get the
+exe instead). The first launch spends a few seconds composing the music in the background; it is
 cached in `assets/cache/` afterwards.
 
 ## Controls
