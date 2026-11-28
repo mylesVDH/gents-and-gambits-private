@@ -6,6 +6,10 @@ UPDATES = [
                 "A new Bach-style piece plays there (Ali's favourite)",
                 "Ali's calm arena is now the grand ballroom",
                 "New trophy: Shall We Dance",
+                "The Ball Room's own enemies, keeping time with the music: Waltzers, Harpsichordist, Organist, "
+                "Chandelier, Masquerader, Metronome and Maestro",
+                "The Celestial floats to her DEATH IN BLOOM spot instead of teleporting; new fight music",
+                "Fixed: a short freeze whenever boss music started or stopped, and looping hover sounds",
                 "Settings > Game: RESET PROGRESS"]),
     dict(version="0.7", date="2026-11-28", title="Gents & Gambits",
          notes=["The game is now called Gents & Gambits",

@@ -325,6 +325,21 @@ ENEMIES = {
                    cost=9, cap=1, weight=0.25, no_elite=True),
     "vbguardian": dict(sprite="Void/VoidboundGuardian", name="Voidbound Guardian", ai="vbguardian", hp=95, speed=0,
                        dmg=0, height=84, cost=9, cap=1, weight=0.25, no_elite=True),
+    # The Ball Room's own enemies (game/ballroom_enemies.py): a baroque ball that keeps time with its Bach piece
+    "waltz": dict(sprite="Ballroom/Waltzers", name="Waltzers", ai="waltz", hp=80, speed=150, dmg=20, height=80,
+                  cost=6, cap=3),
+    "harpsi": dict(sprite="Ballroom/Harpsichordist", name="Harpsichordist", ai="harpsi", hp=72, speed=110, dmg=14,
+                   height=74, cost=6, cap=2),
+    "organ": dict(sprite="Ballroom/Organist", name="Organist", ai="organ", hp=120, speed=0, dmg=24, height=100,
+                  cost=9, cap=1, weight=0.7),
+    "chandelier": dict(sprite="Ballroom/Chandelier", name="Chandelier", ai="chandelier", hp=92, speed=140, dmg=28,
+                       height=78, cost=8, cap=1, weight=0.7),
+    "masque": dict(sprite="Ballroom/Masquerader", name="Masquerader", ai="masque", hp=60, speed=170, dmg=16,
+                   height=70, cost=5, cap=3),
+    "metronome": dict(sprite="Ballroom/Metronome", name="Metronome", ai="metronome", hp=76, speed=0, dmg=13,
+                      height=72, cost=6, cap=2),
+    "maestro": dict(sprite="Ballroom/Maestro", name="Maestro", ai="maestro", hp=68, speed=100, dmg=16, height=80,
+                    cost=7, cap=1, weight=0.6),
 }
 
 # --------------------------------------------------------------------------- bosses
@@ -384,13 +399,11 @@ FLOORS = [
          enemies=["baby", "icbm", "mart", "guardian", "vbaby", "vbicbm", "vbguardian"],  # NULLSCAPE's enemies (+ Operator, a per-player event) (game/void_enemies.py); more to come
          bosses=["arnoud", "maikel", "blaas"]),
     # Floor 6, the last and hardest: Ali Shalileh's ballroom (Bach is his favourite). Subs 1-2 end in a tough boss,
-    # sub 3's boss door opens onto THE FINAL ENCOUNTER with Ali. hard_hp/hard_dmg = extra on top of depth scaling;
-    # cost_mult prices the (cheap, early-floor) roster up so waves aren't 10 tanky enemies.
-    # The enemies are placeholders (the toughest from earlier floors) until the real Ball Room roster exists.
+    # sub 3's boss door opens onto THE FINAL ENCOUNTER with Ali. hard_hp/hard_dmg = extra on top of depth scaling.
+    # Its enemies are its own (game/ballroom_enemies.py).
     dict(name="The Ball Room", style="ballroom", music="ballroom", rooms=16, floor=(222, 210, 186),
-         floor2=(34, 28, 30), wall=(64, 30, 18), hard_hp=1.1, hard_dmg=1.3, elite_bonus=0.08, cost_mult=2.2,
-         enemies=["triplet", "jason", "yuhaned", "sonion", "esvandavid", "davides", "gentleman", "purple", "pirate",
-                  "ripped", "whitestreur", "backpack", "lighthouse", "zwarte", "skibidi"],
+         floor2=(34, 28, 30), wall=(64, 30, 18), hard_hp=1.1, hard_dmg=1.3, elite_bonus=0.08,
+         enemies=["waltz", "harpsi", "organ", "chandelier", "masque", "metronome", "maestro"],
          bosses=["golden", "dealer", "blaas", "arnoud"]),
 ]
 

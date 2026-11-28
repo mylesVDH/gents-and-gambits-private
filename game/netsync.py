@@ -12,7 +12,7 @@ from .entities import Bullet, Pickup, Hazard, Beam, Turret, Decoy, INTERACTABLE_
 from . import celestial as _celestial  # noqa: F401  (registers the Pylon interactable)
 from . import content as C
 
-KIND_CODE = {None: 0, "coin": 1, "card": 2, "rain": 3}
+KIND_CODE = {None: 0, "coin": 1, "card": 2, "rain": 3, "note": 4, "petal": 5, "shard": 6}
 CODE_KIND = {v: k for k, v in KIND_CODE.items()}
 
 

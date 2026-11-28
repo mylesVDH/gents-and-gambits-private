@@ -26,6 +26,11 @@ class Assets:
             try:
                 surf = pygame.image.load(path).convert_alpha()
             except (FileNotFoundError, pygame.error):
+                surf = None
+                if key.startswith("Ballroom/"):  # The Ball Room's enemies are drawn in code
+                    from .ballroom_enemies import make_sprite
+                    surf = make_sprite(key)
+            if surf is None:
                 surf = pygame.Surface((64, 64), pygame.SRCALPHA)
                 pygame.draw.circle(surf, (200, 60, 200), (32, 32), 30)
                 pygame.draw.circle(surf, (20, 20, 20), (32, 32), 30, 3)

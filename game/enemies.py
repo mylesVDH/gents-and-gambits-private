@@ -471,9 +471,8 @@ class Enemy:
             pygame.draw.circle(surf, (255, 60, 90), (int(x), int(y)), r, 2)
             pygame.draw.circle(surf, (255, 60, 90), (int(x), int(y)), max(2, r // 3))
             return
-        from .void_enemies import DRAW as _VDRAW
-        if self.ai in _VDRAW:
-            _VDRAW[self.ai](self, surf, off, assets)
+        if self.ai in _XDRAW:  # The Void's and The Ball Room's enemies draw themselves
+            _XDRAW[self.ai](self, surf, off, assets)
             return
         sh_w = self.radius * 2.2
         pygame.draw.ellipse(surf, (0, 0, 0), (x - sh_w / 2, y + self.radius * 0.4, sh_w, sh_w * 0.3))
@@ -796,8 +795,15 @@ for _name, _fn in _VE.AI.items():
     setattr(Enemy, "ai_" + _name, _fn)
 for _name, _fn in _VE.METHODS.items():
     setattr(Enemy, _name, _fn)
-_PHASE_AI = _VE.PHASE
-_NO_CONTACT_AI = _VE.NO_CONTACT
+# The Ball Room's enemies (game/ballroom_enemies.py), the same way
+from . import ballroom_enemies as _BE  # noqa: E402
+for _name, _fn in _BE.AI.items():
+    setattr(Enemy, "ai_" + _name, _fn)
+for _name, _fn in _BE.METHODS.items():
+    setattr(Enemy, _name, _fn)
+_PHASE_AI = _VE.PHASE + _BE.PHASE
+_NO_CONTACT_AI = _VE.NO_CONTACT + _BE.NO_CONTACT
+_XDRAW = {**_VE.DRAW, **_BE.DRAW}
 
 from .boss_moves import ATTACKS as _ATTACKS  # noqa: E402
 for _name, _fn in _ATTACKS.items():

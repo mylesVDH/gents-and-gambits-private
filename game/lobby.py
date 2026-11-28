@@ -1381,6 +1381,8 @@ AI_DESC = {"chaser": "Runs straight at you.", "brute": "Slow tank that charges a
            "vbaby": "Voidbound. Dashes more often and much farther; its line fades fast. Hits hard on touch.",
            "vbicbm": "Voidbound. Lurks over you, then dives into a pattern of delayed blasts around you.",
            "vbguardian": "Voidbound. Faster, bigger volleys whose bullets burst into beams where they stop."}
+from .ballroom_enemies import DESC as _BALLROOM_DESC  # noqa: E402
+AI_DESC.update(_BALLROOM_DESC)
 
 
 class IndexScene(MenuScene):

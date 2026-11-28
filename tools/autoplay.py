@@ -300,6 +300,8 @@ def coop(n_players, minutes, god, shots, opts=None, label="coop"):
     step_all(apps, 30)
     assert all(p["ready"] for p in hs.players.values()), hs.players
     lobby.cheat["god"] = god
+    if opts and opts.get("start_floor"):
+        lobby.cheat["start_floor"] = opts["start_floor"]
     if opts and opts.get("boss"):
         lobby.start(boss=opts["boss"])
     else:

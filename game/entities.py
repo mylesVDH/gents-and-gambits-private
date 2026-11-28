@@ -7,6 +7,9 @@ from .util import V, circle_rect_resolve, point_seg_dist, vec_from_angle, angle_
 from . import content as C
 
 
+BALLROOM_KINDS = ("note", "petal", "shard")  # The Ball Room's bullets (drawn in game/ballroom_enemies.py)
+
+
 # ============================================================================ bullets
 class Bullet:
     spin = 0.0     # rad/s: curving bullets
@@ -158,6 +161,10 @@ class Bullet:
                 pygame.draw.circle(surf, self.color, (int(x), int(y)), s)
                 pygame.draw.circle(surf, WHITE, (int(x), int(y)), max(1, s // 2))
         else:
+            if self.kind in BALLROOM_KINDS:
+                from .ballroom_enemies import draw_bullet
+                draw_bullet(self, surf, x, y)
+                return
             z = getattr(self, "z", 0) if self.lob is not None else 0
             if z:
                 pygame.draw.ellipse(surf, (0, 0, 0), (x - self.size, y - self.size * 0.4, self.size * 2, self.size * 0.8))
@@ -263,11 +270,15 @@ class Hazard:
         self.alive = True
 
     def update(self, dt, run):
-        if self.kind == "bomb":
+        if self.kind in ("bomb", "pipe"):
             self.fuse -= dt
             if self.fuse <= 0:
                 self.alive = False
-                run.explode(self.pos, self.radius, self.burst, self.side, self.color, src=self.src)
+                if self.kind == "pipe":  # an organ pipe (The Ball Room's Organist)
+                    from .ballroom_enemies import pipe_blast
+                    pipe_blast(self, run)
+                else:
+                    run.explode(self.pos, self.radius, self.burst, self.side, self.color, src=self.src)
             return
         self.life -= dt
         if self.life <= 0:
@@ -294,6 +305,10 @@ class Hazard:
 
     def draw(self, surf, off):
         x, y = int(self.pos.x + off[0]), int(self.pos.y + off[1])
+        if self.kind == "pipe":
+            from .ballroom_enemies import draw_pipe_hazard
+            draw_pipe_hazard(self, surf, off)
+            return
         if self.kind == "bomb":
             blink = int(self.fuse * 12) % 2 == 0
             pygame.draw.circle(surf, (60, 40, 0), (x, y), 12)

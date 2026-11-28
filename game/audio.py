@@ -133,14 +133,35 @@ SFX = {
                     dict(wave="sine", f0=1568, f1=1568, vol=0.1, d=1.2, delay=0.3)],
     "portal": [dict(wave="sine", f0=200, f1=900, vol=0.25, d=1.2, vib=0.08), dict(wave="noise", vol=0.15, d=1.5,
                                                                                   lp=0.05)],
+    # The Ball Room's enemies
+    "br_pluck": [dict(wave="saw", f0=880, f1=870, vol=0.07, d=9, lp=0.45), dict(wave="pulse", f0=1760, f1=1750,
+                                                                                 vol=0.025, d=12)],
+    "br_tick": [dict(wave="noise", vol=0.16, d=30, lp=0.9), dict(wave="square", f0=2100, f1=2000, vol=0.04, d=30)],
+    "br_ding": [dict(wave="sine", f0=1568, f1=1568, vol=0.2, d=2.2), dict(wave="sine", f0=2349, f1=2349, vol=0.1,
+                                                                           d=3),
+                dict(wave="sine", f0=3136, f1=3136, vol=0.05, d=4)],
+    "br_chime": [dict(wave="noise", vol=0.3, d=5, lp=0.5), dict(wave="sine", f0=2637, f1=2637, vol=0.1, d=3),
+                 dict(wave="sine", f0=3520, f1=3520, vol=0.08, d=3, delay=0.05),
+                 dict(wave="sine", f0=4186, f1=4186, vol=0.07, d=3, delay=0.11),
+                 dict(wave="sine", f0=120, f1=50, vol=0.3, d=4)],
+    "br_organ": [dict(wave="saw", f0=147, f1=147, vol=0.07, d=1.5, lp=0.15, a=0.08),
+                 dict(wave="sine", f0=294, f1=294, vol=0.08, d=1.5, a=0.08),
+                 dict(wave="tri", f0=440, f1=440, vol=0.04, d=1.8, a=0.08)],
+    "br_pipe": [dict(wave="saw", f0=220, f1=210, vol=0.06, d=5, lp=0.2), dict(wave="sine", f0=440, f1=440, vol=0.06,
+                                                                               d=5)],
+    "br_swish": [dict(wave="noise", vol=0.12, d=6, lp=0.25), dict(wave="sine", f0=500, f1=900, vol=0.03, d=7)],
+    "br_creak": [dict(wave="saw", f0=95, f1=70, vol=0.12, d=1.5, vib=0.25, lp=0.2)],
+    "br_baton": [dict(wave="noise", vol=0.08, d=12, lp=0.7), dict(wave="tri", f0=1046, f1=1046, vol=0.07, d=6)],
     "join": [dict(wave="tri", f0=523, f1=523, vol=0.18, d=4), dict(wave="tri", f0=784, f1=784, vol=0.18, d=4,
                                                                    delay=0.08)],
     "leave": [dict(wave="tri", f0=784, f1=784, vol=0.18, d=4), dict(wave="tri", f0=523, f1=523, vol=0.18, d=4,
                                                                     delay=0.08)],
 }
 SFX_DUR = {"item": 0.6, "boss": 1.4, "explode": 0.6, "downed": 0.9, "revive": 0.7, "achievement": 0.9,
-           "portal": 1.0, "blank": 0.6, "slots": 0.4, "hurt": 0.3, "kill": 0.25, "door": 0.35}
-SFX_VARIANTS = {"shoot": 3, "hit": 3, "kill": 3, "enemy_shot": 2, "coin": 2, "explode": 2, "hurt": 2}
+           "portal": 1.0, "blank": 0.6, "slots": 0.4, "br_organ": 0.9, "br_ding": 0.9, "br_chime": 0.7,
+           "br_creak": 0.8, "hurt": 0.3, "kill": 0.25, "door": 0.35}
+SFX_VARIANTS = {"shoot": 3, "hit": 3, "kill": 3, "enemy_shot": 2, "coin": 2, "explode": 2, "hurt": 2,
+                "br_pluck": 5, "br_pipe": 3, "br_tick": 2}
 
 
 # =========================================================================== music
