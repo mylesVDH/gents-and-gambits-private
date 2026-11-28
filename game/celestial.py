@@ -1222,14 +1222,25 @@ class CelestialEngine(AliEngine):
         yield from self.super_cutter([self.tgt_pt()])
         self.play("CutterEnd", 2.0, then="Idle")
 
+    GAP_DBS = 0.7  # breather between the three parts of SUPER CUTTER + SILENCE + FALL
+
     def a_DAGGER_BEAM_SUPER(self):
+        """SUPER CUTTER + SILENCE + FALL, one after another with a breather in between (it used to be all at once):
+        SILENCE daggers on you, then two FALL. beams, then the SUPER CUTTER."""
         tg = self.tgt_pt()
-        self.spawn(self.daggers_on(tg, fall=False))
-        self.spawn(self.delayed(1.2, self.fall_on(tg, final=False, count=2)))
-        for h in self.everyone():
-            self.spawn(self.crumble_on(h, 6, 2.6))
+        if tg is None:
+            return
+        yield from self.daggers_on(tg, fall=False)
+        waited = 0.0
+        while any(o["k"] == "dagger" for o in self.objs) and waited < 1.5:  # let the daggers fly off first
+            yield 0.1
+            waited += 0.1
+        yield self.GAP_DBS
+        tg = self.tgt_pt() or tg
+        yield from self.fall_on(tg, final=False, count=2)
+        yield self.GAP_DBS
         self.play("CutterStart", 2.0, then="CutterLoop")
-        yield from self.super_cutter([tg])
+        yield from self.super_cutter([self.tgt_pt() or tg])
         self.play("CutterEnd", 2.0, then="Idle")
 
     def delayed(self, t, gen):
