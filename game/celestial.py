@@ -1180,13 +1180,13 @@ class CelestialEngine(AliEngine):
             if h is not None:
                 self.play("Swing" if k % 2 == 0 else "SwingFlipped", 1.6)
                 bx, by = self.bpos()
-                lx, ly = self.lead(h, 0.45)
+                lx, ly = self.lead(h, 0.38)
                 a = math.atan2(ly - by, lx - bx)
-                for d in ((-0.16, 0.16) if k % 3 == 2 else (0.0,)):
-                    self.ray_px(bx, by, a + d, 76, 0.5, 0.28, "r", one=True, trk=h.p.pid, lock=0.18, fb=1)
+                for d in ((-0.16, 0.16) if k % 4 == 3 else (0.0,)):  # a little easier: pair every 4th
+                    self.ray_px(bx, by, a + d, 76, 0.6, 0.28, "r", one=True, trk=h.p.pid, lock=0.2, fb=1)
                 self.snd(random.choice(["Fall_Variation_1", "Fall_Variation_2"]), 0.1)
             k += 1
-            yield 0.66
+            yield 0.8
 
     def a_NO_ESCAPE_DF(self):
         tg = self.tgt_pt()

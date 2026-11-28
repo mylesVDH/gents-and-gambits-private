@@ -1562,7 +1562,7 @@ class AliEngine:
                         pygame.draw.line(layer, (8, 0, 12, 255), p1, p2, wd)
                 elif o["warn"] > 0 and o.get("held"):  # a stored slash waiting in the arena, slowly fading out
                     # older slashes all but disappear (4%), the newest stay bright
-                    fade = max(0.05, max(0.0, 1.0 - o.get("ht", 0.0) / 3.4) ** 1.6)
+                    fade = max(0.05, max(0.0, 1.0 - o.get("ht", 0.0) / 5.5) ** 1.6)  # slower fade (was 3.4 s)
                     pygame.draw.line(layer, (*col, int((95 + 30 * math.sin(T * 6)) * fade)), p1, p2, wd)
                     pygame.draw.line(layer, (255, 230, 250, int(150 * fade)), p1, p2, 1)
                 elif o["warn"] > 0:
