@@ -551,8 +551,25 @@ class Audio:
         """Request a track; it starts as soon as it has been generated."""
         self.wanted_track = name
 
-    def update(self):
+    def set_paused(self, paused):
+        """A paused (frozen) game: every sound effect AND the music pause with it; unpausing resumes both."""
+        if paused == getattr(self, "paused", False):
+            return
+        self.paused = paused
         if not self.ok:
+            return
+        try:
+            if paused:
+                pygame.mixer.pause()
+                pygame.mixer.music.pause()
+            else:
+                pygame.mixer.unpause()
+                pygame.mixer.music.unpause()
+        except pygame.error:
+            pass
+
+    def update(self):
+        if not self.ok or getattr(self, "paused", False):
             return
         try:
             pygame.mixer.music.set_volume(self.vol("music") * MUSIC_GAIN)

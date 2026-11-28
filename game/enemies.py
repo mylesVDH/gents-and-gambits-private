@@ -596,6 +596,9 @@ class Boss(Enemy):
             if self.wait <= 0:
                 choices = [a for a in self.attacks if a != getattr(self, "last_atk", None)] or self.attacks
                 atk = random.choice(choices)
+                forced = run.options.get("boss_attack")  # cheat menu: attack test
+                if forced and hasattr(self, "atk_" + forced):
+                    atk = forced
                 self.last_atk = atk
                 self.gen = getattr(self, "atk_" + atk)(run)
                 self.gen_wait = 0.0

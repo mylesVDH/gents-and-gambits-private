@@ -22,6 +22,46 @@ ALL_SPRITES = ([c["sprite"] for c in C.CHARACTERS] + [e["sprite"] for e in C.ENE
 
 
 
+CEL_WORDS = {"SUPER_CUTTER": "SUPER CUTTER", "DAGGER_BEAM_SUPER": "SUPER CUTTER + SILENCE + FALL",
+             "VIMP_DAGGER": "BOOM + SILENCE", "VIMP": "BOOM", "DIB": "DEATH IN BLOOM", "DIB360": "DEATH IN BLOOM 360", "MEMORY": "IN VAIN",
+             "MINIPC": "MINI CUTTERS", "DF": "DAGGERS", "DAGGER": "SILENCE", "BITTER3": "BITTER (3 STARS)",
+             "NO": "NO", "ESCAPE": "ESCAPE", "SUPER": "SUPER", "BEAM": "FALL"}
+ALI_NAMES = {"cards": "Cards", "coins": "Gold Rush", "toccata": "Toccata", "roulette": "Roulette",
+             "invoices": "Invoices", "waltz": "Waltz", "allin": "All In", "crush": "Crushing walls", "x_heads": "Heads",
+             "x_bombs": "Bombs", "x_chaos": "Chaos suits", "x_swords": "Swords", "x_scythe": "Scythes",
+             "x_blaster": "Blasters", "sidebuttons": "Side buttons", "spot": "Spotlight"}
+
+
+def boss_attacks(bid):
+    """{attack id: label} of a boss, for the cheat menu's attack test (in the order they show up)."""
+    out = {}
+    if bid == "celestial":
+        from .celestial import ROTATIONS
+        for ph in sorted(ROTATIONS):
+            for name in ROTATIONS[ph]:
+                if name not in out:
+                    if name.startswith("NO_ESCAPE"):
+                        label = "NO ESCAPE (" + CEL_WORDS.get(name[10:], name[10:]) + ")"
+                    elif name in CEL_WORDS:
+                        label = CEL_WORDS[name]
+                    else:
+                        label = " + ".join(CEL_WORDS.get(w, w) for w in name.split("_"))
+                    out[name] = f"P{ph}: {label}"
+        return out
+    if bid == "ali_final":
+        from .finalboss import PATTERNS
+        for ph in sorted(PATTERNS):
+            for pat in PATTERNS[ph]:
+                for name in pat:
+                    if name not in out:
+                        out[name] = f"P{ph}: " + ALI_NAMES.get(name, name.replace("x_", "").replace("_", " ").title())
+        return out
+    bd = C.BOSSES.get(bid, {})
+    for name in list(bd.get("attacks", [])) + list((bd.get("phase2") or {}).get("attacks", [])):
+        out.setdefault(name, name.replace("_", " ").title())
+    return out
+
+
 def boss_phases(bid):
     """Phase names of a boss, for the cheat menu's phase picker (the run jumps there: Run.apply_boss_phase)."""
     if bid == "ali_final":
@@ -572,7 +612,7 @@ class LobbyScene(MenuScene):
         self.sel = ids.index(m.last_char) if m.last_char in ids else 0
         self.code = ""
         self.cheats_open = False
-        self.cheat = dict(god=False, start_floor=0, boss="", items=0, gold=0, enemy="", phase=1)
+        self.cheat = dict(god=False, start_floor=0, boss="", items=0, gold=0, enemy="", phase=1, attack="")
         self.msg = ""
         self.msg_t = 0.0
         self.confirm_reset = 0.0
@@ -640,6 +680,8 @@ class LobbyScene(MenuScene):
             ph = min(c.get("phase", 1), len(boss_phases(boss)))
             if ph > 1:
                 opts["boss_phase"] = ph
+            if c.get("attack") and c["attack"] in boss_attacks(boss):
+                opts["boss_attack"] = c["attack"]
         if enemy:
             opts["enemy_test"] = enemy
         if opts:
@@ -1188,13 +1230,17 @@ class LobbyScene(MenuScene):
             if c.get("phase", 1) > len(phases):
                 c["phase"] = 1
             self.ui.dropdown(surf, pygame.Rect(x2, y + 250, bw - 150, 40), bosses, cur,
-                             lambda v: c.update(boss=v, phase=1), "Boss test", names)
+                             lambda v: c.update(boss=v, phase=1, attack=""), "Boss test", names)
             self.ui.dropdown(surf, pygame.Rect(x2 + bw - 140, y + 250, 140, 40), list(range(1, len(phases) + 1)),
                              c.get("phase", 1), lambda v: c.update(phase=v), "Phase",
                              {i + 1: str(i + 1) for i in range(len(phases))})
             ph = c.get("phase", 1)
-            self.ui.button(surf, pygame.Rect(x2, y + 300, bw, 48),
-                           "FIGHT THIS BOSS NOW" if ph == 1 else f"FIGHT: {phases[ph - 1].upper()}",
+            atks = boss_attacks(cur)
+            if c.get("attack") not in atks:
+                c["attack"] = ""
+            self.ui.dropdown(surf, pygame.Rect(x2, y + 300, bw - 130, 44), [""] + list(atks), c.get("attack", ""),
+                             lambda v: c.update(attack=v), "Attack", {"": "Any (normal fight)", **atks})
+            self.ui.button(surf, pygame.Rect(x2 + bw - 120, y + 300, 120, 44), "FIGHT",
                            lambda: self.start(boss=c["boss"] or bosses[0]), accent=(255, 100, 100), size=26)
             from .void_enemies import EVENTS
             foes = [k for k in C.ENEMIES if not k.startswith("_")] + list(EVENTS)

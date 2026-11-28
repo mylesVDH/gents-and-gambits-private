@@ -548,6 +548,11 @@ class CelestialEngine(AliEngine):
     def spawn_beacons(self):
         """Every phase she is shielded until three beacons, spawned at random spots, are lit. Stand in a beacon's
         ring for a moment to light it. They have no hitboxes: nothing collides with them."""
+        if self.run.options.get("boss_attack"):  # attack test: no shield, so damage can be tested too
+            self.beacons = []
+            if self.boss is not None:
+                self.boss.invuln = False
+            return
         bx, by = self.bpos()
         pts = []
         for spread in (320, 260, 200, 140):
@@ -731,6 +736,9 @@ class CelestialEngine(AliEngine):
     def start_next(self):
         rot = ROTATIONS[self.phase]
         name = rot[self.rot_i % len(rot)]
+        forced = self.run.options.get("boss_attack")  # cheat menu: attack test
+        if forced and hasattr(self, "a_" + forced):
+            name = forced
         self.rot_i += 1
         self.tp_count += 1
         if self.tp_count % 4 == 0 and name not in ("CUTTER", "SUPER_CUTTER", "CUTTER_CRUMBLE"):

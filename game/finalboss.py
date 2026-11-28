@@ -325,12 +325,17 @@ class AliEngine:
         self.turn += 1
         pats = PATTERNS[self.phase]
         self.pattern = pats[(self.turn - 1) % len(pats)] if self.turn <= len(pats) else random.choice(pats)
+        forced = self.run.options.get("boss_attack")  # cheat menu: attack test (just that attack, no pressure)
+        if forced and hasattr(self, "sp_" + forced):
+            self.pattern = [forced]
         self.atk_len = CFG["attack_time"][self.phase - 1]
         self.atk_t = 0.0
         self.objs = []
         self.spc = {}
         self.timers = {k: FIRST.get(k, 0.6) for k in self.pattern}
         self.pressure = {k: 0.8 + 0.4 * i for i, k in enumerate(PRESSURE.get(self.phase, [])) if k not in self.pattern}
+        if forced and hasattr(self, "sp_" + forced):
+            self.pressure = {}
         if self.turn % 3 == 0:  # a heal pickup every 3rd attack (was every 2nd)
             from .entities import Pickup
             x, y = self.rand_in_box(60)
