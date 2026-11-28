@@ -377,7 +377,8 @@ VBG_PURPLE = (175, 90, 255)
 # has shorter cooldowns, and its bullets burst into telegraphed beams where they stop (Easy 2 / normal 4 / D Mode 6)
 GUARD_CFG = {
     "guardian": dict(count=3, count_x=4, speed=430, speed_x=560, idle=(1.6, 2.4), idle_x=(1.0, 1.6), prep=0.6,
-                     prep_x=0.4, gap=0.14, gap_x=0.1, size=9, color=GUARD_PINK, beams=0,
+                     prep_x=0.4, gap=0.28, gap_x=0.2, size=9, color=GUARD_PINK, beams=0,
+                     aim_err=0.14, lead=0.65, scatter=0.04, shot_each=True,  # one shoot sound per bullet
                      move=["void/Patch5_Guardian_Move", "void/Patch5_Guardian_Move_2"],
                      warn="void/Guardian_Indicator", shoot=["void/Patch5_Guardian_Shoot"],
                      idle_anim="GuardianIdle", fire_anim="GuardianFire"),
@@ -442,7 +443,8 @@ def ai_guardian(self, dt, run):
         if self.st <= 0:
             self.state, self.st = "fire", 0.0
             self.volley = cfg["count_x"] if ex else cfg["count"]
-            run.sound.play(random.choice(cfg["shoot"]), 0.1, self.pos)
+            if not cfg.get("shot_each"):
+                run.sound.play(random.choice(cfg["shoot"]), 0.1, self.pos)
     elif self.state == "fire":
         self.vel = V()
         if self.st <= 0 and self.volley > 0:
@@ -456,6 +458,8 @@ def ai_guardian(self, dt, run):
                        dmg(run, "vbguardian" if cfg["beams"] else "guardian"), "enemy",
                        cfg["color"], cfg["size"], reach)
             run.bullets.append(b)
+            if cfg.get("shot_each"):
+                run.sound.play(random.choice(cfg["shoot"]), 0.05, self.pos)
             if cfg["beams"]:  # it bursts 30-60% of the way along its travel (or earlier, if it hits something)
                 lo, hi = cfg["burst_at"]
                 self.shots.append((b, V(self.pos), reach * random.uniform(lo, hi)))
