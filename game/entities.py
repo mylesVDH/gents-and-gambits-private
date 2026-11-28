@@ -70,10 +70,11 @@ class Bullet:
             return
         if self.spin:
             self.vel.rotate_ip_rad(self.spin * dt)
-        if self.rev and self.t >= self.rev:
+        if self.rev and self.t >= self.rev:  # boomerang: turns round and comes back
             self.rev = 0.0
             self.vel *= -1
             self.range = max(self.range, 1200)
+        if self.delay > 0:  # stop in the air, then fly at the nearest player
             self.delay -= dt
             self.vel *= max(0.0, 1 - 6 * dt)
             if self.delay <= 0:

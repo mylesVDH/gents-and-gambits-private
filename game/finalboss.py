@@ -58,7 +58,7 @@ BREATHER = [1.25, 1.1, 0.95, 0.8, 0.6]  # the pause between attacks shrinks ever
 INTERVALS = {"ties": 0.28, "doors": 1.1, "buttons": 0.48, "beams": 0.8, "cheese": 0.9, "math": 0.24, "crush": 3.6,
              "spot": 1.9, "papers": 0.48, "hats": 0.65, "dash": 0.95, "ring": 1.5, "eyes": 1.6, "tiles": 1.45,
              "phone": 3.2, "bolts": 0.6, "spiral": 0.16, "sidebuttons": 0.3, "burst": 1.3, "aimed": 0.85,
-             "corners": 1.4, "rulers": 0.95, "slam": 2.35, "projectors": 0.92, "corridor": 0.17, "fall": 1.02,
+             "corners": 1.4, "rulers": 0.95, "slam": 2.35, "projectors": 0.92, "corridor": 0.5, "fall": 1.02,
              "futile": 1.35, "crumble": 1.5, "pizza": 99.0, "x_bombs": 1.0, "x_scythe": 3.2, "x_chaos": 1.0,
              "x_heads": 0.85, "x_swords": 0.26, "x_slash": 1.6, "x_blaster": 1.25, "x_zone": 99.0,
              "x_rotslash": 0.2, "x_tunnel": 0.1,
@@ -661,6 +661,17 @@ class AliEngine:
                                   vy=math.sin(a) * v, b=99, life=6.0, w=20, h=20))
         elif kind == "spiral_on":
             self.spc["spiral_on"] = 1
+        elif kind == "slam":  # SLAM lands: two staggered rings and four floor cracks
+            n = 14 + self.phase
+            for i in range(n):
+                self.btn(o["x"], o["y"], math.tau * i / n, 150 * min(1.4, self.speed) * S)
+                self.btn(o["x"], o["y"], math.tau * (i + 0.5) / n, 95 * min(1.4, self.speed) * S)
+            base = random.uniform(0, math.pi / 2)
+            for k in range(4):
+                self.ray(o["x"], o["y"], base + k * math.pi / 2, 16, 0.45, 0.25, "o", one=True)
+            self.run.fx.add_shake(12)
+            self.run.fx.ring((o["x"], o["y"]), 160, (255, 120, 60), 0.4)
+            self.run.sound.play("explode", 0.05, (o["x"], o["y"]))
         elif kind == "coin":  # GOLD RUSH: a tossed coin lands and bursts
             n = 5 + (1 if self.phase >= 4 else 0)  # nerfed: was 6-8, faster
             off = random.uniform(0, math.tau)
@@ -813,11 +824,13 @@ class AliEngine:
                                   h=10, vx=0.0, vy=side * 165 * 0.8 * self.speed * S))
 
     def sp_corridor(self):
+        """CORRIDOR: ruler walls scroll in from the right with a winding gap. Fixed spacing, gap size and drift
+        (it no longer tightens with his speed - that made it impossible to follow)."""
         b = self.fbox
-        self.spc["cor"] = self.spc.get("cor", random.uniform(0, 6)) + 0.32
-        half = 31 * S * 1.3
+        self.spc["cor"] = self.spc.get("cor", random.uniform(0, 6)) + 0.18
+        half = 85
         mid = b.centery + math.sin(self.spc["cor"]) * (b.h / 2 - half - 12)
-        v = -150 * self.speed * S
+        v = -200 * S
         th, bh = mid - half - b.y, b.bottom - (mid + half)
         if th > 1:
             self.objs.append(dict(k="ruler", c="w", x=b.right + 10, y=b.y + th / 2, w=14, h=th / SZ, vx=v, vy=0.0))
@@ -911,26 +924,16 @@ class AliEngine:
 
     # ============================================================== PHASE 4
     def sp_slam(self):
-        """Top-down version of SLAM: he slams the floor, a shockwave ring + rulers sweep along one wall."""
-        b = self.fbox
-        g = random.choice(["down", "up", "left", "right"])
-        self.run.fx.add_shake(8)
-        self.run.fx.ring(self.boss.pos if self.boss else b.center, 300, (255, 255, 255), 0.4)
-        self.run.sound.play("explode")
-        if self.boss:
-            for i in range(14):
-                self.btn(self.boss.pos.x, self.boss.pos.y, math.tau * i / 14, 200 * S)
-        v = 172 * self.speed * S
-        for i in range(random.choice([3, 4])):
-            hh = random.uniform(60, 120)
-            if g in ("down", "up"):
-                y = b.bottom - hh / 2 if g == "down" else b.y + hh / 2
-                self.objs.append(dict(k="ruler", c="w", x=b.right + 20 + i * 74 * S, y=y, w=12, h=hh / SZ, vx=-v,
-                                      vy=0.0))
-            else:
-                x = b.right - hh / 2 if g == "right" else b.x + hh / 2
-                self.objs.append(dict(k="ruler", c="w", x=x, y=b.bottom + 20 + i * 74 * S, w=hh / SZ, h=12, vx=0.0,
-                                      vy=-v))
+        """SLAM: a red circle marks where you stand; ~0.85 s later he slams down there - two staggered rings of
+        buttons burst out and four cracks run across the floor from the impact (each shown first)."""
+        h = self.tgt()
+        if not h:
+            return
+        w = self.wscale
+        x, y = h["x"], h["y"]
+        self.zone("circ", x, y, 0.85 * w, 0.2, col="r", r=88)
+        self.mark("slam", x, y, 0.85 * w, hidden=1)
+        self.run.sound.play("dash", 0.1)
 
     def sp_projectors(self):
         side = random.choice("LRTB")
