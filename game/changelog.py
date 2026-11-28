@@ -2,7 +2,9 @@
 
 UPDATES = [
     dict(version="0.9", date="2026-11-28", title="Guns & Languages",
-         notes=["Gun models: every weapon is drawn as its own gun, in your hand (with recoil, a muzzle flash and a reload tilt), on pedestals and in the lobby",
+         notes=["The game is now an exe on its own GitHub page, with every version's changes; it checks for updates and updates itself (Settings > Game > Updates)",
+                "CHEATS asks for the code on a keypad that only shows the digit you typed last",
+                "Gun models: every weapon is drawn as its own gun, in your hand (with recoil, a muzzle flash and a reload tilt), on pedestals and in the lobby",
                 "Language: English or Simplified Chinese (Settings > Game > Language)",
                 "Ali Shalileh's final fight remastered: new attacks (cards, coin rain, toccata, roulette, invoices, waltz, all-in), attacks that stand out from the ballroom, 20 damage per hit",
                 "The Celestial: light three beacons each phase before she can be hurt; IN VAIN, BITTER, CEASE, SILENCE, FUTILE, SUPER CUTTER and DEATH IN BLOOM reworked",
@@ -85,7 +87,7 @@ UPDATES = [
     dict(version="0.2", date="2026-11-27", title="Online co-op",
          notes=["Co-op for 1-8 players with revives",
                 "Voice chat and text chat (Enter)",
-                "Cheat menu (type 2018), enemy index, achievements",
+                "Cheat menu (behind a secret code), enemy index, achievements",
                 "New floor: The Void"]),
     dict(version="0.1", date="2026-11-27", title="First playable",
          notes=["Twin-stick roguelite: guns, gods, items, five floors"]),

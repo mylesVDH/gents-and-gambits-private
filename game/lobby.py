@@ -1,4 +1,4 @@
-"""Menus: main menu, join, the co-op lobby (with the 2018 cheat menu), settings, enemy index, achievements."""
+"""Menus: main menu, join, the co-op lobby (with the cheat menu behind a code), settings, enemy index, achievements."""
 import math
 import random
 import time
@@ -326,6 +326,38 @@ class MainMenu(MenuScene):
         super().update(dt)
         self.t += dt
         self.msg_t -= dt
+        from .updater import UPDATER
+        if UPDATER.state == "ready" and UPDATER.auto:  # the auto-updater: restart into the new version
+            self.restart_t = getattr(self, "restart_t", 5.0) - dt
+            if self.restart_t <= 0:
+                self.commit_name()
+                UPDATER.install(self.app)
+
+    def draw_update_card(self, surf, r):
+        """A newer version on the GitHub page: update from here (the exe) or open the page."""
+        from .updater import UPDATER, open_page
+        st = UPDATER.state
+        if st not in ("available", "downloading", "ready"):
+            return
+        T.box(surf, r, T.SURF, T.GREEN, 2)
+        T.caps(surf, "UPDATE", (r.x + 18, r.y + 12), T.GREEN, 12)
+        msg = UPDATER.status()
+        if st == "ready" and UPDATER.auto:
+            msg = f"{UPDATER.latest} downloaded. Restarting in {max(0, int(getattr(self, 'restart_t', 5.0)) + 1)}..."
+        T.text(surf, T.body(14), T.fit(T.body(14), msg, r.width - 200), (r.x + 18, r.y + 36), T.TEXT)
+        b = pygame.Rect(r.right - 170, r.centery - 20, 152, 40)
+        if st == "downloading":
+            T.meter(surf, pygame.Rect(b.x, b.centery - 6, b.width, 12), UPDATER.progress, T.GREEN, T.BG, T.LINE_HI, 1)
+        elif st == "ready":
+            if UPDATER.auto:
+                self.ui.button(surf, b, "NOT NOW", lambda: setattr(UPDATER, "auto", False), size=17)
+            else:
+                self.ui.button(surf, b, "RESTART", lambda: (self.commit_name(), UPDATER.install(self.app)), size=18,
+                               accent=T.GREEN, color=T.GREEN)
+        elif UPDATER.can_install():
+            self.ui.button(surf, b, "UPDATE", UPDATER.download, size=18, accent=T.GREEN, color=T.GREEN)
+        else:
+            self.ui.button(surf, b, "OPEN PAGE", open_page, size=17, accent=T.GREEN, color=T.GREEN)
 
     def go_solo(self):
         self.commit_name()
@@ -429,6 +461,7 @@ class MainMenu(MenuScene):
         got = len(m.achievements)
         line = f"Runs {m.runs}  ·  Wins {m.wins}  ·  Trophies {got}/{len(ACHIEVEMENTS)}  ·  Index {len(m.bestiary)}"
         T.text(surf, T.body(14), line, (rx, 580), T.MUTED)
+        self.draw_update_card(surf, pygame.Rect(rx, 610, rw, 78))
         # ---- update log card
         up = UPDATES[0]
         cr = pygame.Rect(x0, 572, 400, 116)
@@ -607,8 +640,17 @@ class JoinScene(MenuScene):
 
 
 # =============================================================================== lobby
+def cheat_code_ok(code):
+    """The cheat code is only kept as a hash, so it can't be read from the code or the exe."""
+    import hashlib
+    return hashlib.sha256(("gents-gambits:" + code).encode()).hexdigest() == CHEAT_HASH
+
+
+CHEAT_HASH = "b64e48e670a6a9d5486d4c48c565d8778beddb552606a17177685aaca91f27fe"
+CODE_LEN = 4
+
+
 class LobbyScene(MenuScene):
-    CHEAT_CODE = "2018"
 
     def __init__(self, app, session):
         super().__init__(app)
@@ -619,6 +661,7 @@ class LobbyScene(MenuScene):
         self.sel = ids.index(m.last_char) if m.last_char in ids else 0
         self.code = ""
         self.cheats_open = False
+        self.keypad = None  # the code screen: dict(digits, shake, wrong)
         self.cheat_tab = "run"  # run | test | profile
         self.cheat = dict(god=False, start_floor=0, boss="", items=0, gold=0, enemy="", phase=1, attack="")
         self.msg = ""
@@ -718,6 +761,14 @@ class LobbyScene(MenuScene):
                 else:
                     s.chat.add(s.me["name"], r)
             return
+        if self.keypad is not None and e.type == pygame.KEYDOWN:
+            if e.key == pygame.K_ESCAPE:
+                self.keypad = None
+            elif e.key == pygame.K_BACKSPACE:
+                self.keypad["digits"] = self.keypad["digits"][:-1]
+            elif e.unicode and e.unicode.isdigit():
+                self.keypad_digit(e.unicode)
+            return
         if e.type == pygame.KEYDOWN:
             if e.key == pygame.K_ESCAPE:
                 if self.cheats_open:
@@ -726,9 +777,10 @@ class LobbyScene(MenuScene):
                     self.leave()
                 return
             if e.unicode and e.unicode.isdigit():
-                self.code = (self.code + e.unicode)[-4:]
-                if self.code == self.CHEAT_CODE:
+                self.code = (self.code + e.unicode)[-CODE_LEN:]
+                if len(self.code) == CODE_LEN and cheat_code_ok(self.code):
                     self.code = ""
+                    self.app.cheats_unlocked = True
                     self.open_cheats()
             elif e.key in (pygame.K_LEFT, pygame.K_a):
                 self.pick((self.sel - 1) % len(C.CHARACTERS))
@@ -740,6 +792,9 @@ class LobbyScene(MenuScene):
         super().update(dt)
         self.msg_t -= dt
         self.confirm_reset -= dt
+        if self.keypad is not None:
+            self.keypad["shake"] = max(0.0, self.keypad["shake"] - dt)
+            self.keypad["wrong"] = max(0.0, self.keypad["wrong"] - dt)
         s = self.session
         events = s.poll()
         for i, (kind, pid, m) in enumerate(events):
@@ -776,8 +831,73 @@ class LobbyScene(MenuScene):
         except Exception:
             pass
 
+    def cheats_button(self):
+        """CHEATS: asks for the code first (once per session)."""
+        if self.cheats_open or getattr(self.app, "cheats_unlocked", False):
+            self.open_cheats()
+        else:
+            self.keypad = dict(digits="", shake=0.0, wrong=0.0)
+
+    def keypad_digit(self, d):
+        k = self.keypad
+        if k is None or len(k["digits"]) >= CODE_LEN:
+            return
+        k["digits"] += d
+        self.app.sound.play("click")
+        if len(k["digits"]) == CODE_LEN:
+            if cheat_code_ok(k["digits"]):
+                self.keypad = None
+                self.app.cheats_unlocked = True
+                self.open_cheats()
+            else:
+                k["digits"], k["shake"], k["wrong"] = "", 0.4, 1.6
+                self.app.sound.play("hurt")
+
+    def draw_keypad(self, surf):
+        """The code screen: only the digit typed last is shown, the others are dots."""
+        k = self.keypad
+        dim = pygame.Surface((W, H), pygame.SRCALPHA)
+        dim.fill((0, 0, 0, 200))
+        surf.blit(dim, (0, 0))
+        self.ui.regions.append((pygame.Rect(0, 0, W, H), lambda: setattr(self, "keypad", None)))
+        r = pygame.Rect(0, 0, 340, 470)
+        r.center = (W // 2, H // 2 + 10)
+        if k["shake"] > 0:
+            r.x += int(10 * math.sin(k["shake"] * 60))
+        T.box(surf, r, T.SURF, T.RED, 2)
+        self.ui.regions.append((r, lambda: None))  # clicks inside the panel don't close it
+        T.text(surf, T.display(26), "ENTER CODE", (r.centerx, r.y + 22), T.TEXT, "midtop")
+        # the code: dots, and the last digit typed
+        digits = k["digits"]
+        sw, gap = 52, 12
+        x0 = r.centerx - (CODE_LEN * sw + (CODE_LEN - 1) * gap) // 2
+        for i in range(CODE_LEN):
+            sr = pygame.Rect(x0 + i * (sw + gap), r.y + 70, sw, 62)
+            T.box(surf, sr, T.BG, T.RED if k["wrong"] > 0 else (T.GOLD if i == len(digits) else T.LINE_HI), 2)
+            if i < len(digits):
+                if i == len(digits) - 1:
+                    T.text(surf, T.display(34), digits[i], sr.center, T.TEXT, "center")
+                else:
+                    pygame.draw.circle(surf, T.TEXT_2, sr.center, 8)
+        if k["wrong"] > 0:
+            T.text(surf, T.body(14, True), "Wrong code", (r.centerx, r.y + 142), T.RED, "midtop")
+        # the keypad
+        keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "DEL", "0", "ESC"]
+        bw, bh = 86, 58
+        kx = r.centerx - (3 * bw + 2 * 10) // 2
+        for i, key in enumerate(keys):
+            br = pygame.Rect(kx + (i % 3) * (bw + 10), r.y + 172 + (i // 3) * (bh + 10), bw, bh)
+            if key == "DEL":
+                act = lambda: self.keypad and self.keypad.update(digits=self.keypad["digits"][:-1])
+            elif key == "ESC":
+                act = lambda: setattr(self, "keypad", None)
+            else:
+                act = lambda key=key: self.keypad_digit(key)
+            self.ui.button(surf, br, key, act, size=26 if key.isdigit() else 18,
+                           accent=T.RED if key == "ESC" else T.GOLD)
+
     def open_cheats(self):
-        """The cheat menu: the CHEATS button in the header, or typing 2018 in the lobby."""
+        """The cheat menu: the CHEATS button in the header (after the code), or typing the code in the lobby."""
         if self.cheats_open:
             self.cheats_open = False
             return
@@ -807,7 +927,7 @@ class LobbyScene(MenuScene):
         self.ui.button(surf, pygame.Rect(set_x, 26, 140, 44), "SETTINGS",
                        lambda: self.app.set_scene(SettingsScene(self.app, self)), size=21)
         cheat_x = set_x - 10 - 104
-        self.ui.button(surf, pygame.Rect(cheat_x, 26, 104, 44), "CHEATS", self.open_cheats, size=20,
+        self.ui.button(surf, pygame.Rect(cheat_x, 26, 104, 44), "CHEATS", self.cheats_button, size=20,
                        accent=T.RED, color=T.RED, selected=self.cheats_open)
         can = s.mode != "client"
         widths = [64, 84, 64, 84]
@@ -836,6 +956,8 @@ class LobbyScene(MenuScene):
             self.draw_char_tooltip(surf, *self.hover_char)
         if self.cheats_open:
             self.draw_cheats(surf)
+        if self.keypad is not None:
+            self.draw_keypad(surf)
         self.ui.end(surf)
 
     def draw_solo(self, surf, left, right):
@@ -1167,7 +1289,6 @@ class LobbyScene(MenuScene):
         # header
         f = T.display(30)
         T.text(surf, f, "CHEATS", (r.x + 26, r.y + 18), T.TEXT)
-        T.caps(surf, "2018", (r.x + 40 + f.size("CHEATS")[0], r.y + 31), T.RED, 12)
         self.ui.button(surf, pygame.Rect(r.right - 26 - 130, r.y + 16, 130, 42), "CLOSE",
                        lambda: setattr(self, "cheats_open", False), size=18, hint="ESC")
         top = r.y + 72
@@ -1517,6 +1638,7 @@ class SettingsScene(MenuScene):
             if not i18n.cjk_available():
                 T.text(surf, T.body(13), "No Chinese font found on this computer.", (r.centerx + 20, r.y + 118),
                        T.ORANGE)
+            self.draw_updates(surf, pygame.Rect(r.centerx + 20, r.y + 160, w, 230))
             # reset progress: two clicks within 3 s
             T.caps(surf, "PROGRESS", (x, r.y + 330), T.MUTED, 13)
             T.text(surf, T.body(14), "Wipes essence, upgrades, unlocked characters, trophies, the index and run "
@@ -1528,6 +1650,33 @@ class SettingsScene(MenuScene):
                            accent=T.RED, color=T.RED, selected=armed, size=22)
         if self.msg_t > 0:
             T.text(surf, T.body(16, True), self.msg, (r.centerx, r.bottom - 22), T.ORANGE, "midbottom")
+
+    def draw_updates(self, surf, r):
+        """Settings > Game: the version, CHECK FOR UPDATES and the auto-updater switch."""
+        from .updater import UPDATER, open_page, VERSION, FROZEN
+        st = self.app.meta.settings
+        T.caps(surf, "UPDATES", (r.x, r.y), T.MUTED, 13)
+        T.text(surf, T.body(14), f"Version {VERSION}" + ("" if FROZEN else " (source)"), (r.right, r.y), T.FAINT,
+               "topright")
+        for i, ln in enumerate(T.wrap(T.body(14), UPDATER.status(), r.width)[:2]):
+            T.text(surf, T.body(14), ln, (r.x, r.y + 26 + i * 20), T.TEXT_2)
+        b = pygame.Rect(r.x, r.y + 72, 250, 44)
+        s = UPDATER.state
+        if s == "downloading":
+            T.meter(surf, pygame.Rect(b.x, b.centery - 7, b.width, 14), UPDATER.progress, T.GREEN, T.BG, T.LINE_HI, 1)
+        elif s == "ready":
+            self.ui.button(surf, b, "RESTART TO UPDATE", lambda: UPDATER.install(self.app), size=19, accent=T.GREEN,
+                           color=T.GREEN)
+        elif s == "available" and UPDATER.can_install():
+            self.ui.button(surf, b, f"UPDATE TO {UPDATER.latest}", UPDATER.download, size=19, accent=T.GREEN,
+                           color=T.GREEN)
+        else:
+            self.ui.button(surf, b, "CHECK FOR UPDATES", lambda: UPDATER.check(), size=19,
+                           enabled=s != "checking")
+        self.ui.button(surf, pygame.Rect(b.right + 10, b.y, r.right - b.right - 10, 44), "OPEN PAGE", open_page,
+                       size=17)
+        self.ui.toggle(surf, pygame.Rect(r.x, r.y + 134, r.width, 40), st.get("auto_update", True),
+                       lambda v: self.set("auto_update", v), "Auto-update (exe)")
 
     def draw_voice(self, surf, r, x, w):
         a = self.app.assets

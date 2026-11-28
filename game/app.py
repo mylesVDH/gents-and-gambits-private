@@ -1,4 +1,5 @@
 import os
+import time
 import pygame
 from .settings import W, H, FPS, TITLE, ROOT, TEXT
 from .assets import Assets
@@ -37,6 +38,10 @@ class App:
                 self.sound.music_ready[track] = os.path.join(cel, fn)
         if os.path.exists(CELESTIAL_MUSIC):  # the Celestial fight's music ("IT DOESN'T END HERE", instrumental)
             self.sound.music_ready["celestial"] = CELESTIAL_MUSIC
+        from . import updater
+        updater.cleanup_old()
+        if updater.FROZEN and self.meta.settings.get("auto_update", True):
+            updater.UPDATER.check(auto=True)
         self.voice = Voice(self.meta.settings, self.sound)
         self.tracker = Tracker(self.meta, self.sound)
         self.running = True
@@ -98,10 +103,20 @@ class App:
             draw_text(surf, a.font(18), ach[2], (r.x + 74, r.y + 50), (180, 175, 200))
 
     def run(self):
+        # GG_SELFTEST=<seconds>: the release script starts the built exe like this to see that it runs, then it
+        # quits by itself and leaves a note in the data folder
+        selftest = float(os.environ.get("GG_SELFTEST") or 0)
+        t0 = time.time()
         while self.running:
             dt = min(1 / 30, self.clock.tick(FPS) / 1000)
             self.step(dt, pygame.event.get())
             pygame.display.flip()
+            if selftest and time.time() - t0 > selftest:
+                from .settings import DATA_DIR
+                os.makedirs(DATA_DIR, exist_ok=True)
+                with open(os.path.join(DATA_DIR, "selftest.txt"), "w", encoding="utf-8") as f:
+                    f.write(f"ok {type(self.scene).__name__} {len(self.assets._raw)} sprites")
+                self.running = False
         sess = getattr(self.scene, "session", None)
         if sess is not None:
             sess.close()

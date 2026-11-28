@@ -1,13 +1,22 @@
 import os
+import sys
 import pygame
 
 TITLE = "Gents & Gambits"
 W, H = 1280, 720
 FPS = 60
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+FROZEN = bool(getattr(sys, "frozen", False))  # running as the built GentsAndGambits.exe
+if FROZEN:
+    # the exe unpacks its assets to a temporary folder; saves and the music cache live in %APPDATA%
+    ROOT = getattr(sys, "_MEIPASS", os.path.dirname(sys.executable))
+    DATA_DIR = os.environ.get("GG_DATA_DIR") or os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"),
+                                                             "GentsAndGambits")
+else:
+    ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    DATA_DIR = ROOT
 SPRITE_DIR = os.path.join(ROOT, "assets", "sprites")
-SAVE_PATH = os.path.join(ROOT, "save.json")
+SAVE_PATH = os.path.join(DATA_DIR, "save.json")
 
 # Room geometry (single-screen rooms, Isaac style)
 WALL = 36

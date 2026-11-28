@@ -96,7 +96,18 @@ for rect, act in list(lob.ui.regions):
 lob.tab = "character"
 step()
 shot("lobby")
-# cheat code 2018
+# CHEATS button: the code screen (wrong code is refused, only the last digit shows)
+lob.cheats_button()
+assert lob.keypad is not None and not lob.cheats_open, "code screen did not open"
+for ch in "1234":
+    step(ev_key(getattr(pygame, f"K_{ch}"), ch))
+assert lob.keypad is not None and not lob.cheats_open and lob.keypad["wrong"] > 0, "wrong code accepted"
+for ch in "201":
+    step(ev_key(getattr(pygame, f"K_{ch}"), ch))
+shot("keypad")
+step(ev_key(pygame.K_ESCAPE, ""))
+assert lob.keypad is None, "code screen did not close"
+# cheat code typed in the lobby
 for ch in "2018":
     step(ev_key(getattr(pygame, f"K_{ch}"), ch))
 assert lob.cheats_open, "cheat menu did not open"

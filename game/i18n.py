@@ -93,6 +93,9 @@ def load(lang):
     _kcache.clear()
     if LANG == "zh" and not ZH:
         p = os.path.join(_HERE, "lang", "zh.json")
+        if not os.path.exists(p):  # the exe bundles it under assets/lang (a game/ folder would hide the code)
+            from .settings import ROOT
+            p = os.path.join(ROOT, "assets", "lang", "zh.json")
         try:
             with open(p, encoding="utf-8") as f:
                 data = json.load(f)

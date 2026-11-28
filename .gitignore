@@ -5,3 +5,7 @@ save.json.tmp
 save.json.fresh
 assets/cache/
 tools/i18n_missing.json
+build/
+dist/
+*.spec
+release_notes.md

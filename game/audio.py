@@ -18,11 +18,11 @@ try:
 except ImportError:  # pragma: no cover
     audioop = None
 
-from .settings import ROOT, W
+from .settings import ROOT, W, FROZEN, DATA_DIR
 
 SYN_RATE = 22050
 MIX_RATE = 44100
-CACHE_DIR = os.path.join(ROOT, "assets", "cache")
+CACHE_DIR = os.path.join(DATA_DIR, "cache") if FROZEN else os.path.join(ROOT, "assets", "cache")
 MUSIC_VERSION = 3
 
 

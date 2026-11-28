@@ -1,7 +1,7 @@
 """Persistent data: essence, mirror upgrades, unlocks, settings, enemy index, achievements, lifetime stats."""
 import json
 import os
-from .settings import SAVE_PATH
+from .settings import SAVE_PATH, FROZEN
 from . import content as C
 
 DEFAULT_SETTINGS = dict(
@@ -19,6 +19,7 @@ DEFAULT_SETTINGS = dict(
     screen_shake=True,
     damage_numbers=True,
     lang="en",              # en | zh
+    auto_update=True,       # the exe checks GitHub on launch and installs a newer release by itself
     fullscreen=False,
     last_host="127.0.0.1",
     port=47474,
@@ -29,9 +30,25 @@ LIFE_KEYS = dict(kills=0, elites=0, runs=0, wins=0, loops=0, deaths=0, revives=0
                  mirror_ranks=0, cheat_menu=0, max_coop_size=1, boss_kills={})
 
 
+def _adopt_old_save(path):
+    """The exe keeps its save in %APPDATA%; on the first launch it takes over a save.json lying next to it."""
+    import shutil
+    import sys
+    if not FROZEN or os.path.exists(path):
+        return
+    old = os.path.join(os.path.dirname(sys.executable), "save.json")
+    if os.path.exists(old):
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            shutil.copyfile(old, path)
+        except OSError:
+            pass
+
+
 class Meta:
     def __init__(self, path=SAVE_PATH):
         self.path = path
+        _adopt_old_save(path)
         self.essence = 0
         self.upgrades = {}
         self.unlocked = [c["id"] for c in C.CHARACTERS if c["cost"] == 0]
@@ -73,6 +90,7 @@ class Meta:
         d = {k: getattr(self, k) for k in self.FIELDS}
         tmp = self.path + ".tmp"
         try:
+            os.makedirs(os.path.dirname(os.path.abspath(self.path)), exist_ok=True)
             with open(tmp, "w", encoding="utf-8") as f:
                 json.dump(d, f, indent=1)
             os.replace(tmp, self.path)
