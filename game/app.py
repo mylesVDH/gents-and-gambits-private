@@ -42,6 +42,10 @@ class App:
 
     def set_scene(self, scene):
         self.scene = scene
+        try:
+            pygame.mixer.unpause()  # never carry paused sounds out of a paused game
+        except pygame.error:
+            pass
         from .scenes import PlayScene
         pygame.mouse.set_visible(not isinstance(scene, PlayScene))
 

@@ -374,7 +374,7 @@ class CelestialVision(Interactable):
 # =============================================================================== the fight
 BEACONS = 3          # beacons to light every phase before she can be hurt
 BEACON_R = 100       # stand within this of a beacon ... (was 64)
-BEACON_TIME = 1.0    # ... for this long to light it
+BEACON_TIME = 2.0    # ... for this long to light it (was 1 s)
 
 
 class CelestialEngine(AliEngine):
@@ -876,23 +876,35 @@ class CelestialEngine(AliEngine):
         perp = heading + math.pi / 2
         warn = 1.7
         self.snd("Cease_Charge", 0.2)
-        for k, dist in enumerate((140, 280, 420)):
+        for k, dist in enumerate((130, 260, 390, 520)):  # buffed: 4 lines across your path (was 3), wider
             x, y = h["x"] + math.cos(heading) * dist, h["y"] + math.sin(heading) * dist
-            self.ray_px(x, y, perp + random.uniform(-0.25, 0.25), 34, warn - k * 0.08, 0.32, "p")
+            self.ray_px(x, y, perp + random.uniform(-0.25, 0.25), 40, warn - k * 0.08, 0.32, "p")
             self.snd("Cease_Beam", 0.05)
             yield 0.08
-        for i in range(3):
+        for i in range(4):  # 4 scattered lines (was 3)
             a = random.uniform(0, math.pi)
-            self.ray_px(h["x"] + random.uniform(-160, 160), h["y"] + random.uniform(-160, 160), a, 30, warn - 0.3, 0.32,
-                        "p")
+            self.ray_px(h["x"] + random.uniform(-180, 180), h["y"] + random.uniform(-180, 180), a, 32, warn - 0.3,
+                        0.32, "p")
             self.snd("Cease_Beam", 0.05)
             yield 0.08
-        self.zone("circ", h["x"], h["y"], warn - 0.5, 0.35, col="p", r=110)
+        self.zone("circ", h["x"], h["y"], warn - 0.5, 0.35, col="p", r=135)  # bigger circle (was 110)
         bx, by = self.bpos()
-        self.ray_px(bx, by, math.atan2(h["y"] - by, h["x"] - bx), 40, warn - 0.5, 0.32, "p", one=True)
+        aim = math.atan2(h["y"] - by, h["x"] - bx)
+        for d in (-0.22, 0.0, 0.22):  # her beam at you, flanked by two more
+            self.ray_px(bx, by, aim + d, 48 if d == 0 else 30, warn - 0.5, 0.32, "p", one=True)
         yield warn - 0.5
         self.snd("Cease_Impact", 0.2)
-        yield 0.6
+        yield 0.5
+        # ...and an echo where you went: a smaller CEASE
+        h2 = self.tgt_pt() or h
+        self.zone("circ", h2["x"], h2["y"], 0.85, 0.3, col="p", r=95)
+        base = random.uniform(0, math.pi)
+        for d in (0.0, math.pi / 2):
+            self.ray_px(h2["x"], h2["y"], base + d, 30, 0.85, 0.3, "p")
+        self.snd("Cease_Charge", 0.2)
+        yield 0.85
+        self.snd("Cease_Impact", 0.2)
+        yield 0.5
 
     def futile_on(self, h, reps=4):
         """FUTILE. - a crack opens where you are heading and bursts into curving explosions. x4"""
@@ -1053,7 +1065,7 @@ class CelestialEngine(AliEngine):
         aim = math.atan2(tg["y"] - by, tg["x"] - bx)
         o = self.ray_px(bx, by, aim, 76, self.DIB_CHARGE, self.DIB_FIRE, "p",
                         trk=tg.p.pid, fb=1)  # two-sided: it runs straight through her both ways
-        o["tact"], o["turn"] = 1, 0.42
+        o["tact"], o["turn"], o["ns"] = 1, 0.42, 1  # ns: it turns slower the closer you are to her
         spin = random.choice([-1, 1])
         for k in range(4):  # the first petals: shown during the charge, then they turn slowly round her
             self.ray_px(bx, by, aim + (k + 0.5) * TAU / 4, 30, self.DIB_CHARGE, self.DIB_FIRE, "p", one=True,

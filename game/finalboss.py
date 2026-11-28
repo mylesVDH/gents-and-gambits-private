@@ -436,7 +436,10 @@ class AliEngine:
                         want = math.atan2(h["y"] - o["y"], h["x"] - o["x"])
                         if o.get("turn"):
                             diff = (want - o["a"] + math.pi) % math.tau - math.pi
-                            o["a"] += max(-o["turn"] * dt, min(o["turn"] * dt, diff))
+                            turn = o["turn"]
+                            if o.get("ns"):  # slower the closer the target is to the beam's origin
+                                turn *= max(0.3, min(1.0, math.hypot(h["x"] - o["x"], h["y"] - o["y"]) / 380))
+                            o["a"] += max(-turn * dt, min(turn * dt, diff))
                         else:
                             o["a"] = want
                 if o["warn"] > 0:

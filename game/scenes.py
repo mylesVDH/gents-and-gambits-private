@@ -168,6 +168,13 @@ class PlayScene(Scene):
         # the system cursor is hidden in play (the crosshair stands in for it) but shown over menus / the map /
         # upgrade choice / chat, where no crosshair is drawn
         ui_open = bool(me is not None and me.boon_choice) or self.paused or self.show_map or s.chat.typing
+        frozen = self.paused and not s.online  # solo pause freezes the game: freeze its sounds too (music plays on)
+        if frozen != getattr(self, "_sfx_paused", False):
+            self._sfx_paused = frozen
+            try:
+                pygame.mixer.pause() if frozen else pygame.mixer.unpause()
+            except pygame.error:
+                pass
         if pygame.mouse.get_visible() != ui_open:
             pygame.mouse.set_visible(ui_open)
         if me is None or not me.boon_choice:
