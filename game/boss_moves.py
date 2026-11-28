@@ -606,6 +606,17 @@ def bust(self, run):
     yield 0.6
 
 
+def attack_name(atk):
+    """The name card shown above a boss as an attack starts, e.g. DESK TOSS."""
+    return NAMES.get(atk, atk.replace("_", " ").upper()) + "."
+
+
+NAMES = {"midas_touch": "MIDAS TOUCH", "hit_or_stand": "HIT OR STAND", "david_wall": "THE DAVID WALL"}
+# attacks that don't move the boss: in phase 3 one of these can run alongside another attack
+MOVING = {"bulldoze", "stomp_chain", "shell_kick", "pipe_warp", "ground_pound", "swap_dash", "midas_touch",
+          "roar", "clone_army", "hire", "quake", "spiral_arms", "summon_students", "tie_whip"}
+
+
 ATTACKS = dict(bulldoze=bulldoze, quake=quake, desk_toss=desk_toss, roar=roar, stomp_chain=stomp_chain,
                fireball_bounce=fireball_bounce, coin_rain=coin_rain, shell_kick=shell_kick, pipe_warp=pipe_warp,
                ground_pound=ground_pound, clone_army=clone_army, spiral_arms=spiral_arms, swap_dash=swap_dash,
@@ -615,3 +626,5 @@ ATTACKS = dict(bulldoze=bulldoze, quake=quake, desk_toss=desk_toss, roar=roar, s
                board_meeting=board_meeting, memo_storm=memo_storm, executive_order=executive_order, hire=hire,
                gold_bars=gold_bars, midas_touch=midas_touch, jackpot=jackpot, hit_or_stand=hit_or_stand,
                roulette=roulette, bust=bust)
+
+STATIC = {k for k in ATTACKS if k not in MOVING}

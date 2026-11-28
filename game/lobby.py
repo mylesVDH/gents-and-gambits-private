@@ -77,10 +77,8 @@ def boss_phases(bid):
     if bid == "celestial":
         return ["Opening", "Phase 2", "Phase 3", "Break free"]
     bd = C.BOSSES.get(bid, {})
-    names = ["Phase 1", (bd.get("phase2") or {}).get("name", "Phase 2")]
-    if bd.get("final"):
-        names.append("Getting serious")
-    return names
+    return ["Phase 1", (bd.get("phase2") or {}).get("name", "Phase 2"),
+            "Getting serious" if bd.get("final") else "Final phase"]
 
 class Backdrop:
     """Drifting, darkened faces behind every menu."""

@@ -554,7 +554,7 @@ class Boss(Enemy):
         self.attacks = list(bd["attacks"])
         self.gen = None
         self.wait = 1.5
-        self.rage = 1.0
+        self.rage = self.RAGE[1]
         self.phase = 1
         self.move_t = 0.0
         self.contact = True
@@ -563,32 +563,31 @@ class Boss(Enemy):
     def contact_enabled(self):
         return self.contact and self.alpha > 120 and self.state != "air"
 
+    PHASE_AT = (0.66, 0.33)          # phase 2 below 66% HP, phase 3 below 33%
+    RAGE = {1: 1.1, 2: 1.35, 3: 1.7}   # how fast it acts in each phase
+
     def think(self, dt, run):
-        # phase changes
+        """Every regular boss: three phases (each one faster and bigger), a short phase break with a burst, a tell
+        and a name card before every attack, and in phase 3 a second attack alongside the first now and then."""
         frac = self.hp / self.max_hp
-        if self.phase == 1 and frac < 0.5:
-            self.phase = 2
-            self.rage = 1.35
-            p2 = self.bd.get("phase2")
-            if p2:
-                self.name = p2["name"]
-                self.sprite = p2["sprite"]
-                self.attacks = list(p2["attacks"])
-                run.banner(self.name.upper(), "has entered phase two")
-            run.clear_enemy_bullets(self.pos, 3000)
-            run.fx.ring(self.pos, 400, (255, 255, 255), 0.6)
-            run.fx.add_shake(12)
-            self.gen = None
-            self.wait = 1.0
-            run.sound.play("boss")
-        if self.final and self.phase == 2 and frac < 0.25:
-            self.phase = 3
-            self.rage = 1.7
-            run.clear_enemy_bullets(self.pos, 3000)
-            run.banner("GOLDEN ARNOUD", "is getting serious")
-            self.gen = None
-            self.wait = 1.0
+        ph = 1 + sum(frac < t for t in self.PHASE_AT)
+        if ph > self.phase:
+            self.enter_phase(ph, run)
+        if getattr(self, "break_t", 0) > 0:  # the phase break: he gathers himself, then bursts
+            self.break_t -= dt
+            self.vel *= 0.8
+            if self.break_t <= 0:
+                self.phase_burst(run)
+            return
+        self.run_gen2(dt, run)
         if self.gen is None:
+            if getattr(self, "tell_t", 0) > 0:  # the tell: a short wind-up before the attack
+                self.tell_t -= dt * self.rage
+                self.vel *= 0.85
+                if self.tell_t <= 0:
+                    self.state = "idle"
+                    self.start_attack(self.tell_atk, run)
+                return
             # idle movement between attacks: every boss has its own way of approaching
             from .boss_moves import MOVES
             MOVES.get(self.bd.get("move", "wander"), MOVES["wander"])(self, dt, run)
@@ -600,8 +599,11 @@ class Boss(Enemy):
                 if forced and hasattr(self, "atk_" + forced):
                     atk = forced
                 self.last_atk = atk
-                self.gen = getattr(self, "atk_" + atk)(run)
-                self.gen_wait = 0.0
+                self.tell_atk, self.tell_t = atk, 0.45
+                self.state = "windup"
+                from .boss_moves import attack_name
+                run.fx.text(self.pos - V(0, self.height * 0.75), attack_name(atk), (255, 210, 120), 30, 1.1)
+                run.fx.ring(self.pos, self.radius * 1.6, (255, 210, 120), 0.35)
         else:
             self.gen_wait -= dt * self.rage
             while self.gen is not None and self.gen_wait <= 0:
@@ -609,14 +611,72 @@ class Boss(Enemy):
                     self.gen_wait += next(self.gen)
                 except StopIteration:
                     self.gen = None
-                    self.wait = random.uniform(0.8, 1.4)
+                    self.wait = random.uniform(0.5, 1.0)
                     self.state = "idle"
                     self.alpha = 255
                     self.contact = True
 
+    def start_attack(self, atk, run):
+        self.gen = getattr(self, "atk_" + atk)(run)
+        self.gen_wait = 0.0
+        # phase 3: now and then a second, stationary attack runs alongside (never in an attack test)
+        from .boss_moves import STATIC
+        if self.phase >= 2 and getattr(self, "gen2", None) is None and not run.options.get("boss_attack") \
+                and random.random() < (0.6 if self.phase >= 3 else 0.25):
+            extra = [a for a in self.attacks if a != atk and a in STATIC]
+            if extra:
+                self.gen2 = getattr(self, "atk_" + random.choice(extra))(run)
+                self.gen2_wait = 0.5
+
+    def run_gen2(self, dt, run):
+        if getattr(self, "gen2", None) is None:
+            return
+        self.gen2_wait -= dt * self.rage
+        while self.gen2 is not None and self.gen2_wait <= 0:
+            try:
+                self.gen2_wait += next(self.gen2)
+            except StopIteration:
+                self.gen2 = None
+
+    def enter_phase(self, ph, run):
+        self.phase = ph
+        self.rage = self.RAGE.get(ph, 1.55)
+        p2 = self.bd.get("phase2")
+        if ph == 2 and p2:  # Maikel turns into Maikel-Blaas
+            self.name = p2["name"]
+            self.sprite = p2["sprite"]
+            self.attacks = list(p2["attacks"])
+        if ph == 2:
+            run.banner(self.name.upper(), "phase two")
+        elif self.final:
+            run.banner(self.name.upper(), "is getting serious")
+        else:
+            run.banner(self.name.upper(), "final phase")
+        run.clear_enemy_bullets(self.pos, 3000)
+        run.fx.ring(self.pos, 400, (255, 255, 255), 0.6)
+        run.fx.add_shake(12)
+        run.sound.play("boss")
+        self.gen = self.gen2 = None
+        self.tell_t = 0.0
+        self.state = "windup"
+        self.alpha = 255
+        self.contact = True
+        self.break_t = 1.0
+        self.wait = 0.8
+
+    def phase_burst(self, run):
+        """End of a phase break: a double ring, the second one turned half a step."""
+        self.state = "idle"
+        n = 16 + 4 * self.phase
+        off = random.uniform(0, math.tau)
+        self.ring(n, 190, off)
+        self.ring(n, 130, off + math.pi / n)
+        run.fx.ring(self.pos, 220, (255, 160, 90), 0.4)
+        run.sound.play("explode", 0.1, self.pos)
+
     # --------------------------------------------------------------- attacks
     def n(self, base):
-        return int(base * (1 + 0.3 * (self.phase - 1)))
+        return int(base * (1 + 0.35 * (self.phase - 1)))
 
     def atk_charge(self, run):
         for _ in range(3):

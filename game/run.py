@@ -899,7 +899,7 @@ class Run(World):
                 from .celestial import PHASE_AT
                 frac = dict((p, t) for t, p in PHASE_AT).get(ph, 1.0) - 0.01
             else:
-                frac = {2: 0.49, 3: 0.24}.get(ph, 1.0)
+                frac = {2: 0.64, 3: 0.31}.get(ph, 1.0)  # just past Boss.PHASE_AT
             e.hp = e.max_hp * frac
         self._phase_done = True
 
