@@ -9,6 +9,7 @@ from .achievements import Tracker, ACH_BY_ID
 from .util import draw_text
 
 FINAL_MUSIC = os.path.join(ROOT, "assets", "music", "ali_boss_fight.mp3")
+CELESTIAL_MUSIC = os.path.join(ROOT, "assets", "music", "celestial_boss.mp3")  # private use only
 
 
 class App:
@@ -30,6 +31,8 @@ class App:
         for track, fn in (("celestial_intro", "Celestial_Intro.ogg"), ("celestial", "Celestial_Cutscene_Music.ogg")):
             if os.path.exists(os.path.join(cel, fn)):
                 self.sound.music_ready[track] = os.path.join(cel, fn)
+        if os.path.exists(CELESTIAL_MUSIC):  # the Celestial fight's music ("IT DOESN'T END HERE", instrumental)
+            self.sound.music_ready["celestial"] = CELESTIAL_MUSIC
         self.voice = Voice(self.meta.settings, self.sound)
         self.tracker = Tracker(self.meta, self.sound)
         self.running = True
