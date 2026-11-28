@@ -1,4 +1,6 @@
-"""Publish a version of the game on its GitHub page (github.com/mylesVDH/gents-and-gambits, private).
+"""Publish a version of the game on its GitHub page (github.com/mylesVDH/gents-and-gambits, public).
+
+Always the PUBLIC build: it leaves out what is not ours to publish and uses stand-ins (tools/build_exe.py).
 
     python tools/release.py              build + self-test the exe, update the page, publish the release
     python tools/release.py --no-build   reuse dist/GentsAndGambits.exe
@@ -67,9 +69,10 @@ gents, The Celestial and Ali Shalileh's final encounter.
 Your progress is saved in `%APPDATA%\\GentsAndGambits`. Coming from an older copy? Put its `save.json` next to the exe
 before the first launch and it is taken over.
 
-**Updates:** the game checks this page when it starts and updates itself (Settings > Game > Updates). This repo is
-private, so that needs a GitHub login on the computer (the GitHub CLI `gh`); without one, use **OPEN PAGE** in the
-game and download the new exe here.
+**Updates:** the game checks this page when it starts and updates itself (Settings > Game > Updates).
+
+This download is the public edition: a few third-party sounds, songs and pictures used in private copies are not
+included; the game draws, synthesizes and composes its own instead.
 
 ## Co-op
 
@@ -109,16 +112,18 @@ def main():
     if "--no-build" not in sys.argv:
         sys.path.insert(0, os.path.join(ROOT, "tools"))
         import build_exe
-        exe = build_exe.build()
+        exe = build_exe.build(public=True)
+        if not build_exe.check_public(exe):
+            raise SystemExit("the exe contains left-out files: not publishing")
         if not build_exe.selftest(exe):
             raise SystemExit("the exe failed its self-test: not publishing")
     if not os.path.exists(exe):
         raise SystemExit(f"no {exe}")
     # the repo (private) and its page
     if gh("repo", "view", REPO, check=False).returncode != 0:
-        gh("repo", "create", REPO, "--private", "--description",
+        gh("repo", "create", REPO, "--public", "--description",
            "Gents & Gambits: download the game (exe) and read the changelog")
-        print(f"created {REPO} (private)")
+        print(f"created {REPO}")
     put_file("README.md", files["README.md"], f"Page for {tag}")
     put_file("CHANGELOG.md", files["CHANGELOG.md"], f"Changelog for {tag}")
     # the release with the exe

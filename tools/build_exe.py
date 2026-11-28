@@ -1,7 +1,12 @@
 """Build dist/GentsAndGambits.exe: one file with the game and all its assets (PyInstaller).
 
-    python tools/build_exe.py            build
-    python tools/build_exe.py --test     build, then start the exe for a few seconds to see that it runs
+    python tools/build_exe.py            build the PUBLIC exe (what goes on the GitHub page)
+    python tools/build_exe.py --full     build with everything, for playing privately (never publish this one)
+    python tools/build_exe.py --test     ... then start the exe for a few seconds to see that it runs
+
+The public exe leaves out what is not ours to publish (README, "Music note"): NULLSCAPE's Void creature and Celestial
+art (assets/sprites/Void, assets/sprites/Celestial) and sounds (assets/sounds), and the two copyrighted songs
+(assets/music). The game draws and synthesizes stand-ins for them (game/standins.py) and composes its own music.
 
 The exe keeps its save and music cache in %APPDATA%/GentsAndGambits (it takes over a save.json lying next to it on
 its first launch). assets/raw (source pictures) and assets/cache (music made on first launch) are left out.
@@ -14,9 +19,20 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 NAME = "GentsAndGambits"
-# (source folder, folder inside the exe); game/lang goes to assets/lang: a game/ data folder would hide the code
-DATA = [("assets/sprites", "assets/sprites"), ("assets/sounds", "assets/sounds"), ("assets/music", "assets/music"),
-        ("game/lang", "assets/lang"), ("assets/icon.png", "assets")]
+# (source, folder inside the exe); game/lang goes to assets/lang: a game/ data folder would hide the code
+PRIVATE = ("assets/sprites/Void", "assets/sprites/Celestial", "assets/sounds", "assets/music")
+
+
+def data(public=True):
+    out = [("game/lang", "assets/lang"), ("assets/icon.png", "assets")]
+    sprites = os.path.join(ROOT, "assets", "sprites")
+    for name in sorted(os.listdir(sprites)):
+        rel = f"assets/sprites/{name}"
+        if os.path.isdir(os.path.join(sprites, name)) and not (public and rel in PRIVATE):
+            out.append((rel, rel))
+    if not public:
+        out += [("assets/sounds", "assets/sounds"), ("assets/music", "assets/music")]
+    return out
 
 
 def make_icon(path):
@@ -27,7 +43,7 @@ def make_icon(path):
     return path
 
 
-def build():
+def build(public=True):
     os.chdir(ROOT)
     work = os.path.join(ROOT, "build")
     os.makedirs(work, exist_ok=True)
@@ -36,14 +52,29 @@ def build():
     cmd = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--onefile", "--windowed",
            "--name", NAME, "--icon", icon, "--distpath", os.path.join(ROOT, "dist"), "--workpath", work,
            "--specpath", work]
-    for src, dst in DATA:
+    for src, dst in data(public):
         cmd += ["--add-data", f"{os.path.join(ROOT, src)}{sep}{dst}"]
     cmd += ["--collect-submodules", "game", os.path.join(ROOT, "main.py")]
     print("building...", flush=True)
     subprocess.run(cmd, check=True)
     exe = os.path.join(ROOT, "dist", NAME + ".exe")
-    print(f"built {exe} ({os.path.getsize(exe) / 1e6:.1f} MB)")
+    print(f"built {'PUBLIC' if public else 'FULL (private)'} {exe} ({os.path.getsize(exe) / 1e6:.1f} MB)")
     return exe
+
+
+def check_public(exe):
+    """The public exe must not contain any of the left-out files: list what is inside and look."""
+    r = subprocess.run([sys.executable, "-m", "PyInstaller.utils.cliutils.archive_viewer", "-l", "-r", exe],
+                       capture_output=True, text=True)
+    listing = r.stdout.replace("\\", "/").replace("\\", "/")
+    bad = [p for p in PRIVATE if p.replace("assets/", "") in listing.replace("assets/", "") and p in listing]
+    bad += [w for w in ("ali_boss_fight", "celestial_boss.mp3", "Celestial_Intro", "VoidboundGuardian.png",
+                        "CutterLoop.png") if w in listing]
+    if r.returncode != 0 or not listing.strip():
+        print("could not list the exe:", r.stderr.strip()[:300])
+        return False
+    print("public check:", "CLEAN" if not bad else f"FOUND {bad}")
+    return not bad
 
 
 def selftest(exe, seconds=12):
@@ -61,6 +92,10 @@ def selftest(exe, seconds=12):
 
 
 if __name__ == "__main__":
-    exe = build()
+    exe = build(public="--full" not in sys.argv)
+    ok = True
+    if "--full" not in sys.argv:
+        ok = check_public(exe)
     if "--test" in sys.argv:
-        sys.exit(0 if selftest(exe) else 1)
+        ok = selftest(exe) and ok
+    sys.exit(0 if ok else 1)

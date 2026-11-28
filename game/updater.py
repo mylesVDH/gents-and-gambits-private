@@ -1,12 +1,12 @@
-"""Updates from the game's GitHub page (github.com/mylesVDH/gents-and-gambits, a private repo).
+"""Updates from the game's GitHub page (github.com/mylesVDH/gents-and-gambits).
 
     check()     asks GitHub for the latest release (in the background) and compares its tag (v0.10) with VERSION
     download()  fetches GentsAndGambits.exe from that release next to the running exe (as .new)
     install()   swaps it in (the running exe is renamed to .old, which is allowed on Windows) and restarts
 
-The repo is private, so GitHub only answers with a login: the GH_TOKEN / GITHUB_TOKEN environment variable, or the
-GitHub CLI's login (`gh auth token`). Without one the game can't see the releases and offers to open the download
-page in the browser instead (signed in to GitHub with access, the download works there).
+The repo is public, so no login is needed. A GitHub login on the computer (GH_TOKEN / GITHUB_TOKEN, or the GitHub
+CLI's `gh auth token`) is used when there is one (it would also reach a private repo); if GitHub can't be reached
+the game offers to open the download page in the browser.
 """
 import json
 import os
@@ -123,7 +123,7 @@ class Updater:
 
     def can_install(self):
         """Only the exe can replace itself (from source: just pull / run the new code)."""
-        return FROZEN and self.asset_url is not None and self._token is not None
+        return FROZEN and self.asset_url is not None
 
     # ---------------------------------------------------------------- downloading
     def download(self):

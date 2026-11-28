@@ -83,7 +83,10 @@ def frames(name, size):
     if key in _FRAMES:
         return _FRAMES[key]
     base = os.path.join(SPRITE_DIR, "Celestial")
+    from . import standins
     try:
+        if standins.forced():
+            raise FileNotFoundError(name)
         meta = json.load(open(os.path.join(base, "frames.json")))[name]
         strip = pygame.image.load(os.path.join(base, name + ".png")).convert_alpha()
         fs = strip.get_height()
@@ -92,10 +95,8 @@ def frames(name, size):
             fr = strip.subsurface((i * fs, 0, fs, fs))
             out.append(pygame.transform.smoothscale(fr, (size, size)))
         durs = meta["durs"]
-    except (OSError, KeyError, ValueError, pygame.error):
-        s = pygame.Surface((size, size), pygame.SRCALPHA)
-        pygame.draw.circle(s, PINK, (size // 2, size // 2), size // 3)
-        out, durs = [s], [0.05]
+    except (OSError, KeyError, ValueError, pygame.error):  # not in this build: drawn in code
+        out, durs = standins.cel_frames(name, size)
     _FRAMES[key] = (out, durs)
     return _FRAMES[key]
 
@@ -103,12 +104,15 @@ def frames(name, size):
 def image(name, size=None):
     key = ("img", name, size)
     if key not in _FRAMES:
+        from . import standins
         try:
+            if standins.forced():
+                raise FileNotFoundError(name)
             im = pygame.image.load(os.path.join(SPRITE_DIR, "Celestial", name + ".png")).convert_alpha()
             if size:
                 im = pygame.transform.smoothscale(im, size)
-        except (OSError, pygame.error):
-            im = pygame.Surface(size or (64, 64), pygame.SRCALPHA)
+        except (OSError, pygame.error):  # not in this build: drawn in code
+            im = standins.cel_image(name, size)
         _FRAMES[key] = im
     return _FRAMES[key]
 

@@ -38,7 +38,10 @@ def frames(name, size):
             _META = {}
     m = _META.get(name)
     out, durs = [], []
+    from . import standins
     try:
+        if standins.forced():
+            raise FileNotFoundError(name)
         strip = pygame.image.load(os.path.join(_VOID, name + ".png")).convert_alpha()
         n = m["frames"] if m else max(1, strip.get_width() // strip.get_height())
         fw = strip.get_width() // n
@@ -46,10 +49,8 @@ def frames(name, size):
             fr = strip.subsurface((i * fw, 0, fw, strip.get_height()))
             out.append(pygame.transform.smoothscale(fr, (size, size)))
         durs = list(m["durs"]) if m else [0.08] * n
-    except (OSError, pygame.error, KeyError):
-        s = pygame.Surface((size, size), pygame.SRCALPHA)
-        pygame.draw.circle(s, (200, 90, 220), (size // 2, size // 2), size // 3)
-        out, durs = [s], [0.1]
+    except (OSError, pygame.error, KeyError):  # not in this build: drawn in code
+        out, durs = standins.void_frames(name, size)
     _FRAMES[key] = (out, durs)
     return _FRAMES[key]
 
@@ -627,14 +628,15 @@ _OP_IMG = {}
 def _op_image(name, h):
     key = (name, h)
     if key not in _OP_IMG:
+        from . import standins
         try:
+            if standins.forced():
+                raise FileNotFoundError(name)
             im = pygame.image.load(os.path.join(_VOID, name + ".png")).convert_alpha()
             w = int(im.get_width() * h / im.get_height())
             _OP_IMG[key] = pygame.transform.smoothscale(im, (w, h))
-        except (OSError, pygame.error):
-            s = pygame.Surface((h // 2, h), pygame.SRCALPHA)
-            pygame.draw.rect(s, (60, 60, 90), s.get_rect())
-            _OP_IMG[key] = s
+        except (OSError, pygame.error):  # not in this build: drawn in code
+            _OP_IMG[key] = standins.void_image(name, h, h)
     return _OP_IMG[key]
 
 
@@ -802,14 +804,15 @@ _SCRAP_IMG = {}
 
 def _scrap_head(size):
     if size not in _SCRAP_IMG:
+        from . import standins
         try:
+            if standins.forced():
+                raise FileNotFoundError("Scrapmaw")
             im = pygame.image.load(os.path.join(_VOID, "Scrapmaw.png")).convert_alpha()
-            im = pygame.transform.smoothscale(im, (size, size))
-            _SCRAP_IMG[size] = pygame.transform.rotate(im, -25)  # the art faces down-right; make it face right
-        except (OSError, pygame.error):
-            s = pygame.Surface((size, size // 2), pygame.SRCALPHA)
-            pygame.draw.polygon(s, SCRAP_ORANGE, [(0, 0), (size, size // 4), (0, size // 2)])
-            _SCRAP_IMG[size] = s
+        except (OSError, pygame.error):  # not in this build: drawn in code
+            im = standins.void_image("Scrapmaw", 256)
+        im = pygame.transform.smoothscale(im, (size, size))
+        _SCRAP_IMG[size] = pygame.transform.rotate(im, -25)  # the art faces down-right; make it face right
     return _SCRAP_IMG[size]
 
 
@@ -938,13 +941,14 @@ _VBI_IMG = {}
 def _vbi_img(name, size):
     key = (name, size)
     if key not in _VBI_IMG:
+        from . import standins
         try:
+            if standins.forced():
+                raise FileNotFoundError(name)
             im = pygame.image.load(os.path.join(_VOID, name + ".png")).convert_alpha()
             _VBI_IMG[key] = pygame.transform.smoothscale(im, (size, size))
-        except (OSError, pygame.error):
-            s = pygame.Surface((size, size), pygame.SRCALPHA)
-            pygame.draw.circle(s, VBI_PURPLE, (size // 2, size // 2), size // 2, 3)
-            _VBI_IMG[key] = s
+        except (OSError, pygame.error):  # not in this build: drawn in code
+            _VBI_IMG[key] = standins.void_image(name, size)
     return _VBI_IMG[key]
 
 

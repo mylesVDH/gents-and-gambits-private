@@ -35,13 +35,14 @@ class App:
         i18n.load(lang)  # the chosen language
         self.meta.settings["lang"] = lang
         self.sound = Audio(self.meta.settings)
-        if os.path.exists(FINAL_MUSIC):
+        from .standins import forced
+        if os.path.exists(FINAL_MUSIC) and not forced():
             self.sound.music_ready["final"] = FINAL_MUSIC
         cel = os.path.join(ROOT, "assets", "sounds", "celestial")
         for track, fn in (("celestial_intro", "Celestial_Intro.ogg"), ("celestial", "Celestial_Cutscene_Music.ogg")):
-            if os.path.exists(os.path.join(cel, fn)):
+            if os.path.exists(os.path.join(cel, fn)) and not forced():
                 self.sound.music_ready[track] = os.path.join(cel, fn)
-        if os.path.exists(CELESTIAL_MUSIC):  # the Celestial fight's music ("IT DOESN'T END HERE", instrumental)
+        if os.path.exists(CELESTIAL_MUSIC) and not forced():  # the Celestial fight's music ("IT DOESN'T END HERE", instrumental)
             self.sound.music_ready["celestial"] = CELESTIAL_MUSIC
         from . import updater
         updater.cleanup_old()

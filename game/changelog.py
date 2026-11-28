@@ -1,6 +1,10 @@
 """Update log shown on the main menu (newest first). Add an entry at the top for every release."""
 
 UPDATES = [
+    dict(version="0.10.1", date="2026-11-28", title="Public",
+         notes=["The game's page is public: download the exe from github.com/mylesVDH/gents-and-gambits, and it updates itself without a GitHub login",
+                "The public download is the public edition: The Celestial, the Void's creatures, their sounds and two songs are drawn, synthesized and composed by the game itself",
+                "New game icon: the G & G cover"]),
     dict(version="0.10", date="2026-11-28", title="Harder Together",
          notes=["Marcel van Ginkel buffed hard: 2600 HP (was 1600), hits for 20, faster; more and faster charges with a double shockwave, quakes with an aftershock, more desks, a bigger roar, and a new attack: RAMPAGE (he ricochets off the walls)",
                 "Upgrades nerfed again: upgrade values 20% lower, item copies stack to at most 3 copies' worth (was 4), and hard caps: damage x2.5, fire rate x1.9, crit 50%, move speed x1.45, +3 projectiles, pierce and bounce (the pause screen shows when you hit one)",

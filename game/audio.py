@@ -177,6 +177,11 @@ NOTE = {"C": 0, "C#": 1, "D": 2, "D#": 3, "E": 4, "F": 5, "F#": 6, "G": 7, "G#":
 SCALES = {"minor": [0, 2, 3, 5, 7, 8, 10], "dorian": [0, 2, 3, 5, 7, 9, 10], "phrygian": [0, 1, 3, 5, 7, 8, 10],
           "harm": [0, 2, 3, 5, 7, 8, 11], "major": [0, 2, 4, 5, 7, 9, 11]}
 TRACKS = {
+    # stand-ins for Ali's final fight and The Celestial's songs (the public build leaves those out)
+    "final_gen": dict(root="C", scale="harm", bpm=168, prog=[0, 5, 1, 4], lead="saw", bass="square", drums="boss",
+                      seed=101),
+    "celestial_gen": dict(root="B", scale="phrygian", bpm=112, prog=[0, 1, 5, 0], lead="tri", bass="saw",
+                          drums="hard", seed=131),
     "menu": dict(root="A", scale="dorian", bpm=96, prog=[0, 5, 3, 4], lead="tri", bass="sine", drums="soft", seed=7),
     "floor0": dict(root="E", scale="minor", bpm=128, prog=[0, 5, 6, 4], lead="square", bass="saw", drums="beat",
                    seed=11),
@@ -501,15 +506,30 @@ class Audio:
             path = os.path.join(ROOT, "assets", "sounds", name.replace("cel/", "celestial/") + ".ogg")
             if not os.path.exists(path) and os.path.exists(path[:-4] + ".wav"):
                 path = path[:-4] + ".wav"
+            from . import standins
             try:
-                snd = pygame.mixer.Sound(path)
+                if standins.forced() and name.startswith(("cel/", "void/")):
+                    raise FileNotFoundError(path)
+                if not os.path.exists(path) and name.startswith(("cel/", "void/")):
+                    # left out of the public build: a synthesized stand-in named after what it is
+                    layers, dur = standins.sound_layers(name)
+                    snd = pygame.mixer.Sound(buffer=to_pcm(synth(layers, dur)))
+                else:
+                    snd = pygame.mixer.Sound(path)
                 if name.startswith("cel/"):
                     snd.set_volume(0.6)  # The Celestial's sounds sit 40% below the rest of the mix
                 elif name.startswith("void/"):
                     snd.set_volume(0.6)  # the Void enemies' and events' sounds sit 40% below the rest
                 self.sounds[name] = [snd]
             except (pygame.error, FileNotFoundError):
-                pass
+                if name.startswith(("cel/", "void/")):
+                    try:
+                        layers, dur = standins.sound_layers(name)
+                        snd = pygame.mixer.Sound(buffer=to_pcm(synth(layers, dur)))
+                        snd.set_volume(0.6)
+                        self.sounds[name] = [snd]
+                    except pygame.error:
+                        pass
         if not self.sounds.get(name):
             return
         now = pygame.time.get_ticks() / 1000
@@ -543,7 +563,8 @@ class Audio:
         return os.path.join(CACHE_DIR, f"music_{name}_v{MUSIC_VERSION}.wav")
 
     def _build_music(self):
-        order = ["menu", "floor0", "boss", "floor1", "floor2", "void", "floor3", "ballroom"]
+        order = ["menu", "floor0", "boss", "floor1", "floor2", "void", "floor3", "ballroom", "final_gen",
+                 "celestial_gen"]  # the last two stand in for the songs the public build leaves out
         for name in order:
             path = self._path(name)
             try:
@@ -584,6 +605,9 @@ class Audio:
         except pygame.error:
             return
         w = self.wanted_track
+        if w and w not in self.music_ready:  # a left-out song: its composed stand-in
+            from .standins import MUSIC_STANDIN
+            w = MUSIC_STANDIN.get(w, w)
         if w == "silence" and self.current_track != "silence":
             pygame.mixer.music.fadeout(1200)
             self.current_track = "silence"

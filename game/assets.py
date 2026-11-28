@@ -24,10 +24,15 @@ class Assets:
     def raw(self, key):
         if key not in self._raw:
             path = os.path.join(SPRITE_DIR, *key.split("/")) + ".png"
+            from . import standins
             try:
+                if standins.forced() and key.startswith(("Void/", "Celestial/")):
+                    raise FileNotFoundError(key)
                 surf = pygame.image.load(path).convert_alpha()
             except (FileNotFoundError, pygame.error):
                 surf = None
+                if key.startswith(("Void/", "Celestial/")):  # left out of the public build: drawn in code
+                    surf = standins.static(key)
                 if key.startswith("Ballroom/"):  # The Ball Room's enemies are drawn in code
                     from .ballroom_enemies import make_sprite
                     surf = make_sprite(key)
