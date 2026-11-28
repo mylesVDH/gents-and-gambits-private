@@ -50,7 +50,7 @@ FOUND_WEAPONS = ["minigun", "rocket", "railgun", "crossbow", "ricochet", "triple
 
 # --------------------------------------------------------------------------- characters
 CHARACTERS = [
-    dict(id="ham", name="Myles van der Ham", title="The Kid", sprite="Everyoen/Myles van der Ham",
+    dict(id="ham", name="Myles van de Slop", title="The Kid", sprite="Everyoen/Myles van der Ham",
          weapon="revolver", special="fan", cost=0,
          desc="Balanced gunslinger. Special: Fan the Hammer - a ring of bullets.",
          stats=dict(crit=0.10)),

@@ -26,9 +26,11 @@ class UI:
         self.dd_open = None     # key of the open dropdown
         self.dd_scroll = 0
         self.dd_pending = None  # its list, drawn last (on top of everything) by end()
+        self.pk_pending = None  # same for an open picture picker
         self.dd_list = None     # the list's rect this frame
 
     def begin(self):
+        self.pk_pending = None
         if not self.any_hot:  # the mouse left every button: hovering one again plays the sound again
             self.last_hot = None
         self.any_hot = False
@@ -162,8 +164,97 @@ class UI:
         idx = options.index(current) if current in options else 0
         self.dd_scroll = max(0, idx - 3)
 
+    def picker(self, surf, rect, options, current, on_change, info, key):
+        """A dropdown with pictures. The box shows the current choice's portrait, name and tag; open, every option
+        as a portrait tile in two scrollable columns (drawn on top by end()). info(opt) -> (name, tag, sprite)."""
+        is_open = self.dd_open == key
+        hover = rect.collidepoint(self.mouse())
+        T.box(surf, rect, T.SURF_HI if (hover or is_open) else T.BG, ACCENT if is_open else T.LINE_HI, 2)
+        name, tag, spr = info(current)
+        tile = pygame.Rect(rect.x + 8, rect.centery - 20, 40, 40)
+        self.portrait(surf, tile, spr)
+        tx = tile.right + 12
+        fn = T.body(16, True)
+        T.text(surf, fn, T.fit(fn, name, rect.right - 36 - tx), (tx, rect.centery - 9), ACCENT, "midleft")
+        ft = T.body(12)
+        T.text(surf, ft, T.fit(ft, tag, rect.right - 36 - tx), (tx, rect.centery + 11), T.MUTED, "midleft")
+        cx, cy = rect.right - 18, rect.centery
+        pts = [(cx - 6, cy - 3), (cx + 6, cy - 3), (cx, cy + 4)] if not is_open else \
+            [(cx - 6, cy + 3), (cx + 6, cy + 3), (cx, cy - 4)]
+        pygame.draw.polygon(surf, T.TEXT_2, pts)
+
+        def toggle():
+            if self.dd_open == key:
+                self.dd_open = None
+                return
+            self.dd_open = key
+            idx = options.index(current) if current in options else 0
+            self.dd_scroll = max(0, idx // 2 - 1)
+        self.regions.append((rect, toggle))
+        if is_open:
+            self.pk_pending = (rect, list(options), current, on_change, info)
+
+    def portrait(self, surf, tile, spr):
+        T.box(surf, tile, T.BG_DEEP, T.LINE_HI, 1)
+        if spr:
+            img = self.app.assets.token(spr, tile.w - 4)
+            surf.blit(img, img.get_rect(center=tile.center))
+
+    def _end_picker(self, surf):
+        box, options, current, on_change, info = self.pk_pending
+        cols, row_h = 2, 56
+        nrows = (len(options) + cols - 1) // cols
+        vis = min(6, nrows)
+        self.dd_scroll = max(0, min(self.dd_scroll, nrows - vis))
+        w = max(box.width, 520)
+        lst = pygame.Rect(box.x, box.bottom + 2, w, vis * row_h + 8)
+        if lst.bottom > surf.get_height() - 8:
+            lst.bottom = box.y - 2
+        lst.right = min(lst.right, surf.get_width() - 8)
+        self.dd_list = lst
+        sh = pygame.Surface((lst.width + 8, lst.height + 8), pygame.SRCALPHA)
+        sh.fill((0, 0, 0, 140))
+        surf.blit(sh, (lst.x - 2, lst.y + 4))
+        T.box(surf, lst, T.BG_DEEP, ACCENT, 2)
+        mouse = self.mouse()
+        cw = (lst.width - 14) // cols
+        fn, ft = T.body(14, True), T.body(11)
+        for r in range(vis):
+            for c in range(cols):
+                i = (self.dd_scroll + r) * cols + c
+                if i >= len(options):
+                    continue
+                opt = options[i]
+                cell = pygame.Rect(lst.x + 4 + c * cw, lst.y + 4 + r * row_h, cw - 4, row_h - 4)
+                on = opt == current
+                if cell.collidepoint(mouse) or on:
+                    pygame.draw.rect(surf, T.GOLD_DIM if on else T.SURF_HI, cell)
+                    if on:
+                        pygame.draw.rect(surf, ACCENT, cell, 1)
+                name, tag, spr = info(opt)
+                tile = pygame.Rect(cell.x + 6, cell.centery - 20, 40, 40)
+                self.portrait(surf, tile, spr)
+                tx = tile.right + 10
+                T.text(surf, fn, T.fit(fn, name, cell.right - 6 - tx), (tx, cell.centery - 8),
+                       ACCENT if on else T.TEXT, "midleft")
+                T.text(surf, ft, T.fit(ft, tag, cell.right - 6 - tx), (tx, cell.centery + 10), T.MUTED, "midleft")
+
+                def pick(o=opt):
+                    on_change(o)
+                    self.dd_open = None
+                self.regions.append((cell, pick))
+        if nrows > vis:
+            track = pygame.Rect(lst.right - 6, lst.y + 4, 3, lst.height - 8)
+            pygame.draw.rect(surf, T.LINE, track)
+            th = max(16, int(track.height * vis / nrows))
+            ty = track.y + int((track.height - th) * self.dd_scroll / max(1, nrows - vis))
+            pygame.draw.rect(surf, ACCENT, (track.x, ty, 3, th))
+
     def end(self, surf):
         """Draw the open dropdown's list on top; call at the end of a scene's draw()."""
+        if self.pk_pending is not None:
+            self._end_picker(surf)
+            return
         if self.dd_pending is None:
             self.dd_open = None  # its dropdown is gone (panel closed): nothing stays open
             return

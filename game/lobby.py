@@ -612,6 +612,7 @@ class LobbyScene(MenuScene):
         self.sel = ids.index(m.last_char) if m.last_char in ids else 0
         self.code = ""
         self.cheats_open = False
+        self.cheat_tab = "run"  # run | test | profile
         self.cheat = dict(god=False, start_floor=0, boss="", items=0, gold=0, enemy="", phase=1, attack="")
         self.msg = ""
         self.msg_t = 0.0
@@ -1138,21 +1139,149 @@ class LobbyScene(MenuScene):
 
     # --------------------------------------------------------------- cheats
     def draw_cheats(self, surf):
-        a = self.app.assets
+        """The cheat menu: three tabs (RUN, TEST, PROFILE) so only one group of cheats shows at a time."""
         m = self.app.meta
         s = self.session
+        c = self.cheat
         dim = pygame.Surface((W, H), pygame.SRCALPHA)
-        dim.fill((0, 0, 0, 180))
+        dim.fill((0, 0, 0, 190))
         surf.blit(dim, (0, 0))
-        r = pygame.Rect(W // 2 - 420, 50, 840, 620)
-        panel(surf, r, 245, (255, 90, 90))
-        draw_text(surf, a.font(44, True), "CHEAT MENU  (2018)", (r.centerx, r.y + 14), (255, 110, 110), "midtop")
-        draw_text(surf, a.font(20), "Achievements are disabled in runs started with run cheats.", (r.centerx, r.y + 58),
-                  TEXT_DIM, "midtop")
-        x1, x2 = r.x + 24, r.centerx + 12
-        y = r.y + 96
-        bw = r.width // 2 - 36
+        r = pygame.Rect(0, 0, 900, 580)
+        r.center = (W // 2, H // 2 + 6)
+        T.box(surf, r, T.SURF, T.RED, 2)
+        # header
+        f = T.display(30)
+        T.text(surf, f, "CHEATS", (r.x + 26, r.y + 18), T.TEXT)
+        T.caps(surf, "2018", (r.x + 40 + f.size("CHEATS")[0], r.y + 31), T.RED, 12)
+        self.ui.button(surf, pygame.Rect(r.right - 26 - 130, r.y + 16, 130, 42), "CLOSE",
+                       lambda: setattr(self, "cheats_open", False), size=18, hint="ESC")
+        top = r.y + 72
+        pygame.draw.line(surf, T.LINE, (r.x + 2, top), (r.right - 3, top))
+        foot = r.bottom - 42
+        pygame.draw.line(surf, T.LINE, (r.x + 2, foot), (r.right - 3, foot))
+        # tabs
+        nav = pygame.Rect(r.x, top, 200, foot - top)
+        pygame.draw.line(surf, T.LINE, (nav.right, nav.y + 1), (nav.right, nav.bottom - 1))
+        tabs = [("run", "RUN", "God mode, floor, bonuses"), ("test", "TEST", "Bosses, attacks, enemies"),
+                ("profile", "PROFILE", "Unlocks and resets")]
+        mouse = pygame.mouse.get_pos()
+        for i, (tid, label, sub) in enumerate(tabs):
+            tr = pygame.Rect(nav.x + 12, nav.y + 16 + i * 68, nav.width - 24, 62)
+            on = self.cheat_tab == tid
+            if on or tr.collidepoint(mouse):
+                pygame.draw.rect(surf, T.SURF_HI, tr)
+            if on:
+                pygame.draw.rect(surf, T.RED, (tr.x, tr.y, 3, tr.height))
+            T.text(surf, T.display(17), label, (tr.x + 16, tr.y + 10), T.TEXT if on else T.TEXT_2)
+            T.text(surf, T.body(12), sub, (tr.x + 16, tr.y + 37), T.MUTED)
+            self.ui.regions.append((tr, lambda t=tid: setattr(self, "cheat_tab", t)))
+        body = pygame.Rect(nav.right + 28, top + 22, r.right - nav.right - 56, foot - top - 44)
+        host = s.mode != "client"
+        if self.cheat_tab == "profile":
+            self.cheats_profile(surf, body, m, s)
+        elif not host:
+            T.text(surf, T.body(16), "Only the host sets up the run.", body.center, T.MUTED, "center")
+        elif self.cheat_tab == "run":
+            self.cheats_run(surf, body, c)
+        else:
+            self.cheats_test(surf, body, c)
+        # footer: the last message, else the rules
+        if self.msg_t > 0 and self.msg:
+            T.text(surf, T.body(14, True), self.msg, (r.centerx, foot + 21), T.ORANGE, "center")
+        else:
+            T.text(surf, T.body(13), "Runs started with cheats don't earn trophies.", (r.x + 26, foot + 21),
+                   T.MUTED, "midleft")
+            T.text(surf, T.body(13), "Cheats apply when the run starts.", (r.right - 26, foot + 21), T.MUTED,
+                   "midright")
 
+    def chips(self, surf, rect, values, current, on_pick, labels=None):
+        """A row of one-click choices (the selected one lit)."""
+        n = len(values)
+        w = (rect.width - 6 * (n - 1)) / n
+        for i, v in enumerate(values):
+            cr = pygame.Rect(int(rect.x + i * (w + 6)), rect.y, int(w), rect.height)
+            self.ui.button(surf, cr, (labels or {}).get(v, str(v)), lambda v=v: on_pick(v), size=18,
+                           selected=v == current)
+
+    def cheats_run(self, surf, b, c):
+        self.ui.toggle(surf, pygame.Rect(b.x, b.y, b.width, 44), c["god"], lambda v: c.update(god=v), "God mode")
+        nf = len(C.FLOORS)
+        fi = c["start_floor"]
+        y = b.y + 70
+        T.caps(surf, "START ON FLOOR", (b.x, y), T.MUTED, 12)
+        T.text(surf, T.body(14, True), C.FLOORS[fi]["name"], (b.x + 150, y - 2), T.GOLD)
+        self.chips(surf, pygame.Rect(b.x, y + 24, b.width, 46), list(range(nf)), fi,
+                   lambda v: c.update(start_floor=v), {i: str(i + 1) for i in range(nf)})
+        y += 100
+        half = (b.width - 20) // 2
+        T.caps(surf, "BONUS ITEMS", (b.x, y), T.MUTED, 12)
+        self.chips(surf, pygame.Rect(b.x, y + 24, half, 44), [0, 5, 10, 25], c["items"], lambda v: c.update(items=v))
+        T.caps(surf, "BONUS GOLD", (b.x + half + 20, y), T.MUTED, 12)
+        self.chips(surf, pygame.Rect(b.x + half + 20, y + 24, half, 44), [0, 500, 2000, 9999], c["gold"],
+                   lambda v: c.update(gold=v))
+        self.ui.button(surf, pygame.Rect(b.right - 280, b.bottom - 52, 280, 52), f"START ON FLOOR {fi + 1}",
+                       lambda: self.start(floor_now=True), primary=True, accent=T.RED, size=20)
+
+    def boss_info(self, bid):
+        if bid == "celestial":
+            return "The Celestial", f"{len(boss_phases(bid))} phases · The Void", "Celestial/Portrait"
+        if bid == "ali_final":
+            return "Ali Shalileh, final", f"{len(boss_phases(bid))} phases · The Ball Room", "Final/Ali Enraged"
+        bd = C.BOSSES[bid]
+        where = next((fl["name"] for fl in C.FLOORS if bid in fl.get("bosses", ())), "")
+        name = "David Mario (duo)" if bid == "davidmario" else bd["name"]
+        return name, f"{len(boss_phases(bid))} phases" + (f" · {where}" if where else ""), bd.get("sprite")
+
+    def enemy_info(self, eid):
+        from .void_enemies import EVENTS
+        if eid in EVENTS:
+            spr = next((sp for key, _n, sp, _d in IndexScene.EVENTS if key == "event:" + eid), None)
+            return EVENTS[eid].replace(" (event)", ""), "Event · The Void", spr
+        d = C.ENEMIES[eid]
+        fl = [f["name"] for f in C.FLOORS if eid in f["enemies"]]
+        tag = fl[0] + (f" +{len(fl) - 1}" if len(fl) > 1 else "") if fl else "Not on a floor"
+        return d["name"], tag, d.get("sprite")
+
+    def cheats_test(self, surf, b, c):
+        bosses = list(C.BOSSES) + ["celestial", "ali_final"]
+        cur = c["boss"] or bosses[0]
+        phases = boss_phases(cur)
+        if c.get("phase", 1) > len(phases):
+            c["phase"] = 1
+        atks = boss_attacks(cur)
+        if c.get("attack") not in atks:
+            c["attack"] = ""
+        # boss card
+        card = pygame.Rect(b.x, b.y, b.width, 206)
+        T.box(surf, card, T.BG, T.LINE, 2)
+        T.text(surf, T.display(15), "BOSS", (card.x + 16, card.y + 12), T.TEXT)
+        n = len(phases)
+        pw = n * 44 + (n - 1) * 6
+        T.caps(surf, "WHO", (card.x + 16, card.y + 42), T.MUTED, 11)
+        T.caps(surf, "PHASE", (card.right - 16 - pw, card.y + 42), T.MUTED, 11)
+        self.chips(surf, pygame.Rect(card.right - 16 - pw, card.y + 62, pw, 54), list(range(1, n + 1)),
+                   c.get("phase", 1), lambda v: c.update(phase=v))
+        # attack row (drawn before the picker so the picker's open list lies on top)
+        ay = card.y + 140
+        self.ui.dropdown(surf, pygame.Rect(card.x + 16, ay, card.width - 32 - 150 - 12, 44), [""] + list(atks),
+                         c.get("attack", ""), lambda v: c.update(attack=v), "Attack", {"": "Any (normal fight)", **atks})
+        self.ui.button(surf, pygame.Rect(card.right - 16 - 150, ay, 150, 44), "FIGHT",
+                       lambda: self.start(boss=cur), primary=True, accent=T.RED, size=20)
+        self.ui.picker(surf, pygame.Rect(card.x + 16, card.y + 62, card.width - 32 - pw - 16, 54), bosses, cur,
+                       lambda v: c.update(boss=v, phase=1, attack=""), self.boss_info, "cheat_boss")
+        # enemy card
+        from .void_enemies import EVENTS
+        foes = [k for k in C.ENEMIES if not k.startswith("_")] + list(EVENTS)
+        cur_e = c.get("enemy") or foes[0]
+        card2 = pygame.Rect(b.x, card.bottom + 16, b.width, 112)
+        T.box(surf, card2, T.BG, T.LINE, 2)
+        T.text(surf, T.display(15), "ENEMY", (card2.x + 16, card2.y + 12), T.TEXT)
+        self.ui.button(surf, pygame.Rect(card2.right - 16 - 150, card2.y + 44, 150, 54), "TEST",
+                       lambda: self.start(enemy=cur_e), accent=T.RED, color=T.RED, size=20)
+        self.ui.picker(surf, pygame.Rect(card2.x + 16, card2.y + 44, card2.width - 32 - 150 - 12, 54), foes, cur_e,
+                       lambda v: c.update(enemy=v), self.enemy_info, "cheat_enemy")
+
+    def cheats_profile(self, surf, b, m, s):
         def act(fn, msg):
             def go():
                 fn()
@@ -1162,7 +1291,7 @@ class LobbyScene(MenuScene):
             return go
 
         def unlock_all():
-            m.unlocked = [c["id"] for c in C.CHARACTERS]
+            m.unlocked = [ch["id"] for ch in C.CHARACTERS]
 
         def max_mirror():
             for u in C.META_UPGRADES:
@@ -1177,12 +1306,10 @@ class LobbyScene(MenuScene):
             for k in C.ENEMIES:
                 if not k.startswith("_"):
                     m.see(f"enemy:{k}")
-            for b in C.BOSSES:
-                m.see(f"boss:{b}")
-            m.see("boss:ali_final")
-            m.see("boss:celestial")
-            m.see("event:operator")
-            m.see("event:scrapmaw")
+            for bid in C.BOSSES:
+                m.see(f"boss:{bid}")
+            for key in ("boss:ali_final", "boss:celestial", "event:operator", "event:scrapmaw"):
+                m.see(key)
 
         def all_ach():
             for aid, *_ in ACHIEVEMENTS:
@@ -1194,76 +1321,37 @@ class LobbyScene(MenuScene):
         def reset_save():
             if self.confirm_reset > 0:
                 from .meta import Meta
-                path = m.path
-                new = Meta(path + ".fresh")
-                new.path = path
+                new = Meta(m.path + ".fresh")
+                new.path = m.path
                 new.settings = m.settings
                 self.app.meta = new
                 self.app.tracker.meta = new
                 new.save()
+                self.confirm_reset = 0.0
                 self.say("Save reset.")
             else:
                 self.confirm_reset = 3.0
-                self.say("Click again within 3s to really reset everything")
+                self.say("Click again within 3 s to really reset everything")
 
-        meta_btns = [("Unlock all characters", act(unlock_all, "All characters unlocked")),
-                     ("Max Mirror upgrades", act(max_mirror, "Mirror maxed")),
-                     ("+1000 essence", act(essence, "+1000 essence")),
-                     ("Reveal enemy index", act(reveal, "Index revealed")),
-                     ("Unlock all achievements", act(all_ach, "Achievements unlocked")),
-                     ("Reset achievements", act(reset_ach, "Achievements reset")),
-                     ("RESET SAVE", reset_save)]
-        draw_text(surf, a.font(26, True), "PROFILE", (x1, y), ACCENT)
-        for i, (label, fn) in enumerate(meta_btns):
-            self.ui.button(surf, pygame.Rect(x1, y + 34 + i * 54, bw, 46), label, fn, size=24,
-                           accent=(255, 100, 100) if "RESET" in label.upper() else ACCENT)
-        draw_text(surf, a.font(26, True), "NEXT RUN" + ("" if s.mode != "client" else " (host only)"), (x2, y), ACCENT)
-        if s.mode != "client":
-            c = self.cheat
-            self.ui.toggle(surf, pygame.Rect(x2, y + 34, bw, 40), c["god"], lambda v: c.update(god=v), "God mode")
-            nf = len(C.FLOORS)
-            self.ui.dropdown(surf, pygame.Rect(x2, y + 84, bw - 110, 40), list(range(nf)), c["start_floor"],
-                          lambda v: c.update(start_floor=v), "Floor",
-                          {i: f"{i + 1}: {C.FLOORS[i]['name']}" for i in range(nf)})
-            self.ui.button(surf, pygame.Rect(x2 + bw - 100, y + 84, 100, 40), "ENTER", lambda: self.start(floor_now=True),
-                           accent=(255, 100, 100), size=22)
-            self.ui.cycle(surf, pygame.Rect(x2, y + 134, bw, 40), [0, 5, 10, 25], c["items"],
-                          lambda v: c.update(items=v), "Bonus items")
-            self.ui.cycle(surf, pygame.Rect(x2, y + 184, bw, 40), [0, 500, 2000, 9999], c["gold"],
-                          lambda v: c.update(gold=v), "Bonus gold")
-            bosses = list(C.BOSSES) + ["celestial", "ali_final"]
-            names = {b: C.BOSSES[b]["name"] if b in C.BOSSES else "ALI SHALILEH (final)" for b in bosses}
-            names["celestial"] = "THE CELESTIAL (Void)"
-            names["davidmario"] = "David Mario (duo)"
-            cur = c["boss"] or bosses[0]
-            phases = boss_phases(cur)
-            if c.get("phase", 1) > len(phases):
-                c["phase"] = 1
-            self.ui.dropdown(surf, pygame.Rect(x2, y + 250, bw - 150, 40), bosses, cur,
-                             lambda v: c.update(boss=v, phase=1, attack=""), "Boss test", names)
-            self.ui.dropdown(surf, pygame.Rect(x2 + bw - 140, y + 250, 140, 40), list(range(1, len(phases) + 1)),
-                             c.get("phase", 1), lambda v: c.update(phase=v), "Phase",
-                             {i + 1: str(i + 1) for i in range(len(phases))})
-            ph = c.get("phase", 1)
-            atks = boss_attacks(cur)
-            if c.get("attack") not in atks:
-                c["attack"] = ""
-            self.ui.dropdown(surf, pygame.Rect(x2, y + 300, bw - 130, 44), [""] + list(atks), c.get("attack", ""),
-                             lambda v: c.update(attack=v), "Attack", {"": "Any (normal fight)", **atks})
-            self.ui.button(surf, pygame.Rect(x2 + bw - 120, y + 300, 120, 44), "FIGHT",
-                           lambda: self.start(boss=c["boss"] or bosses[0]), accent=(255, 100, 100), size=26)
-            from .void_enemies import EVENTS
-            foes = [k for k in C.ENEMIES if not k.startswith("_")] + list(EVENTS)
-            fnames = {k: (C.ENEMIES[k]["name"] if k in C.ENEMIES else EVENTS[k]) for k in foes}
-            cur_e = c.get("enemy") or foes[0]
-            self.ui.dropdown(surf, pygame.Rect(x2, y + 362, bw - 110, 40), foes, cur_e, lambda v: c.update(enemy=v),
-                          "Test enemy", fnames)
-            self.ui.button(surf, pygame.Rect(x2 + bw - 100, y + 362, 100, 40), "TEST",
-                           lambda: self.start(enemy=c.get("enemy") or foes[0]), accent=(255, 100, 100), size=22)
-            draw_text(surf, a.font(20), "Run cheats apply on START / ENTER / FIGHT / TEST.", (x2, y + 412),
-                      TEXT_DIM)
-        self.ui.button(surf, pygame.Rect(r.centerx - 120, r.bottom - 64, 240, 48), "CLOSE [ESC]",
-                       lambda: setattr(self, "cheats_open", False), size=26)
+        T.caps(surf, "UNLOCK", (b.x, b.y), T.MUTED, 12)
+        unlocks = [("All characters", act(unlock_all, "All characters unlocked")),
+                   ("Max essence upgrades", act(max_mirror, "Essence upgrades maxed")),
+                   ("+1000 essence", act(essence, "+1000 essence")),
+                   ("Reveal the index", act(reveal, "Index revealed")),
+                   ("All trophies", act(all_ach, "All trophies unlocked"))]
+        half = (b.width - 12) // 2
+        for i, (label, fn) in enumerate(unlocks):
+            br = pygame.Rect(b.x + (i % 2) * (half + 12), b.y + 26 + (i // 2) * 58, half, 48)
+            self.ui.button(surf, br, label, fn, size=18)
+        dy = b.bottom - 92
+        pygame.draw.line(surf, (90, 30, 44), (b.x, dy), (b.right, dy))
+        T.caps(surf, "DANGER ZONE", (b.x, dy + 14), T.RED, 12)
+        armed = self.confirm_reset > 0
+        self.ui.button(surf, pygame.Rect(b.x, dy + 40, half, 48), "Reset trophies",
+                       act(reset_ach, "Trophies reset"), accent=T.RED, color=T.RED, size=18)
+        self.ui.button(surf, pygame.Rect(b.x + half + 12, dy + 40, half, 48),
+                       "Click again to reset" if armed else "Reset save", reset_save, accent=T.RED, color=T.RED,
+                       selected=armed, size=18)
 
 
 # =============================================================================== settings
