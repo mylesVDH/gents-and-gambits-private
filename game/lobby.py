@@ -691,6 +691,8 @@ class LobbyScene(MenuScene):
                 opts["boss_phase"] = ph
             if c.get("attack") and c["attack"] in boss_attacks(boss):
                 opts["boss_attack"] = c["attack"]
+            if boss == "celestial" and c.get("untargeted"):
+                opts["boss_untargeted"] = True  # a stand-in takes her main attacks; you get the "others" part
         if enemy:
             opts["enemy_test"] = enemy
         if opts:
@@ -1259,8 +1261,9 @@ class LobbyScene(MenuScene):
         atks = boss_attacks(cur)
         if c.get("attack") not in atks:
             c["attack"] = ""
-        # boss card
-        card = pygame.Rect(b.x, b.y, b.width, 206)
+        # boss card (the Celestial also gets a "you are targeted / not targeted" choice)
+        cel = cur == "celestial"
+        card = pygame.Rect(b.x, b.y, b.width, 262 if cel else 206)
         T.box(surf, card, T.BG, T.LINE, 2)
         T.text(surf, T.display(15), "BOSS", (card.x + 16, card.y + 12), T.TEXT)
         n = len(phases)
@@ -1275,6 +1278,14 @@ class LobbyScene(MenuScene):
                          c.get("attack", ""), lambda v: c.update(attack=v), "Attack", {"": "Any (normal fight)", **atks})
         self.ui.button(surf, pygame.Rect(card.right - 16 - 150, ay, 150, 44), "FIGHT",
                        lambda: self.start(boss=cur), primary=True, accent=T.RED, size=20)
+        if cel:
+            T.text(surf, T.body(15), "You are", (card.x + 16, ay + 78), T.TEXT, "midleft")
+            self.chips(surf, pygame.Rect(card.x + 96, ay + 56, 330, 44), [False, True], bool(c.get("untargeted")),
+                       lambda v: c.update(untargeted=v), {False: "Targeted", True: "Not targeted"})
+            hint = ("A stand-in is her target;", "you get the co-op extras.") if c.get("untargeted") else \
+                ("Her attacks aim at you.", "")
+            T.text(surf, T.body(12), hint[0], (card.x + 440, ay + 70), T.MUTED, "midleft")
+            T.text(surf, T.body(12), hint[1], (card.x + 440, ay + 86), T.MUTED, "midleft")
         self.ui.picker(surf, pygame.Rect(card.x + 16, card.y + 62, card.width - 32 - pw - 16, 54), bosses, cur,
                        lambda v: c.update(boss=v, phase=1, attack=""), self.boss_info, "cheat_boss")
         # enemy card

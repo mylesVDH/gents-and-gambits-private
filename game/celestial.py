@@ -23,7 +23,7 @@ from .settings import W, H, ROOM, ROOM_OUTER, SPRITE_DIR
 from .util import V, vec_from_angle, draw_text, wrap_text
 from .enemies import Enemy
 from .entities import Interactable, Beam
-from .finalboss import AliEngine, SZ, S
+from .finalboss import AliEngine, SZ, S, PT
 
 PINK = (255, 90, 200)
 RED = (235, 40, 70)
@@ -372,6 +372,28 @@ class CelestialVision(Interactable):
 
 
 # =============================================================================== the fight
+class StandIn:
+    """Cheat menu attack test, "Not targeted": a stand-in teammate she always targets instead of you, so you get
+    what a non-targeted player gets. It wanders the arena and has no hitbox."""
+    pid = -7
+
+    def __init__(self):
+        self.pos = V(ROOM.centerx, ROOM.bottom - 120)
+        self.vel = V()
+        self.alive = True
+        self.goal = V(self.pos)
+
+    def update(self, dt):
+        d = self.goal - self.pos
+        if d.length() < 12:
+            self.goal = V(random.uniform(ROOM.left + 120, ROOM.right - 120), random.uniform(ROOM.top + 160,
+                                                                                            ROOM.bottom - 80))
+            d = self.goal - self.pos
+        self.vel = d.normalize() * 170 if d.length() > 1 else V()
+        self.pos += self.vel * dt
+
+
+LOOPING = ("Idle", "Cocoon", "CutterLoop")  # her animations that loop; every other one plays once
 BEACONS = 3          # beacons to light every phase before she can be hurt
 BEACON_R = 100       # stand within this of a beacon ... (was 64)
 BEACON_TIME = 2.0    # ... for this long to light it (was 1 s)
@@ -447,8 +469,33 @@ class CelestialEngine(AliEngine):
     def pid_of(self, pt):
         return pt.p.pid
 
+    def standin(self):
+        """The attack test's stand-in target (None unless "Not targeted" was picked)."""
+        if self.view or not self.run.options.get("boss_untargeted"):
+            return None
+        if getattr(self, "_standin", None) is None:
+            self._standin = StandIn()
+        return self._standin
+
+    def alive_hearts(self):
+        al = super().alive_hearts()
+        g = self.standin()
+        return [(g.pid, PT(g))] + al if g is not None else al
+
+    @property
+    def hearts(self):
+        h = {str(p.pid): PT(p) for p in self.run.players}
+        g = self.standin()
+        if g is not None:
+            h[str(g.pid)] = PT(g)
+        return h
+
     def tgt_pt(self):
         """Current target (switches every two attacks or when the target goes down)."""
+        g = self.standin()
+        if g is not None:  # attack test, "Not targeted": the stand-in is always her target
+            self.target = g.pid
+            return PT(g)
         al = self.alive_hearts()
         if not al:
             return None
@@ -509,6 +556,8 @@ class CelestialEngine(AliEngine):
         fr, durs = frames(self.anim, 64)
         if self.anim_next and self.anim_t >= sum(durs):
             self.play(self.anim_next)
+        elif not self.anim_next and self.anim not in LOOPING and self.anim_t >= sum(durs) + 0.15:
+            self.play("Idle")  # a one-shot animation that ended with nothing queued: never freeze on its last frame
         if self.line:
             self.line_c += dt * 34
             if self.line_c >= len(self.line):
@@ -592,13 +641,34 @@ class CelestialEngine(AliEngine):
                 self.run.toast("HER SHIELD IS DOWN!", PINK)
             self.boss.invuln = shielded
 
+    def draw_standin(self, surf, off):
+        """The attack test's stand-in target: a faint figure with a pink target ring."""
+        g = getattr(self, "_standin", None)
+        pos = (g.pos.x, g.pos.y) if g is not None else getattr(self, "standin_pos", None)
+        if not pos:
+            return
+        x, y = int(pos[0] + off[0]), int(pos[1] + off[1])
+        ghost = pygame.Surface((60, 90), pygame.SRCALPHA)
+        pygame.draw.ellipse(ghost, (230, 220, 255, 90), (14, 0, 32, 32))
+        pygame.draw.rect(ghost, (230, 220, 255, 70), (12, 30, 36, 48), border_radius=12)
+        surf.blit(ghost, (x - 30, y - 80))
+        r = 34 + int(4 * math.sin(self.T * 6))
+        pygame.draw.circle(surf, PINK, (x, y - 14), r, 2)
+        for k in range(4):
+            a = self.T * 1.5 + k * math.pi / 2
+            pygame.draw.line(surf, PINK, (x + math.cos(a) * (r - 8), y - 14 + math.sin(a) * (r - 8)),
+                             (x + math.cos(a) * (r + 8), y - 14 + math.sin(a) * (r + 8)), 3)
+        f = pygame.font.Font(None, 22)
+        img = f.render("STAND-IN", True, (255, 200, 240))
+        surf.blit(img, img.get_rect(midtop=(x, y + 22)))
+
     def draw_sweep_arrows(self, surf, off):
         """DEATH IN BLOOM 360: curved arrows around her, from the beam toward where it is sweeping next."""
         prev = surf.get_clip()
         surf.set_clip(ROOM.move(off))  # only inside the arena
         for o in self.objs:
-            if o.get("k") != "ray" or not o.get("sweep") or not o.get("rot"):
-                continue
+            if o.get("k") != "ray" or not o.get("sweep") or not o.get("rot") or o["warn"] <= 0:
+                continue  # only while it charges: gone once the beam is active
             sgn = 1 if o["rot"] > 0 else -1
             x, y = o["x"] + off[0], o["y"] + off[1]
             a0 = o["a"]
@@ -649,6 +719,8 @@ class CelestialEngine(AliEngine):
             pygame.draw.polygon(surf, edge, pts, 2)
 
     def m_fight(self, dt, skip):
+        if self.standin() is not None:
+            self.standin().update(dt)
         if self.boss is not None and not self.boss.dead:
             self.boss_pos = (self.boss.pos.x, self.boss.pos.y)
         self.check_cel_phase()
@@ -751,6 +823,8 @@ class CelestialEngine(AliEngine):
         self.side.append([gen, 0.0])
 
     def switch_target(self):
+        if self.standin() is not None:
+            return
         ids = [pid for pid, _ in self.alive_hearts()]
         self.since_switch = 0
         if len(ids) > 1:
@@ -814,7 +888,7 @@ class CelestialEngine(AliEngine):
     def fall_on(self, h, final=True, count=3):
         """FALL. - a large red beam at the player, three times, then three at once. [CS]"""
         for i in range(count):
-            self.play("Swing" if i % 2 == 0 else "SwingFlipped", 1.6)
+            self.play("Swing" if i % 2 == 0 else "SwingFlipped", 1.6, then="Idle")
             bx, by = self.bpos()
             lx, ly = self.lead(h, 0.35)
             self.ray_px(bx, by, math.atan2(ly - by, lx - bx), 70, 0.68, 0.3, "r", one=True,
@@ -822,7 +896,7 @@ class CelestialEngine(AliEngine):
             self.snd(random.choice(["Fall_Variation_1", "Fall_Variation_2"]), 0.1)
             yield 0.78
         if final:
-            self.play("FinalSwing", 1.3)
+            self.play("FinalSwing", 1.3, then="Idle")
             bx, by = self.bpos()
             lx, ly = self.lead(h, 0.45)
             base = math.atan2(ly - by, lx - bx)
@@ -1212,7 +1286,7 @@ class CelestialEngine(AliEngine):
             ease = min(1.0, t / 9.0)  # 0 at the start of the attack -> 1 after ~9 s
             h = self.tgt_pt()
             if h is not None:
-                self.play("Swing" if k % 2 == 0 else "SwingFlipped", 1.6)
+                self.play("Swing" if k % 2 == 0 else "SwingFlipped", 1.6, then="Idle")
                 bx, by = self.bpos()
                 lx, ly = self.lead(h, 0.38 * (1 - 0.5 * ease))
                 a = math.atan2(ly - by, lx - bx)
@@ -1406,6 +1480,7 @@ class CelestialEngine(AliEngine):
         super().draw_under(surf, off)
         self.draw_beacons(surf, off)
         self.draw_sweep_arrows(surf, off)
+        self.draw_standin(surf, off)
 
     def draw_target_mark(self, surf, off):
         if self.mode != "fight" or self.target is None:
@@ -1557,7 +1632,8 @@ class CelestialEngine(AliEngine):
         d = super().to_net()
         d.update(ty="cel", an=self.anim, at=round(self.anim_t, 2), asp=self.anim_speed, ln=self.line,
                  lc=round(self.line_c, 1), atn=self.attack_name, att=round(self.attack_name_t, 2), al=self.alpha,
-                 tg=self.target, bc=self.beacons)
+                 tg=self.target, bc=self.beacons,
+                 si=[int(self._standin.pos.x), int(self._standin.pos.y)] if getattr(self, "_standin", None) else None)
         return d
 
     def load(self, d):
@@ -1565,6 +1641,7 @@ class CelestialEngine(AliEngine):
         self.anim, self.anim_t, self.anim_speed = d["an"], d["at"], d["asp"]
         self.line, self.line_c = d["ln"], d["lc"]
         self.beacons = d.get("bc", [])
+        self.standin_pos = d.get("si")
         self.attack_name, self.attack_name_t, self.alpha = d["atn"], d["att"], d["al"]
         self.target = d.get("tg")
 
