@@ -45,7 +45,7 @@ class Run(World):
             p.god = bool(self.options.get("god"))
             self.players.append(p)
         for p in self.players:
-            for _ in range(p.meta.get("headstart", 0) + self.options.get("items", 0)):
+            for _ in range(p.meta.get("headstart", 0) // 2 + self.options.get("items", 0)):
                 self.give_item(random_item(roll_rarity(self, 0.1, p)), p, quiet=True)
             p.gold += self.options.get("gold", 0)
             p.hp = p.max_hp
@@ -423,9 +423,8 @@ class Run(World):
                 self.damage_enemy(e, e.hp + 99999, quiet=True)
         n = getattr(self, "pylons_done", 0)
         self.pylons_done = n + 1
-        from .celestial import PYLON_LINES
-        for line in PYLON_LINES[min(n, len(PYLON_LINES) - 1)]:
-            self.toast(line, (255, 90, 200))
+        from .celestial import CelestialVision
+        self.room.interactables.append(CelestialVision(V(ROOM.centerx, ROOM.centery - 70), seq=n))  # she appears
         for p in self.players:
             p.essence += 4
         self.clear_room()
@@ -472,14 +471,15 @@ class Run(World):
             if getattr(self, "last_boss", "") == "celestial":
                 pool = ["blossom"]
             pylon_room = getattr(self, "last_boss", "") == "pylon"
-            dy = -200 if pylon_room else -90  # keep the rewards off the pylon in the middle
-            for i in range(n):
-                x = (i - (n - 1) / 2) * 100 - 60
-                room.interactables.append(Pedestal(c + V(x, dy), "item", pool[i % len(pool)], group="boss"))
-            room.interactables.append(BoonOrb(c + V(260 if pylon_room else 170, 30), random.choice(list(C.GODS))))
-            room.interactables.append(Portal(c + V(0, 190 if pylon_room else 130)))
+            for i in range(n):  # pylon room: rewards to the sides, the pylon and her vision own the middle
+                x = (i - (n - 1) / 2) * 100 + (-340 if pylon_room else -60)
+                room.interactables.append(Pedestal(c + V(x, 60 if pylon_room else -90), "item", pool[i % len(pool)],
+                                                   group="boss"))
+            room.interactables.append(BoonOrb(c + V(340 if pylon_room else 170, 60 if pylon_room else 30),
+                                              random.choice(list(C.GODS))))
+            room.interactables.append(Portal(c + V(0, 200 if pylon_room else 130)))
             for _ in range(n):
-                room.pickups.append(self.make_pickup(c + V(0, 110 if pylon_room else 20), "heart"))
+                room.pickups.append(self.make_pickup(c + V(0, 140 if pylon_room else 20), "heart"))
             self.toast("The pylon is awake." if pylon_room else "Boss defeated!", GOLD)
             return
         if getattr(room, "pylon", False):
@@ -658,7 +658,7 @@ class Run(World):
         offers = []
         favor = p.meta.get("favor", 0)
         for bid in pool[:3]:
-            r = random.random() + 0.1 * favor + 0.03 * p.stats["luck"]
+            r = random.random() + 0.05 * favor + 0.03 * p.stats["luck"]
             ri = 3 if r > 0.985 else 2 if r > 0.9 else 1 if r > 0.66 else 0
             offers.append((bid, ri))
         p.boon_choice = dict(god=god, offers=offers)

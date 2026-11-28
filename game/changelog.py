@@ -9,6 +9,8 @@ UPDATES = [
                 "Hover a character in the lobby to see their stats and special",
                 "Blessings are now called upgrades",
                 "The Void: subfloors 1-2 end in a pylon survival room instead of a boss",
+                "After each pylon, The Celestial appears and speaks",
+                "Essence upgrades are half as strong (dash, Defiance, blanks and Head Start need rank 2)",
                 "DEATH IN BLOOM charges and fires for as long as its sounds; Celestial 15% quieter"]),
     dict(version="0.6", date="2026-11-28", title="Celestial rework",
          notes=["FUTILE redone: orbs burst from wall tears and hunt you",

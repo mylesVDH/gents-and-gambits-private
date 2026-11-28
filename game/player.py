@@ -119,12 +119,12 @@ class Player:
         self.cur = 0
         m = upgrades
         self.meta = m
-        self.gold = 15 + 20 * m.get("wallet", 0)
+        self.gold = 15 + 10 * m.get("wallet", 0)
         self.keys = 1
-        self.blanks_per_floor = 2 + m.get("blanks", 0)
+        self.blanks_per_floor = 2 + m.get("blanks", 0) // 2
         self.blanks = self.blanks_per_floor
         self.essence = 0
-        self.defiance = m.get("defiance", 0)
+        self.defiance = m.get("defiance", 0) // 2
         self.stats = dict(BASE_STATS)
         self.recalc()
         self.hp = self.max_hp
@@ -169,9 +169,9 @@ class Player:
         for k, v in self.char.get("stats", {}).items():
             s[k] += v
         m = self.meta
-        s["max_hp"] += 10 * m.get("vitality", 0)
-        s["dmg"] += 0.06 * m.get("might", 0)
-        s["dash"] += m.get("swift", 0)
+        s["max_hp"] += 5 * m.get("vitality", 0)
+        s["dmg"] += 0.03 * m.get("might", 0)
+        s["dash"] += m.get("swift", 0) // 2
         for iid, n in self.items.items():
             for k, v in C.ITEMS[iid].get("stats", {}).items():
                 s[k] += v * n

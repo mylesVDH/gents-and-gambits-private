@@ -46,6 +46,16 @@ PYLON_LINES = [["...", "WHO STIRS THE VOID FROM ITS SLUMBER?", "TURN BACK, LITTL
                ["YOUR CURIOSITY IS A DISEASE.", "THE DEEPER YOU FALL, THE CLOSER I GROW."],
                ["VERY WELL.", "IF YOU SEEK AN ANSWER, FIND IT AT THE BOTTOM."]]
 
+# After each Void pylon she appears and speaks. Original lines in her voice that follow the beats of her
+# NULLSCAPE pylon encounters (woken and annoyed -> contempt -> the endless void -> "you are nothing" -> the threat);
+# her actual script lives on the NULLSCAPE wiki and is not copied here.
+VISION_LINES = [
+    ["...", "WHO DARES?", "I WAS DREAMING. YOUR SMALL, LOUD FEET WOKE ME.", "CRAWL BACK TO YOUR LITTLE GARDEN, PESTS.",
+     "I WILL NOT WARN YOU TWICE."],
+    ["AGAIN.", "YOU RETURN LIKE ROT TO A ROOT.", "LOOK AROUND YOU. NO EDGE. NO FLOOR. NO END.",
+     "WHATEVER YOU THINK YOU ARE, IT DOES NOT REACH THIS FAR.", "COME DOWN, THEN. I WILL TEACH YOU YOUR SIZE."],
+]
+
 ROTATIONS = {
     1: ["FALL", "VIMP", "CUTTER", "CRUMBLE", "VIMP", "FALL", "CUTTER", "CRUMBLE"],
     2: ["FUTILE_MINIPC", "VIMP", "FALL", "CRUMBLE", "VIMP", "CUTTER", "BITTER_CRUMBLE", "VIMP", "CEASE"],
@@ -228,6 +238,93 @@ class Pylon(Interactable):
             k = self.charge / self.need()
             r = 40 * big
             pygame.draw.arc(surf, PINK, (x - r, y - 56 * big, 2 * r, 2 * r), math.pi / 2, math.pi / 2 + TAU * k, 4)
+
+
+class CelestialVision(Interactable):
+    """She appears above a freshly charged pylon, says her piece in her dialogue box, then fades away."""
+    radius = 0
+    solid = False
+    FADE = 0.8
+    LINE_T = 3.0
+
+    def __init__(self, pos, seq=0):
+        super().__init__(pos)
+        self.seq = seq
+        self.vt = 0.0
+        self._line = -1
+
+    def lines(self):
+        return VISION_LINES[min(self.seq, len(VISION_LINES) - 1)]
+
+    def prompt(self, run, player):
+        return None
+
+    def total(self):
+        return self.FADE * 2 + len(self.lines()) * self.LINE_T
+
+    def update(self, dt, run):
+        super().update(dt, run)
+        if self.vt == 0.0:
+            run.sound.play("cel/Celestial_TP", pos=self.pos)
+            run.sound.play("cel/Dialogue_Start")
+        self.vt += dt
+        i = int((self.vt - self.FADE) // self.LINE_T)
+        if 0 <= i < len(self.lines()) and i != self._line:
+            self._line = i
+            if i > 0:
+                run.sound.play(random.choice(["cel/Celestial_Talk_1", "cel/Celestial_Talk_2", "cel/Celestial_Talk_3",
+                                              "cel/Celestial_Talk_4", "cel/Celestial_Talk_5", "cel/Celestial_Talk_7",
+                                              "cel/Celestial_Talk_8"]))
+        if self.vt >= self.total() - self.FADE and self._line != 99:
+            self._line = 99
+            run.sound.play("cel/Dialogue_End")
+            run.sound.play("cel/Celestial_TP", pos=self.pos)
+        if self.vt >= self.total():
+            self.alive = False
+
+    def draw(self, surf, off, assets):
+        vt = self.vt
+        k = max(0.0, min(1.0, vt / self.FADE, (self.total() - vt) / self.FADE))
+        if k <= 0:
+            return
+        x, y = self.pos.x + off[0], self.pos.y + off[1] + math.sin(vt * 1.6) * 6
+        glow = pygame.Surface((420, 420), pygame.SRCALPHA)
+        for r, a in ((200, 30), (150, 45), (100, 60)):
+            pygame.draw.circle(glow, (255, 90, 200, int(a * k)), (210, 210), r)
+        surf.blit(glow, (x - 210, y - 210))
+        fr, durs = frames("Idle", 240)
+        total = sum(durs)
+        t = vt % total
+        acc, img = 0.0, fr[0]
+        for f, d in zip(fr, durs):
+            acc += d
+            if acc > t:
+                img = f
+                break
+        img = img.copy()
+        img.set_alpha(int(235 * k))
+        surf.blit(img, img.get_rect(center=(x, y)))
+
+    def draw_ui(self, surf, assets):
+        """Her dialogue box, drawn above everything else in the room (World calls this last)."""
+        vt = self.vt
+        k = max(0.0, min(1.0, vt / self.FADE, (self.total() - vt) / self.FADE))
+        i = int((vt - self.FADE) // self.LINE_T)
+        lines = self.lines()
+        if 0 <= i < len(lines):
+            line = lines[i]
+            shown = line[:int((vt - self.FADE - i * self.LINE_T) * 34)]
+            box = pygame.Rect(W // 2 - 380, ROOM.top + 4, 760, 96)
+            s = pygame.Surface(box.size, pygame.SRCALPHA)
+            s.fill((0, 0, 0, int(215 * k)))
+            surf.blit(s, box)
+            pygame.draw.rect(surf, PINK, box, 2)
+            f = assets.font(36, True)
+            for j, ln in enumerate(wrap_text(f, shown, box.w - 40)):
+                jit = (random.uniform(-1, 1), random.uniform(-1, 1))
+                draw_text(surf, f, ln, (box.x + 20 + jit[0], box.y + 16 + j * 32 + jit[1]), (255, 225, 245))
+            draw_text(surf, assets.font(20, True), "THE CELESTIAL", (box.right - 12, box.bottom - 6), PINK,
+                      "bottomright")
 
 
 # =============================================================================== the fight
@@ -1176,3 +1273,4 @@ class CelestialEngine(AliEngine):
 
 from .entities import INTERACTABLE_CLASSES as _IC  # noqa: E402
 _IC["Pylon"] = Pylon
+_IC["CelestialVision"] = CelestialVision

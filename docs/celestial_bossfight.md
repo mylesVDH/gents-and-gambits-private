@@ -16,8 +16,12 @@ The Void (floor 4) has 3 subfloors. She is The Void's only real boss: **Sub 3 is
 - Hard waves keep coming the whole time (bigger budgets than normal rooms, ramping up, the room topped up to
   4 + 2 per player enemies).
 - The HUD shows THE PYLON's charge where a boss bar would be.
-- Fully charged: it turns pink with a beam into the sky, reality breaks and wipes the remaining enemies, she
-  speaks one of four encounter dialogues and everyone gets +4 essence.
+- Fully charged: it turns pink with a beam into the sky, reality breaks and wipes the remaining enemies and
+  everyone gets +4 essence.
+- **She appears**: The Celestial fades in over the pylon (Idle animation, teleport sound) and speaks through her
+  dialogue box (typed ALL CAPS, `Dialogue_Start` / `Celestial_Talk_*` / `Dialogue_End`), then fades away.
+  Two encounters, one per pylon, following the beats of her NULLSCAPE pylon encounters (woken and annoyed,
+  contempt, the endless void, "you are nothing", the threat). The lines are original, not the game's script.
 - Then the normal boss rewards appear: an item each, an upgrade orb, hearts and the portal.
 
 ## Fight flow

@@ -107,7 +107,7 @@ class World:
             return None
         best, bd = None, 90
         for it in self.room.interactables:
-            if not it.alive:
+            if not it.alive or type(it).__name__ == "CelestialVision":  # a vision, not something to use
                 continue
             d = it.pos.distance_to(player.pos) - it.radius
             if d < bd:
@@ -287,6 +287,9 @@ class World:
         self.fx.draw_texts(surf, off)
         if f is not None:
             f.draw_overlay(self, surf)
+        for it in self.room.interactables:
+            if it.alive and hasattr(it, "draw_ui"):
+                it.draw_ui(surf, self.assets)
         me = self.player
         if me is None or not me.alive or me.boon_choice:
             return
