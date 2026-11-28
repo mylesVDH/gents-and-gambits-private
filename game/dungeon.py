@@ -23,7 +23,10 @@ class Room:
         self.god = None
         self.doors = {}  # dir -> (gx, gy)
         self.locked = set()  # dirs locked with a key
-        self.obstacles = []
+        self.obstacles = []     # everything solid: walls (room shape) + furniture; blocks walking AND bullets
+        self.walls = []         # the part of obstacles that shapes the room (drawn as wall)
+        self.pits = []          # holes: block walking (players, ground enemies), not bullets
+        self.shape = "normal"
         self.cleared = kind not in ("combat", "boss")
         self.visited = False
         self.started = False
@@ -36,6 +39,10 @@ class Room:
     @property
     def pos(self):
         return (self.gx, self.gy)
+
+    def blockers(self):
+        """What stops a walker: solid obstacles and pits."""
+        return self.obstacles + self.pits
 
 
 def door_rect(d):
@@ -240,6 +247,102 @@ def random_layout():
     return make_obstacles(1)
 
 
+# --------------------------------------------------------------- room shapes (walls fill part of the room)
+SHAPES = ["normal"] * 4 + ["small", "small", "hall", "tall", "plus", "lcorner", "pillar"]
+_CW = 80  # half-width of the corridor kept open to every door
+
+
+def _band_h(y0, y1):
+    """A horizontal wall band with the N/S door corridor cut out."""
+    cx = ROOM.centerx
+    return [pygame.Rect(ROOM.left, y0, cx - _CW - ROOM.left, y1 - y0),
+            pygame.Rect(cx + _CW, y0, ROOM.right - cx - _CW, y1 - y0)]
+
+
+def _band_v(x0, x1, y0=None, y1=None):
+    """A vertical wall band with the W/E door corridor cut out."""
+    cy = ROOM.centery
+    y0 = ROOM.top if y0 is None else y0
+    y1 = ROOM.bottom if y1 is None else y1
+    return [pygame.Rect(x0, y0, x1 - x0, cy - _CW - y0), pygame.Rect(x0, cy + _CW, x1 - x0, y1 - cy - _CW)]
+
+
+def shape_walls(shape):
+    L, T, R, B = ROOM.left, ROOM.top, ROOM.right, ROOM.bottom
+    cx, cy = ROOM.centerx, ROOM.centery
+    if shape == "small":  # a smaller room in the middle
+        inner = ROOM.inflate(-random.choice([300, 380, 440]), -random.choice([150, 190]))
+        return (_band_h(T, inner.top) + _band_h(inner.bottom, B) + _band_v(L, inner.left, inner.top, inner.bottom)
+                + _band_v(inner.right, R, inner.top, inner.bottom))
+    if shape == "hall":  # a long, low hall
+        half = random.choice([130, 150])
+        return _band_h(T, cy - half) + _band_h(cy + half, B)
+    if shape == "tall":  # a narrow, tall hall
+        half = random.choice([260, 320])
+        return _band_v(L, cx - half) + _band_v(cx + half, R)
+    if shape == "plus":  # the corners are walled off
+        w, h = int(ROOM.width * 0.3), int(ROOM.height * 0.3)
+        return [pygame.Rect(L, T, w, h), pygame.Rect(R - w, T, w, h), pygame.Rect(L, B - h, w, h),
+                pygame.Rect(R - w, B - h, w, h)]
+    if shape == "lcorner":  # one corner walled off: an L-shaped room
+        w, h = int(ROOM.width * 0.42), int(ROOM.height * 0.37)
+        x = L if random.random() < 0.5 else R - w
+        y = T if random.random() < 0.5 else B - h
+        return [pygame.Rect(x, y, w, h)]
+    if shape == "pillar":  # a big pillar in the middle
+        r = pygame.Rect(0, 0, random.choice([340, 400]), random.choice([180, 220]))
+        r.center = (cx, cy)
+        return [r]
+    return []
+
+
+def random_pits():
+    """Holes in the floor: they block walking, not bullets."""
+    L, T, W, H = ROOM.left, ROOM.top, ROOM.width, ROOM.height
+    kind = random.choice(["twin", "center", "strips", "scatter", "scatter"])
+    pits = []
+
+    def pit(fx, fy, w, h):
+        r = pygame.Rect(0, 0, w, h)
+        r.center = (int(L + W * fx), int(T + H * fy))
+        pits.append(r)
+    if kind == "twin":
+        for fx in (0.25, 0.75):
+            pit(fx, 0.5, 150, 110)
+    elif kind == "center":
+        pit(0.5, 0.5, 240, 130)
+    elif kind == "strips":
+        for fy in (0.27, 0.73):
+            pit(0.3, fy, 230, 46)
+            pit(0.7, fy, 230, 46)
+    else:
+        for _ in range(random.randint(3, 4)):
+            for _t in range(30):
+                fx, fy = random.uniform(0.15, 0.85), random.uniform(0.2, 0.8)
+                if abs(fx - 0.5) < 0.1 or abs(fy - 0.5) < 0.12:
+                    continue
+                r = pygame.Rect(0, 0, random.choice([90, 110, 130]), random.choice([70, 90]))
+                r.center = (int(L + W * fx), int(T + H * fy))
+                if not any(r.inflate(70, 70).colliderect(o) for o in pits):
+                    pits.append(r)
+                    break
+    return pits
+
+
+def build_room(r, shaped=True, pits=True):
+    """A combat room's geometry: a shape (walls), furniture and maybe pits - all doors stay connected."""
+    for _ in range(16):
+        shape = random.choice(SHAPES) if shaped else "normal"
+        walls = shape_walls(shape)
+        furn = [o for o in random_layout() if not any(o.inflate(50, 50).colliderect(w) for w in walls)]
+        holes = random_pits() if (pits and random.random() < 0.45) else []
+        holes = [p for p in holes if not any(p.inflate(40, 40).colliderect(x) for x in walls + furn)]
+        if layout_ok(walls + furn + holes):
+            r.shape, r.walls, r.obstacles, r.pits = shape, walls, walls + furn, holes
+            return
+    r.shape, r.walls, r.obstacles, r.pits = "normal", [], random_layout(), []
+
+
 def generate_floor(n_rooms, floor_index):
     for _attempt in range(300):
         cells = {(0, 0)}
@@ -309,10 +412,10 @@ def generate_floor(n_rooms, floor_index):
     combat = [r for r in rooms.values() if r.kind == "combat"]
     for r in combat:
         r.reward = random.choices(names, weights)[0]
-        r.obstacles = random_layout()
+        build_room(r)
     for r in rooms.values():
         if r.kind == "challenge":
-            r.obstacles = random_layout()
+            build_room(r)
     boons = [r for r in combat if r.reward == "boon"]
     for r in combat:
         if len(boons) >= 1:  # at least one upgrade room per subfloor (used to be two)

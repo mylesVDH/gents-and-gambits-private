@@ -124,8 +124,11 @@ def room_bg(world, room):
         pygame.draw.circle(s, (180, 80, 255), (x, y), 22, 3)
         pygame.draw.circle(s, (180, 80, 255), (x, y), 12, 2)
         pygame.draw.polygon(s, (230, 160, 255), [(x, y - 7), (x - 6, y + 4), (x + 6, y + 4)])
+    from . import roomart
+    roomart.draw_pits(s, room, world)
+    roomart.draw_walls(s, room, world)
     # obstacles become floating monoliths
-    for o in room.obstacles:
+    for o in [o for o in room.obstacles if o not in room.walls]:
         pygame.draw.rect(s, (0, 0, 0), o.move(5, 9))
         pygame.draw.rect(s, (10, 4, 18), o)
         pygame.draw.rect(s, _mix(edge_c, 0.9), o, 2)

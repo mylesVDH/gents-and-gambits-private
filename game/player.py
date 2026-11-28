@@ -378,7 +378,7 @@ class Player:
 
     def move(self, dt, run):
         self.pos += self.vel * dt
-        for o in run.room.obstacles:
+        for o in run.room.obstacles + getattr(run.room, "pits", []):
             circle_rect_resolve(self.pos, self.radius, o)
         for it in run.room.interactables:
             if it.solid and it.alive:

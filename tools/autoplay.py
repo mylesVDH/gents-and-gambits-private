@@ -58,7 +58,7 @@ class Bot:
     def nav(self, w, p, goal):
         """Straight at the goal, or round the walls (a distance field to it) when something is in the way."""
         goal = V(goal)
-        obs = w.room.obstacles
+        obs = w.room.obstacles + getattr(w.room, "pits", [])
         if not obs or not any(o.clipline(p.pos, goal) for o in obs):
             return goal - p.pos
         key = (id(w.room), int(goal.x) // 20, int(goal.y) // 20)

@@ -160,7 +160,7 @@ class Enemy:
         self.pos += (self.vel * slow + self.knock) * dt
         self.knock *= max(0.0, 1 - 9 * dt)
         if self.ai != "ghost" and self.ai not in _PHASE_AI and not self.boss:
-            for o in run.room.obstacles:
+            for o in run.room.obstacles + getattr(run.room, "pits", []):
                 circle_rect_resolve(self.pos, self.radius * 0.8, o)
         keep_in_room(self.pos, self.radius * 0.8)
         if abs(self.vel.x) > 5:
@@ -175,7 +175,7 @@ class Enemy:
     def route_around(self, run):
         """Heading for a player with a wall / desk in the way: follow the room's distance field round it instead of
         pushing into the wall."""
-        obs = run.room.obstacles
+        obs = run.room.obstacles + getattr(run.room, "pits", [])
         if not obs or self.boss or self.ai == "ghost" or self.ai in _PHASE_AI or self.vel.length_squared() < 400:
             return
         tgt = self.tpos()

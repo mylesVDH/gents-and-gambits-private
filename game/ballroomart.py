@@ -173,7 +173,10 @@ def room_bg(world, room):
         pygame.draw.line(shade, (0, 0, 0, int(90 * (1 - i / 22))), (0, i), (ROOM.width, i))
     s.blit(shade, ROOM.topleft)
     pygame.draw.rect(s, GOLD_DARK, ROOM, 3)
-    for o in room.obstacles:
+    from . import roomart
+    roomart.draw_pits(s, room, world)
+    roomart.draw_walls(s, room, world)
+    for o in [o for o in room.obstacles if o not in room.walls]:
         if min(o.w, o.h) <= 40:
             _balustrade(s, o)
         else:

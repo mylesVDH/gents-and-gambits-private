@@ -158,13 +158,13 @@ class World:
         for i in range(26):
             pygame.draw.line(shade, (0, 0, 0, int(110 * (1 - i / 26))), (0, i), (ROOM.width, i))
         s.blit(shade, ROOM.topleft)
+        from . import roomart
+        roomart.draw_pits(s, room, self)
+        roomart.draw_walls(s, room, self)
         for o in room.obstacles:
-            pygame.draw.rect(s, (0, 0, 0), o.move(4, 8), border_radius=6)
-            base = (120, 84, 58)
-            pygame.draw.rect(s, tuple(c - 40 for c in base), o, border_radius=6)
-            top = o.inflate(-6, -12).move(0, -4)
-            pygame.draw.rect(s, base, top, border_radius=5)
-            pygame.draw.rect(s, (160, 120, 85), top, 2, border_radius=5)
+            if o in room.walls:
+                continue
+            roomart.draw_obstacle(s, o, self)
         if room.kind == "start" and self.floor_idx == 0 and self.loop == 0:
             f = self.assets.font(24)
             lines = ["WASD move   MOUSE aim/shoot   SPACE/SHIFT dash   RMB special   Q active   E interact",

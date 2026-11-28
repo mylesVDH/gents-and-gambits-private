@@ -29,7 +29,9 @@ def floor_msg(run):
     rooms = []
     for (gx, gy), r in run.rooms.items():
         rooms.append([gx, gy, r.kind, r.reward, r.god, {d: list(t) for d, t in r.doors.items()},
-                      "".join(sorted(r.locked)), [[o.x, o.y, o.w, o.h] for o in r.obstacles]])
+                      "".join(sorted(r.locked)), [[o.x, o.y, o.w, o.h] for o in r.obstacles],
+                      [[o.x, o.y, o.w, o.h] for o in getattr(r, "walls", [])],
+                      [[o.x, o.y, o.w, o.h] for o in getattr(r, "pits", [])]])
     return {"t": "floor", "fl": run.floor_idx, "lp": run.loop, "sb": run.sub, "rooms": rooms}
 
 
@@ -215,12 +217,16 @@ class ClientWorld(World):
         self.loop = m["lp"]
         self.sub = m.get("sb", 0)
         self.rooms = {}
-        for gx, gy, kind, reward, god, doors, locked, obs in m["rooms"]:
+        for row in m["rooms"]:
+            gx, gy, kind, reward, god, doors, locked, obs = row[:8]
             r = Room(gx, gy, kind)
             r.reward, r.god = reward, god
             r.doors = {d: tuple(t) for d, t in doors.items()}
             r.locked = set(locked)
             r.obstacles = [pygame.Rect(*o) for o in obs]
+            if len(row) > 9:
+                r.walls = [pygame.Rect(*o) for o in row[8]]
+                r.pits = [pygame.Rect(*o) for o in row[9]]
             self.rooms[(gx, gy)] = r
         self.room = self.rooms.get((0, 0)) or next(iter(self.rooms.values()))
         self.floor_sig = [self.floor_idx, self.loop, len(self.rooms), self.sub]
@@ -446,7 +452,7 @@ class ClientWorld(World):
         if me.vel.length() > 30:
             me.walk_t += dt
         me.pos += me.vel * dt
-        for o in self.room.obstacles:
+        for o in self.room.obstacles + getattr(self.room, "pits", []):
             circle_rect_resolve(me.pos, me.radius, o)
         keep_in_room(me.pos, me.radius)
         server = me.target + me.net_vel * min(0.1, self.snap_age) if hasattr(me, "net_vel") else me.target

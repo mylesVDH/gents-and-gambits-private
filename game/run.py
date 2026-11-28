@@ -294,14 +294,12 @@ class Run(World):
             if room.kind == "boss":
                 self.start_boss()
             elif room.kind == "challenge":
-                room.waves_left = 3 + (1 if self.floor_idx >= 3 else 0) + (1 if self.loop else 0)
-                self.wave_delay = 0.6
+                self.start_trickle(room, 3 + (1 if self.floor_idx >= 3 else 0) + (1 if self.loop else 0))
                 self.sound.play("door")
-                self.toast("CHALLENGE: elite waves. Survive them for a rare reward.", (255, 140, 80))
+                self.toast("CHALLENGE: elites keep coming. Survive them for a rare reward.", (255, 140, 80))
             else:
                 f = self.floor_idx
-                room.waves_left = random.choice([[1, 2], [2], [2, 3], [2, 3]][min(3, f)]) + (1 if self.loop else 0)
-                self.wave_delay = 0.4
+                self.start_trickle(room, random.choice([[1, 2], [2], [2, 3], [2, 3]][min(3, f)]) + (1 if self.loop else 0))
                 self.sound.play("door")
 
     def populate(self, room):
@@ -353,18 +351,50 @@ class Run(World):
             room.interactables.append(Pedestal(c + V(0, 120), "ammo", None))
             self.toast("The armory: one weapon each.", (140, 190, 255))
 
-    def spawn_wave(self, budget_mult=1.0):
+    def wave_budget(self):
+        b = (5 + self.floor_idx * 3 + self.coef * 2.6) * random.uniform(0.85, 1.15) * C.HARDER["budget"]
+        return b * (1 + 0.45 * (len(self.players) - 1))
+
+    def start_trickle(self, room, waves):
+        """Enemies no longer come in waves: the room gets the budget of that many waves and spends it bit by bit,
+        a couple of enemies at a time, while only so many are alive at once."""
+        room.trickle = sum(self.wave_budget() for _ in range(waves))
+        room.trickle_t = 0.4
+        room.trickle_first = True
+        room.waves_left = 1  # still spawning (code that ends a room's spawns sets this to 0)
+
+    def alive_cap(self):
+        return 4 + self.floor_idx // 2 + 2 * (len(self.players) - 1) + (2 if self.room.kind == "challenge" else 0)
+
+    def update_trickle(self, dt, room, alive):
+        room.trickle_t -= dt
+        cap = self.alive_cap()
+        if room.trickle_t > 0 or len(alive) >= cap:
+            return
+        grp = self.wave_budget() * (0.6 if room.trickle_first else 0.35)
+        room.trickle_first = False
+        spent = self.spawn_wave(budget=min(room.trickle, grp), cap=max(1, min(3, cap - len(alive))),
+                                count_wave=False)
+        room.trickle -= spent
+        if spent <= 0 or room.trickle < 1:
+            room.trickle = 0
+            room.waves_left = 0
+        room.trickle_t = 0.35 if not alive else random.uniform(1.0, 1.7)
+
+    def spawn_wave(self, budget_mult=1.0, budget=None, cap=None, count_wave=True):
+        """Spawn enemies for up to `budget` (a whole wave's worth by default); returns what was spent."""
         room = self.room
-        room.waves_left -= 1
-        budget = (5 + self.floor_idx * 3 + self.coef * 2.6) * random.uniform(0.85, 1.15) * budget_mult
-        budget *= C.HARDER["budget"]
-        budget *= 1 + 0.45 * (len(self.players) - 1)
+        if count_wave:
+            room.waves_left -= 1
+        if budget is None:
+            budget = self.wave_budget() * budget_mult
+        start_budget = budget
         pool = self.floor_def["enemies"]
         elite_chance = min(0.5, 0.03 + (self.coef - 1) * 0.06 + self.floor_def.get("elite_bonus", 0.0))
         if room.kind == "challenge":
             elite_chance = min(0.8, elite_chance + 0.35)
         n = 0
-        cap = 10 + 2 * (len(self.players) - 1)
+        cap = cap if cap is not None else 10 + 2 * (len(self.players) - 1)
         alive_of = {}
         for e in self.enemies:
             if not e.dead:
@@ -385,9 +415,10 @@ class Run(World):
                 elite = random.choice(list(C.ELITES))
                 cost *= ecost
             budget -= cost
-            pos = random_room_point(70, self.target_pos(), 280, room.obstacles)
+            pos = random_room_point(70, self.target_pos(), 280, room.blockers())
             self.enemies.append(Enemy(self, eid, pos, elite))
             n += 1
+        return start_budget - budget
 
     def stage_boss(self):
         if self.floor_def.get("style") == "void":
@@ -583,18 +614,18 @@ class Run(World):
     def flow_dir(self, pos):
         """Around-the-walls direction toward the nearest player (a distance field rebuilt ~3x a second)."""
         room = self.room
-        if not room.obstacles:
+        if not room.blockers():
             return None
         if getattr(self, "_flow_room", None) is not room or self.time - getattr(self, "_flow_at", -9.0) > 0.3:
             from .dungeon import DistanceField
             goals = [p.pos for p in self.alive_players()] or [V(ROOM.center)]
-            self._flow = DistanceField(room.obstacles, goals)
+            self._flow = DistanceField(room.blockers(), goals)
             self._flow_room, self._flow_at = room, self.time
         return self._flow.dir(pos)
 
     def free_spot(self, near, clear=60):
         """`near`, or the closest point to it that is clear of the room's walls / obstacles."""
-        obs = self.room.obstacles
+        obs = self.room.blockers()
         if not any(o.inflate(clear * 2, clear * 2).collidepoint(near) for o in obs):
             return V(near)
         for rad in range(40, 420, 30):
@@ -1113,7 +1144,9 @@ class Run(World):
             self.update_pylon_event(dt, pe)
         elif room.started and not room.cleared:
             alive = [e for e in self.enemies if not e.dead]
-            if not alive:
+            if getattr(room, "trickle", 0) > 0 and room.waves_left > 0:
+                self.update_trickle(dt, room, alive)
+            elif not alive:
                 if room.waves_left > 0:
                     self.wave_delay -= dt
                     if self.wave_delay <= 0:
