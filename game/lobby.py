@@ -1338,11 +1338,11 @@ AI_DESC = {"chaser": "Runs straight at you.", "brute": "Slow tank that charges a
            "summoner": "Spawns minions.", "bomber": "Kamikaze - explodes next to you.",
            "poisoner": "Leaves poison puddles.", "mirror": "Mirrors your position across the room.",
            "wanderer": "Wanders and sprays random shots.", "frostshooter": "Shots chill and slow you.",
-           "baby": "Locks on (dashed line), then dashes straight at you. Touching it kills.",
+           "baby": "Locks on (dashed line), then dashes straight at you. Hits hard on touch.",
            "icbm": "Its circle follows you, then it falls and explodes. Stay out of the blast.",
-           "mart": "Floats slowly after you, kills on touch. Two Marts merge into a bigger, faster one.",
-           "guardian": "Dashes near you, then fires a volley along a shown path. Its bullets kill.",
-           "vbaby": "Voidbound. Dashes more often and much farther; its line fades fast. Touching it kills.",
+           "mart": "Floats slowly after you, hurts on touch. Two Marts merge into a bigger, faster one.",
+           "guardian": "Dashes near you, then fires a volley along a shown path. Its bullets hit hard.",
+           "vbaby": "Voidbound. Dashes more often and much farther; its line fades fast. Hits hard on touch.",
            "vbicbm": "Voidbound. Lurks over you, then dives into a pattern of delayed blasts around you.",
            "vbguardian": "Voidbound. Faster, bigger volleys whose bullets burst into beams where they stop."}
 
@@ -1351,9 +1351,9 @@ class IndexScene(MenuScene):
     """The index: ENEMIES (sub-tabs per floor, bosses, events), UPGRADES (items, actives, god upgrades), FLOORS."""
     EVENTS = [("event:operator", "Operator", "Void/Operator_Idle",
                "Appears at the left of your screen on The Void. Let go of every key for a moment before its "
-               "time runs out, or it kills you."),
+               "time runs out, or it hurts you badly."),
               ("event:scrapmaw", "Scrapmaw", "Void/Scrapmaw",
-               "A horn and an orange beam mark its path; the train blitzes through (lethal), then fires a row of "
+               "A horn and an orange beam mark its path; the train blitzes through, then fires a row of "
                "lasers.")]
 
     def __init__(self, app, back):
@@ -1495,15 +1495,18 @@ class IndexScene(MenuScene):
             on = self.sel == key
             if self.tab == "enemies":
                 seen = key in m.bestiary
-                boss = tag in ("BOSS", "EVENT")
+                boss = tag == "BOSS"
+                event = tag == "EVENT"  # Operator / Scrapmaw: not bosses, not room enemies
+                ring = T.PINK if boss else (T.ORANGE if event else T.LINE_HI)
                 T.box(surf, c, T.GOLD_DIM if on else T.BG,
-                      T.GOLD if on else ((90, 33, 72) if boss else (T.LINE_HI if c.collidepoint(mouse) else T.LINE)), 2)
+                      T.GOLD if on else ((90, 33, 72) if boss else ((92, 56, 26) if event else
+                                         (T.LINE_HI if c.collidepoint(mouse) else T.LINE))), 2)
                 pygame.draw.circle(surf, T.LINE if seen else (20, 15, 28), (c.centerx, c.y + 40), 28)
                 if seen:
                     surf.blit(T.portrait(a, sprite, 52, circle=True), (c.centerx - 26, c.y + 14))
                 else:
                     T.text(surf, T.display(18), "?", (c.centerx, c.y + 40), (90, 78, 108), "center")
-                pygame.draw.circle(surf, T.PINK if boss else T.LINE_HI, (c.centerx, c.y + 40), 28, 2)
+                pygame.draw.circle(surf, ring, (c.centerx, c.y + 40), 28, 2)
                 label = name if seen else "???"
                 col = T.TEXT_2 if seen else (90, 78, 108)
             else:
@@ -1533,7 +1536,7 @@ class IndexScene(MenuScene):
         key, name, sprite, tag, d = ent
         enemy_tab = self.tab == "enemies"
         seen = (key in m.bestiary) if enemy_tab else True
-        accent = T.PINK if tag in ("BOSS", "EVENT") else T.GOLD
+        accent = T.PINK if tag == "BOSS" else (T.ORANGE if tag == "EVENT" else T.GOLD)
         T.box(surf, dr, T.SURF, accent, 2)
         por = pygame.Rect(dr.x + 22, dr.y + 22, 96, 96)
         T.box(surf, por, T.SURF_HI, accent, 2)
@@ -1644,7 +1647,7 @@ class IndexScene(MenuScene):
             T.text(surf, T.display(18), v, (b.x + 10, b.y + 25), T.TEXT)
         notes = {
             "void": ["Subfloors 1-2 end in a pylon survival room; sub 3 is The Celestial.",
-                     "Enemies from NULLSCAPE: most kill on touch or in their blast.",
+                     "Enemies from NULLSCAPE: heavy hitters with clear warnings.",
                      "Operator and Scrapmaw show up during fights. Voidbound variants are rare."],
         }.get(f.get("style"), ["A boss ends every subfloor."] + (["Ali Shalileh waits at the heart of the Vault."]
                                                                   if fi == len(C.FLOORS) - 1 else []))

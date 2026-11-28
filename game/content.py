@@ -309,17 +309,17 @@ ENEMIES = {
                height=70, cost=5),
     "whitestreur": E(sprite="StreurPack1/White Streur", name="White Streur", ai="teleporter", hp=55, speed=0,
                      dmg=12, height=62, cost=3),
-    # ---- The Void (NULLSCAPE). Lethal on touch / in the blast; cap = most alive at once (per room, scales in co-op)
-    "baby": dict(sprite="Void/Baby", name="Baby", ai="baby", hp=46, speed=0, dmg=99999, height=66, cost=5, cap=3,
+    # ---- The Void (NULLSCAPE). Heavy hitters; cap = most alive at once (per room, scales in co-op)
+    "baby": dict(sprite="Void/Baby", name="Baby", ai="baby", hp=46, speed=0, dmg=24, height=66, cost=5, cap=3,
                  no_elite=True),
     "icbm": dict(sprite="Void/ICBM", name="ICBM", ai="icbm", hp=60, speed=0, dmg=0, height=80, cost=6, cap=2,
                  no_elite=True),
-    "mart": dict(sprite="Void/Mart", name="Mart", ai="mart", hp=50, speed=115, dmg=99999, height=62, cost=4, cap=3,
+    "mart": dict(sprite="Void/Mart", name="Mart", ai="mart", hp=50, speed=115, dmg=20, height=62, cost=4, cap=3,
                  no_elite=True),
     "guardian": dict(sprite="Void/Guardian", name="Guardian", ai="guardian", hp=70, speed=0, dmg=0, height=80, cost=6,
                      cap=2, no_elite=True),
     # Voidbound variants: the same idea, better overall, and rarer (weight = how often they are rolled)
-    "vbaby": dict(sprite="Void/VoidboundBaby", name="Voidbound Baby", ai="vbaby", hp=70, speed=0, dmg=99999,
+    "vbaby": dict(sprite="Void/VoidboundBaby", name="Voidbound Baby", ai="vbaby", hp=70, speed=0, dmg=28,
                   height=70, cost=8, cap=1, weight=0.25, no_elite=True),
     "vbicbm": dict(sprite="Void/VoidboundICBM", name="Voidbound ICBM", ai="vbicbm", hp=90, speed=0, dmg=0, height=90,
                    cost=9, cap=1, weight=0.25, no_elite=True),

@@ -1,8 +1,8 @@
 """The Void's own enemies, modelled on NULLSCAPE (see the NULLSCAPE wiki pages for Baby, ICBM, Mart,
 Guardian and Operator).
 
-All three kill on touch / in their blast, like in NULLSCAPE. Celestial shields, dash i-frames, invulnerability and
-Death Defiance still save you. Unlike NULLSCAPE they can be shot, since a room only clears when its enemies die.
+In NULLSCAPE they kill on touch / in their blast; here they deal heavy damage instead (DMG below). Unlike NULLSCAPE
+they can be shot, since a room only clears when its enemies die.
 D Mode plays them like NULLSCAPE's Extreme difficulty.
 
 Assets come from tools/prepare_void_enemies.py (assets/sprites/Void, assets/sounds/void).
@@ -15,7 +15,10 @@ import pygame
 from .settings import ROOM, SPRITE_DIR
 from .util import V, vec_from_angle
 
-LETHAL = 99999
+# Base damage of the Void's attacks (scaled by run.dmg_mult() like every other enemy). They hit hard, but no longer
+# kill in one touch as in NULLSCAPE.
+DMG = dict(icbm=34, vbicbm=26, guardian=16, vbguardian=18, vbg_beam=20, operator=28, scrap_train=30,
+           scrap_laser=24)
 _VOID = os.path.join(SPRITE_DIR, "Void")
 _FRAMES = {}
 _META = None
@@ -67,8 +70,12 @@ def extreme(run):
     return getattr(run, "difficulty", 1) >= 3  # D Mode = NULLSCAPE's Extreme
 
 
-def lethal(run, p):
-    p.hurt(LETHAL, run)
+def dmg(run, key):
+    return DMG[key] * run.dmg_mult()
+
+
+def hit(run, p, key):
+    p.hurt(dmg(run, key), run)
 
 
 def _hp_bar(e, surf, x, top):
@@ -198,7 +205,7 @@ ICBM_TRACK, ICBM_FALL, ICBM_GONE, ICBM_BLAST = 2.5, 1.5, 5.0, 125
 
 def ai_icbm(self, dt, run):
     """ICBM: locks onto a random player with a circle that follows them, stops tracking, falls onto the circle and
-    explodes (lethal blast). Then it is gone for ~5 s. Shootable only while it is in the sky (tracking / falling).
+    explodes (heavy blast). Then it is gone for ~5 s. Shootable only while it is in the sky (tracking / falling).
     D Mode: the circle leads your movement. Co-op with one player left standing: waits 4x as long."""
     self.vel = V()
     if not hasattr(self, "icbm_t"):
@@ -255,7 +262,7 @@ def icbm_blast(self, run):
     run.fx.add_shake(14)
     for p in run.alive_players():
         if p.pos.distance_to(c) < ICBM_BLAST + p.radius * 0.5:
-            lethal(run, p)
+            hit(run, p, "icbm")
     gone = ICBM_GONE
     if getattr(run, "multiplayer", False) and len(run.alive_players()) == 1:
         gone *= 4
@@ -308,7 +315,7 @@ def mart_size(self):
 
 def ai_mart(self, dt, run):
     """Mart: floats slowly at the nearest player (slow acceleration and turning), phases through everything and
-    kills on touch. Two Marts that touch merge: the bigger one grows (bigger + faster), the other is gone.
+    hurts on touch. Two Marts that touch merge: the bigger one grows (bigger + faster), the other is gone.
     D Mode: twice as fast."""
     if not hasattr(self, "size"):
         self.size = 1
@@ -439,7 +446,8 @@ def ai_guardian(self, dt, run):
             self.volley -= 1
             self.st = cfg["gap_x"] if ex else cfg["gap"]
             from .entities import Bullet
-            b = Bullet(V(self.pos), vec_from_angle(self.lock_ang, speed * run.enemy_bullet_speed()), LETHAL, "enemy",
+            b = Bullet(V(self.pos), vec_from_angle(self.lock_ang, speed * run.enemy_bullet_speed()),
+                       dmg(run, "vbguardian" if cfg["beams"] else "guardian"), "enemy",
                        cfg["color"], cfg["size"], 1100 if cfg["beams"] else 1500)
             run.bullets.append(b)
             if cfg["beams"]:
@@ -462,7 +470,8 @@ def vbg_burst(self, run):
         base = random.uniform(0, math.pi)
         for i in range(lines):
             ang = base + i * math.pi / lines
-            run.beams.append(Beam(b.pos - vec_from_angle(ang, 240), ang, 480, 26, LETHAL, 0.25, "enemy",
+            run.beams.append(Beam(b.pos - vec_from_angle(ang, 240), ang, 480, 26, dmg(run, "vbg_beam"), 0.25,
+                                  "enemy",
                                   telegraph=0.5, color=VBG_PURPLE))
         run.sound.play("void/Patch5_VoidboundGuardian_Projectile_Impact", 0.08, b.pos)
         run.timers.append([0.5, lambda p=V(b.pos): run.sound.play("void/VoidboundGuardian_Beam1", 0.08, p)])
@@ -513,14 +522,14 @@ def draw_guardian(self, surf, off, assets):
 
 
 # =============================================================================== Operator
-OP_WINDOW = 2.5      # stand still (no inputs) for a moment within this time, or it kills you
+OP_WINDOW = 2.5      # stand still (no inputs) for a moment within this time, or it hurts you
 OP_STILL = 0.25      # how long counts as "still"
 OP_STATES = ("watch", "kill", "ok")
 
 
 def operator_update(run, dt, inputs):
     """Operator (per player, on The Void): a traffic-light face at the left of your screen. Let go of every key
-    (no moving, shooting or abilities) for a moment before its time runs out, or it kills you. Host side."""
+    (no moving, shooting or abilities) for a moment before its time runs out, or it hurts you badly. Host side."""
     test = run.options.get("enemy_test")
     if test and test != "operator":
         return
@@ -563,7 +572,7 @@ def operator_update(run, dt, inputs):
                 p.op_state, p.op_t = "kill", 0.0
                 p.op_cd = 5.0 if test else (random.uniform(20, 32) if extreme(run) else random.uniform(28, 45))
                 run.sound.play("void/Operator_Fail", 0.2)
-                lethal(run, p)
+                hit(run, p, "operator")
         else:  # "ok" / "kill": a short goodbye, then hidden until next time
             p.op_t += dt
             if p.op_t > (0.5 if p.op_state == "ok" else 0.9):
@@ -631,7 +640,7 @@ from .entities import Interactable as _Interactable  # noqa: E402
 
 class Scrapmaw(_Interactable):
     """Scrapmaw (an event, not a room enemy): a horn and an orange beam mark its path, then the serpent train
-    blitzes across the room (lethal to touch) and fires a row of parallel lasers (lethal). D Mode: an extra laser
+    blitzes across the room (hurts on touch) and fires a row of parallel lasers. D Mode: an extra laser
     aimed at where the target stands, pointing where they look."""
     radius = 0
     solid = False
@@ -671,9 +680,9 @@ class Scrapmaw(_Interactable):
             d = (b - a)
             u = d / max(1.0, d.length())
             tail = h - u * SCRAP_LEN
-            for p in run.alive_players():  # the whole train is lethal while it passes
+            for p in run.alive_players():  # the whole train hurts while it passes
                 if _seg_dist(p.pos, tail, h) < 38 + p.radius * 0.5:
-                    lethal(run, p)
+                    hit(run, p, "scrap_train")
             if self.pt >= SCRAP_DASH + SCRAP_LEN / max(1.0, d.length()) * SCRAP_DASH:
                 self.phase, self.pt = "laser", 0.0
                 run.sound.play("void/Scrapmaw_Leave", 0.2)
@@ -696,12 +705,14 @@ class Scrapmaw(_Interactable):
         for k in range(-7, 8):
             mid = c + n * (k * spacing + shift)
             start = mid - u * 1100
-            run.beams.append(Beam(start, ang, 2200, 42, LETHAL, SCRAP_LASER_ON, "enemy", telegraph=SCRAP_LASER_WARN,
+            run.beams.append(Beam(start, ang, 2200, 42, dmg(run, "scrap_laser"), SCRAP_LASER_ON, "enemy",
+                                  telegraph=SCRAP_LASER_WARN,
                                   color=SCRAP_ORANGE))
         if extreme(run) and p is not None:  # aimed where you stand, pointing where you look
             look = getattr(p, "aim", 0.0)
             ang2 = look if isinstance(look, (int, float)) else 0.0
-            run.beams.append(Beam(p.pos - vec_from_angle(ang2, 1100), ang2, 2200, 42, LETHAL, SCRAP_LASER_ON,
+            run.beams.append(Beam(p.pos - vec_from_angle(ang2, 1100), ang2, 2200, 42, dmg(run, "scrap_laser"),
+                                  SCRAP_LASER_ON,
                                   "enemy", telegraph=SCRAP_LASER_WARN + 0.5, color=(255, 60, 30)))
         run.sound.play("void/ScrapmawLazerCharging", 0.2)
         run.timers.append([SCRAP_LASER_WARN, lambda: run.sound.play("void/ScrapmawLazerFire", 0.2)])
@@ -865,7 +876,8 @@ def vbicbm_pattern(self, run):
     for pos, delay in spots:
         if not ROOM.inflate(40, 40).collidepoint(pos):
             continue
-        run.hazards.append(Hazard(pos, 62, 0, 0, "enemy", "bomb", VBI_PURPLE, fuse=0.55 + delay, burst=LETHAL))
+        run.hazards.append(Hazard(pos, 62, 0, 0, "enemy", "bomb", VBI_PURPLE, fuse=0.55 + delay,
+                                  burst=dmg(run, "vbicbm")))
     run.sound.play("void/Voidbound_ICBM_Explosion", 0.1, c)
     run.fx.add_shake(10)
     self.mouth_t = 0.6
