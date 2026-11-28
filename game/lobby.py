@@ -7,6 +7,7 @@ from .settings import W, H, TITLE, TEXT, TEXT_DIM, GOLD, UI_EDGE
 from .util import draw_text, wrap_text, V
 from .widgets import UI, TextInput, panel, ACCENT
 from .entities import draw_item_icon
+from .enemies import base_resist, RES_PER_FLOOR, RES_ELITE
 from . import theme as T
 from .changelog import UPDATES
 from .net import local_ips, DEFAULT_PORT, MAX_PLAYERS
@@ -1238,13 +1239,19 @@ class LobbyScene(MenuScene):
 
     def boss_info(self, bid):
         if bid == "celestial":
-            return "The Celestial", f"{len(boss_phases(bid))} phases · The Void", "Celestial/Portrait"
+            return "The Celestial", f"{len(boss_phases(bid))} phases · RES {base_resist('boss:celestial')}% · The Void", \
+                "Celestial/Portrait"
         if bid == "ali_final":
-            return "Ali Shalileh, final", f"{len(boss_phases(bid))} phases · The Ball Room", "Final/Ali Enraged"
+            return "Ali Shalileh, final", \
+                f"{len(boss_phases(bid))} phases · RES {base_resist('boss:ali_final')}% · The Ball Room", \
+                "Final/Ali Enraged"
         bd = C.BOSSES[bid]
         where = next((fl["name"] for fl in C.FLOORS if bid in fl.get("bosses", ())), "")
         name = "David Mario (duo)" if bid == "davidmario" else bd["name"]
-        return name, f"{len(boss_phases(bid))} phases" + (f" · {where}" if where else ""), bd.get("sprite")
+        bf = next((i for i, fl in enumerate(C.FLOORS) if bid in fl.get("bosses", ())), 0)
+        res = base_resist("boss:" + bid, floor_idx=bf, final=bd.get("final"))
+        return name, f"{len(boss_phases(bid))} phases · RES {res}%" + (f" · {where}" if where else ""), \
+            bd.get("sprite")
 
     def enemy_info(self, eid):
         from .void_enemies import EVENTS
@@ -1254,7 +1261,7 @@ class LobbyScene(MenuScene):
         d = C.ENEMIES[eid]
         fl = [f["name"] for f in C.FLOORS if eid in f["enemies"]]
         tag = fl[0] + (f" +{len(fl) - 1}" if len(fl) > 1 else "") if fl else "Not on a floor"
-        return d["name"], tag, d.get("sprite")
+        return d["name"], f"RES {base_resist('enemy:' + eid, d['hp'])}%+ · " + tag, d.get("sprite")
 
     def cheats_test(self, surf, b, c):
         bosses = list(C.BOSSES) + ["celestial", "ali_final"]
@@ -1813,19 +1820,26 @@ class IndexScene(MenuScene):
                 stats = [("FOUND ON", where), ("KILLABLE", "no")]
             elif key == "boss:celestial":
                 vf = next(i for i, f in enumerate(C.FLOORS) if f.get("style") == "void") + 1
-                stats = [("PHASES", "4"), ("FOUND ON", f"F{vf}-3"), ("KILLED", str(kills))]
+                stats = [("PHASES", "4"), ("RESIST", f"{base_resist(key)}%"), ("FOUND ON", f"F{vf}-3"),
+                         ("KILLED", str(kills))]
                 chip_title, chips = "ATTACKS", ["FALL.", "CRUMBLE.", "FUTILE.", "BITTER.", "CEASE.", "IN VAIN.",
                                                 "DEATH IN BLOOM."]
             elif key == "boss:ali_final":
-                stats = [("PHASES", "5"), ("FOUND ON", f"after F{len(C.FLOORS)}-3"), ("KILLED", str(kills))]
+                stats = [("PHASES", "5"), ("RESIST", f"{base_resist(key)}%"),
+                         ("FOUND ON", f"after F{len(C.FLOORS)}-3"), ("KILLED", str(kills))]
                 lines = ["The owner of ALLES. The final boss, after the last floor.", "Everything has a price."]
             elif key.startswith("boss:"):
-                stats = [("HP", str(d["hp"])), ("APPROACH", d.get("move", "?")), ("FOUND ON", where)]
+                bf = next((i for i, f in enumerate(C.FLOORS) if key[5:] in f.get("bosses", ())), 0)
+                stats = [("HP", str(d["hp"])), ("RESIST", f"{base_resist(key, floor_idx=bf, final=d.get('final'))}%"),
+                         ("APPROACH", d.get("move", "?")), ("FOUND ON", where)]
                 chip_title, chips = "ATTACKS", [x.replace("_", " ") for x in d["attacks"]]
                 lines = [f"Killed: {kills}"]
             else:
-                stats = [("HP", str(int(d["hp"] * 1.5))), ("SPEED", str(d["speed"])), ("FOUND ON", where)]
-                lines = T.wrap(T.body(14), AI_DESC.get(d["ai"], d["ai"]), dr.width - 44) + [f"Killed: {kills}"]
+                stats = [("HP", str(int(d["hp"] * 1.5))), ("SPEED", str(d["speed"])),
+                         ("RESIST", f"{base_resist(key, d['hp'])}%+"), ("FOUND ON", where)]
+                lines = T.wrap(T.body(14), AI_DESC.get(d["ai"], d["ai"]), dr.width - 44) + [f"Killed: {kills}"] + \
+                    T.wrap(T.body(13), f"Resistance grows {RES_PER_FLOOR}% per floor, +{RES_ELITE}% on elites.",
+                           dr.width - 44)
         elif self.sub == "boons":
             g = C.GODS[d["god"]]
             stats = [("GOD", g["name"]), ("SLOT", d["slot"]), ("BASE", f"{d['v']:g}")]

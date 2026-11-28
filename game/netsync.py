@@ -7,7 +7,7 @@ from .world import World
 from .fx import FX
 from .dungeon import Room
 from .player import Player, PLAYER_COLORS, BASE_STATS
-from .enemies import Enemy
+from .enemies import Enemy, resistance
 from .entities import Bullet, Pickup, Hazard, Beam, Turret, Decoy, INTERACTABLE_CLASSES
 from . import celestial as _celestial  # noqa: F401  (registers the Pylon interactable)
 from . import content as C
@@ -71,7 +71,7 @@ def common_snapshot(run, events):
                    r(e.height), r(e.radius), e.state, round(e.st, 2), flags, e.elite or "", int(e.alpha),
                    r(e.lock_ang * 100), r(jt.x) if jt else 0, r(jt.y) if jt else 0, e.ai,
                    r(max(0, e.spawn_t) * 100), r(e.elite_shield), r(e.max_elite_shield), e.name if e.boss else "",
-                   e.key])
+                   e.key, resistance(e, run)])
     bu = []
     for b in run.bullets:
         if not b.alive:
@@ -304,7 +304,7 @@ class ClientWorld(World):
         seen = set()
         for row in s["en"]:
             (nid, sprite, x, y, vx, vy, hp, mhp, h, rad, state, st, flags, elite, alpha, lock, jx, jy, ai, spawn,
-             esh, mesh, name, key) = row
+             esh, mesh, name, key, *rest) = row
             seen.add(nid)
             e = self.eviews.get(nid)
             if e is None:
@@ -327,6 +327,7 @@ class ClientWorld(World):
             e.elite_shield, e.max_elite_shield = esh, mesh
             e.name = name
             e.key = key
+            e.resist = rest[0] if rest else 0
             if room_changed or e.pos.distance_to(e.target) > 250:
                 e.pos = V(x, y)
         for nid in list(self.eviews):

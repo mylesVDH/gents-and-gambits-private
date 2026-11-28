@@ -10,6 +10,62 @@ from . import content as C
 E_BULLET = (255, 60, 110)
 
 
+# ---------------------------------------------------------------- resistance
+# Every enemy and boss blocks a share of each hit (RES %). On top of that a boss never loses more than a few percent
+# of its max HP to a single hit, so no build one-shots a boss; damage past that only counts HIT_OVERFLOW.
+RES_CAP = 60
+HIT_CAP = 0.08                                            # regular bosses: 8% of max HP per hit at most
+HIT_CAP_KEY = {"boss:ali_final": 0.05, "boss:celestial": 0.06}
+HIT_OVERFLOW = 0.10
+RES_PER_FLOOR, RES_ELITE, RES_LOOP = 2, 15, 5
+
+
+def base_resist(key, hp=0, floor_idx=0, elite=False, minion=False, loop=0, final=False):
+    """RES % for an enemy or boss.
+        enemies   0% (under 55 HP), 10% (55-89 HP), 20% (90+ HP); +2% per floor, +15% elite, -10% minion
+        bosses    20% + 3% per floor (+8% for a floor's last boss); The Celestial 25%; Ali's final 40%
+        +5% per loop, at most 60%."""
+    if key == "boss:ali_final":
+        r = 40
+    elif key == "boss:celestial":
+        r = 25
+    elif key.startswith("boss:"):
+        r = 20 + 3 * floor_idx + (8 if final else 0)
+    else:
+        r = (20 if hp >= 90 else 10 if hp >= 55 else 0) + RES_PER_FLOOR * floor_idx
+        if elite:
+            r += RES_ELITE
+        if minion:
+            r = max(0, r - 10)
+    return int(min(RES_CAP, r + RES_LOOP * loop))
+
+
+def resistance(e, run):
+    """An enemy's RES %, worked out once."""
+    r = getattr(e, "resist", None)
+    if r is None:
+        bd = getattr(e, "bd", None) or {}
+        r = e.resist = base_resist(e.key, (getattr(e, "d", None) or {}).get("hp", 0), getattr(run, "floor_idx", 0),
+                                   bool(getattr(e, "elite", None)), getattr(e, "minion", False),
+                                   getattr(run, "loop", 0), bool(bd.get("final")))
+    return r
+
+
+def draw_res_shield(surf, cx, cy, s, col):
+    """A small heater shield, the RES icon."""
+    pts = [(cx - s, cy - s), (cx + s, cy - s), (cx + s, cy + s * 0.2), (cx, cy + s * 1.3), (cx - s, cy + s * 0.2)]
+    pygame.draw.polygon(surf, (15, 12, 22), [(px + (1 if px > cx else -1), py + 1) for px, py in pts])
+    pygame.draw.polygon(surf, col, pts)
+    pygame.draw.line(surf, (255, 255, 255), (cx - s + 2, cy - s + 2), (cx - s + 2, cy), 1)
+
+
+def hit_cap(e):
+    """The most of its max HP a boss can lose to one hit (None for normal enemies)."""
+    if not e.boss:
+        return None
+    return HIT_CAP_KEY.get(e.key, HIT_CAP)
+
+
 class Enemy:
     boss = False
 
@@ -530,6 +586,9 @@ class Enemy:
             bx, by = int(x - w / 2), int(rect.top - 8)
             pygame.draw.rect(surf, (20, 0, 0), (bx - 1, by - 1, w + 2, 6))
             pygame.draw.rect(surf, (230, 50, 60), (bx, by, int(w * max(0, self.hp) / self.max_hp), 4))
+            res = getattr(self, "resist", 0) or 0
+            if res >= 20:  # armoured: a little shield (gold from 35% RES)
+                draw_res_shield(surf, bx - 8, by + 2, 5, (255, 205, 90) if res >= 35 else (190, 200, 220))
             if self.max_elite_shield:
                 pygame.draw.rect(surf, (120, 160, 255),
                                  (bx, by - 4, int(w * self.elite_shield / self.max_elite_shield), 3))

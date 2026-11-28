@@ -19,6 +19,7 @@ EMPTY_INPUT = dict(move=(0, 0), aim=(640, 360), fire=False, pressed=())
 BOSS_RATE = 0.04      # a boss takes at most ~4% of its max HP per second at full value ...
 BOSS_OVERFLOW = 0.15  # ... and only 15% of anything beyond that (The Celestial is exempt)
 FINAL_RATE = 0.022    # Ali's final: slower still, so every one of his five phases gets played
+OVERFLOW_RATE = 0.5   # the overflow can add at most half the rate again (a boss loses <= 6% HP/s, Ali <= 3.3%)
 
 class Run(World):
     """roster: list of dict(pid, name, char (id), upgrades). options: cheat/test options."""
@@ -859,6 +860,15 @@ class Run(World):
                 dmg *= 1 + 0.5 * p.stacks["ruler"] * (0.5 if e.boss else 1.0)
             if e.chill_t > 0 and p.slots["attack"] == "fr_attack":
                 dmg *= 1 + p.boon("fr_attack") / 100
+        from .enemies import resistance, hit_cap, HIT_OVERFLOW
+        res = resistance(e, self)
+        if res:  # RES blocks a share of every hit
+            dmg *= 1 - res / 100
+        blocked = False
+        cap = hit_cap(e)
+        if cap is not None and dmg > cap * e.max_hp:  # no single hit takes more than a few % of a boss
+            dmg = cap * e.max_hp + (dmg - cap * e.max_hp) * HIT_OVERFLOW
+            blocked = True
         if e.boss and e.key != "boss:celestial":
             dmg = self.boss_damage_cap(e, dmg)
         if e.elite_shield > 0:
@@ -872,6 +882,8 @@ class Run(World):
             e.flash = 0.06
         if not quiet or crit:
             col = (255, 230, 80) if crit else (color or (255, 255, 255))
+            if blocked:  # a big hit the boss shrugged off: grey number
+                col = (175, 180, 200)
             self.fx.text(e.pos - V(0, e.height * 0.8), f"{int(max(1, dmg))}{'!' if crit else ''}", col,
                          26 if crit else 20, 0.6, dmg=True)
         if burn:
@@ -909,14 +921,19 @@ class Run(World):
         rate = (FINAL_RATE if e.key == "boss:ali_final" else BOSS_RATE) * e.max_hp
         cap = getattr(e, "_cap", None)
         if cap is None:
-            cap = e._cap = [rate * 2.0, self.time]
-        cap[0] = min(rate * 2.0, cap[0] + (self.time - cap[1]) * rate)
+            cap = e._cap = [rate * 2.0, self.time, rate * OVERFLOW_RATE]
+        dt = self.time - cap[1]
+        cap[0] = min(rate * 2.0, cap[0] + dt * rate)
+        cap[2] = min(rate * OVERFLOW_RATE, cap[2] + dt * rate * OVERFLOW_RATE)
         cap[1] = self.time
         if dmg <= cap[0]:
             cap[0] -= dmg
             return dmg
-        over = dmg - cap[0]
-        dmg = cap[0] + over * BOSS_OVERFLOW
+        # past the budget only 15% counts, and that overflow has its own budget too: dozens of bouncing,
+        # chaining, splitting hits per shot add up to at most OVERFLOW_RATE x the normal rate
+        over = min(cap[2], (dmg - cap[0]) * BOSS_OVERFLOW)
+        cap[2] -= over
+        dmg = cap[0] + over
         cap[0] = 0.0
         return dmg
 

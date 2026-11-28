@@ -170,6 +170,11 @@ def _boss_bar(surf, run, bosses):
             T.text(surf, T.body(13), phase_txt, (name.right + 12, name.y + 3), T.PINK_SOFT)
         col = T.PINK if eng is not None and type(eng).__name__ == "CelestialEngine" else T.HP_RED
         T.meter(surf, r, b.hp / max(1, b.max_hp), col, T.BG, T.LINE_HI, 2)
+        from .enemies import resistance, draw_res_shield
+        res = resistance(b, run)
+        if res:
+            rr = T.text(surf, T.body(13, True), f"RES {res}%", (r.right, r.y - 4), T.CYAN, "bottomright")
+            draw_res_shield(surf, rr.x - 10, rr.centery - 1, 5, T.CYAN)
         for m in marks:
             mx = r.x + int(r.width * m)
             pygame.draw.line(surf, T.TEXT, (mx, r.y - 4), (mx, r.bottom + 3), 2)

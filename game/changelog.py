@@ -12,6 +12,8 @@ UPDATES = [
                 "Locked doors redrawn: planks, chains and a padlock that glows when you carry a key",
                 "Cheat menu redesigned, with a CHEATS button in the lobby, boss and enemy pictures, and attack tests with Targeted and Stacking toggles",
                 "Balance: healing from hits (Juice Box, Hall Monitor Badge, Gilded attack) gives at most 1% max HP per second",
+"Resistance (RES): every enemy and boss blocks part of each hit. Enemies 0-20% by toughness, +2% per floor, +15% on elites; bosses 20% + 3% per floor (more on a floor's last boss), The Celestial 25%, Ali's final 40%",
+                "No more one-shot bosses: a single hit takes at most 8% of a boss's HP (Ali 5%, The Celestial 6%), and piles of bouncing, chaining hits add up to at most 6% of its HP per second (Ali 3.3%)",
                 "Myles van der Ham is now Myles van de Slop"]),
     dict(version="0.8", date="2026-11-28", title="The Ball Room",
          notes=["New final floor 6: The Ball Room, the hardest floor, with Ali's final encounter",
