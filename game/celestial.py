@@ -906,7 +906,7 @@ class CelestialEngine(AliEngine):
         self.snd("Death_in_Bloom_Charge", 0.2)
         bx, by = self.bpos()
         o = self.ray_px(bx, by, math.atan2(tg["y"] - by, tg["x"] - bx), 76, self.DIB_CHARGE, self.DIB_FIRE, "p",
-                        one=True, trk=tg.p.pid, fb=1)
+                        trk=tg.p.pid, fb=1)  # two-sided: it runs straight through her both ways
         o["tact"], o["turn"] = 1, 0.42
         yield self.DIB_CHARGE
         self.snd("Death_in_Bloom_Firing", 0.2)
