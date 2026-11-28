@@ -105,10 +105,10 @@ BABY_WINDUP, BABY_DASH, BABY_REST = 0.75, 1.0, 0.75
 # Baby and its Voidbound variant share one AI; the variant dashes more often and farther, its line fades faster
 # and its cues are quieter (NULLSCAPE wiki: Voidbound Baby)
 BABY_CFG = {
-    "baby": dict(windup=0.75, dash=1.0, rest=0.75, extra=60, minlen=260, alarm="void/Baby_Alarm",
+    "baby": dict(windup=0.75, dash=0.85, rest=0.5, extra=140, minlen=340, alarm="void/Baby_Alarm",
                  scream="void/Baby_Scream", idle="BabyIdle", lock="BabyTrans", charge="BabyCharge",
                  line=((255, 80, 200), (190, 90, 255)), fade=1.0),
-    "vbaby": dict(windup=0.55, dash=0.8, rest=0.4, extra=320, minlen=460, alarm="void/Shadow_Baby_Alarm",
+    "vbaby": dict(windup=0.5, dash=0.7, rest=0.3, extra=380, minlen=500, alarm="void/Shadow_Baby_Alarm",
                   scream="void/Shadow_Baby_Scream", idle="VBabyIdle", lock="VBabyLock", charge="VBabyTrans",
                   line=((170, 90, 255), (90, 40, 160)), fade=0.45),
 }
@@ -306,7 +306,7 @@ def draw_icbm(self, surf, off, assets):
 
 
 # =============================================================================== Mart
-MART_SPEED = 115
+MART_SPEED = 150
 
 
 def mart_size(self):
@@ -322,11 +322,11 @@ def ai_mart(self, dt, run):
         self.base_h = self.height
         self.base_hp = self.max_hp
     p = run.target_player(self.pos)
-    sp = MART_SPEED * (1 + 0.12 * (self.size - 1)) * (2 if extreme(run) else 1)
+    sp = MART_SPEED * (1 + 0.15 * (self.size - 1)) * (2 if extreme(run) else 1)
     if p is not None:
         d = p.pos - self.pos
         if d.length() > 1:
-            self.steer(d.normalize() * sp, dt, 1.1)  # slow acceleration + turning
+            self.steer(d.normalize() * sp, dt, 1.5)  # slow-ish acceleration + turning
     for o in run.enemies:
         if o is self or o.dead or o.ai != "mart" or not o.active:
             continue

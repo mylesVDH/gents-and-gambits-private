@@ -342,6 +342,8 @@ class Audio:
                 snd = pygame.mixer.Sound(path)
                 if name.startswith("cel/"):
                     snd.set_volume(0.85)  # The Celestial's sounds sit 15% below the rest of the mix
+                elif name.startswith("void/"):
+                    snd.set_volume(0.6)  # the Void enemies' and events' sounds sit 40% below the rest
                 self.sounds[name] = [snd]
             except (pygame.error, FileNotFoundError):
                 pass
