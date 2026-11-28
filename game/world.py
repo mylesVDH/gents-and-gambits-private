@@ -1,4 +1,5 @@
 """World: state + rendering shared by the host simulation (Run) and network clients (ClientWorld)."""
+import math
 import random
 import pygame
 from .settings import ROOM, ROOM_OUTER, W, H, GOLD
@@ -193,10 +194,56 @@ class World:
                     for y in range(r.top + 8, r.bottom - 4, 14):
                         pygame.draw.line(surf, (150, 150, 160), (r.left + 2, y), (r.right - 2, y), 4)
             elif d in room.locked:
-                pygame.draw.rect(surf, (200, 170, 60), r.inflate(-8, -8))
-                pygame.draw.circle(surf, (60, 40, 10), r.center, 6)
+                self.draw_locked_door(surf, r, d)
             if not tr.visited:
                 self.draw_reward_icon(surf, tr, r.center, d)
+
+    def draw_locked_door(self, surf, r, d):
+        """A locked door: dark wooden planks, two crossed chains and a gold padlock (it glows when you have a key;
+        without one a small NEED KEY tag shows on the room side)."""
+        t = pygame.time.get_ticks() / 1000
+        horiz = r.width > r.height
+        inner = r.inflate(-6, -6)
+        pygame.draw.rect(surf, (66, 42, 24), inner)
+        plank = (44, 26, 14)
+        if horiz:
+            for x in range(inner.left + 11, inner.right, 13):
+                pygame.draw.line(surf, plank, (x, inner.top), (x, inner.bottom - 1), 2)
+        else:
+            for y in range(inner.top + 11, inner.bottom, 13):
+                pygame.draw.line(surf, plank, (inner.left, y), (inner.right - 1, y), 2)
+        for a, b in ((inner.topleft, inner.bottomright), (inner.bottomleft, inner.topright)):  # crossed chains
+            n = 10
+            for i in range(n + 1):
+                x = a[0] + (b[0] - a[0]) * i / n
+                y = a[1] + (b[1] - a[1]) * i / n
+                pygame.draw.circle(surf, (40, 40, 46), (int(x), int(y)), 4)
+                pygame.draw.circle(surf, (170, 172, 182) if i % 2 else (130, 132, 142), (int(x), int(y)), 3, 2)
+        p = getattr(self, "player", None)
+        has_key = p is not None and getattr(p, "keys", 0) > 0
+        cx, cy = r.center
+        if has_key:  # it can be opened: the padlock glows
+            g = pygame.Surface((60, 60), pygame.SRCALPHA)
+            pygame.draw.circle(g, (255, 220, 90, int(70 + 50 * math.sin(t * 5))), (30, 30), 26)
+            surf.blit(g, (cx - 30, cy - 28))
+        pygame.draw.arc(surf, (40, 36, 30), pygame.Rect(cx - 10, cy - 16, 20, 22), 0, math.pi, 6)  # shackle
+        pygame.draw.arc(surf, (200, 200, 210), pygame.Rect(cx - 10, cy - 16, 20, 22), 0, math.pi, 4)
+        body = pygame.Rect(0, 0, 26, 20)
+        body.center = (cx, cy + 4)
+        pygame.draw.rect(surf, (60, 40, 10), body.inflate(4, 4), border_radius=5)
+        pygame.draw.rect(surf, (232, 186, 64), body, border_radius=4)
+        pygame.draw.line(surf, (255, 230, 150), (body.left + 4, body.top + 3), (body.right - 5, body.top + 3), 2)
+        pygame.draw.circle(surf, (30, 20, 8), (cx, cy + 2), 3)
+        pygame.draw.rect(surf, (30, 20, 8), (cx - 1, cy + 3, 3, 6))
+        if not has_key:
+            # just past the room-type icon (it sits 44 px in from the door)
+            lx, ly = {"N": (cx, cy + 82), "S": (cx, cy - 82), "W": (cx + 44, cy + 34), "E": (cx - 44, cy + 34)}[d]
+            f = self.assets.font(20, True)
+            img = f.render("NEED KEY", True, (255, 200, 120))
+            bg = img.get_rect(center=(lx, ly)).inflate(10, 6)
+            pygame.draw.rect(surf, (20, 12, 8), bg, border_radius=4)
+            pygame.draw.rect(surf, (200, 150, 60), bg, 1, border_radius=4)
+            surf.blit(img, img.get_rect(center=(lx, ly)))
 
     def draw_reward_icon(self, surf, tr, center, d):
         x, y = center
