@@ -114,6 +114,41 @@ def image(name, size=None):
 
 
 # =============================================================================== boss entity
+
+def _smooth(pts):
+    """One pass of Chaikin corner cutting: turns the sampled path into a smooth curve (ends kept)."""
+    if len(pts) < 3:
+        return pts
+    out = [pts[0]]
+    for (ax, ay), (bx, by) in zip(pts, pts[1:]):
+        out.append((ax * 0.75 + bx * 0.25, ay * 0.75 + by * 0.25))
+        out.append((ax * 0.25 + bx * 0.75, ay * 0.25 + by * 0.75))
+    out.append(pts[-1])
+    return out
+
+
+def _offset_along(path, side, length):
+    """The first `length` px of a path (newest first), shifted sideways by `side` px along its local normal."""
+    out = []
+    walked = 0.0
+    for k in range(len(path)):
+        a = path[max(0, k - 1)]
+        b = path[min(len(path) - 1, k + 1)]
+        tx, ty = b[0] - a[0], b[1] - a[1]
+        d = math.hypot(tx, ty) or 1.0
+        nx, ny = -ty / d, tx / d
+        if k > 0:
+            seg = math.dist(path[k - 1], path[k])
+            if walked + seg > length:  # cut the last segment to the exact length
+                f = (length - walked) / (seg or 1.0)
+                px = path[k - 1][0] + (path[k][0] - path[k - 1][0]) * f
+                py = path[k - 1][1] + (path[k][1] - path[k - 1][1]) * f
+                out.append((px + nx * side, py + ny * side))
+                break
+            walked += seg
+        out.append((path[k][0] + nx * side, path[k][1] + ny * side))
+    return out
+
 class CelestialBoss(Enemy):
     boss = True
 
@@ -1228,18 +1263,53 @@ class CelestialEngine(AliEngine):
             d = R * (1.2 + 1.3 * ((age * 1.7 + rng.random()) % 1.0))
             pygame.draw.circle(surf, (20, 0, 20), (int(x + math.cos(a) * d), int(y + math.sin(a) * d)), 3)
 
+    def futile_path(self, o):
+        """The orb's recent positions (newest first, ~300 px of path), so its speed lines follow the curve it flew.
+        Trails are matched to orbs by position, which also works on co-op clients (they rebuild objects each
+        snapshot)."""
+        now = pygame.time.get_ticks()
+        trails = [t for t in getattr(self, "_fut_trails", []) if now - t["t"] < 250]
+        here = (o["x"], o["y"])
+        tr = min(trails, key=lambda t: math.dist(t["pts"][0], here), default=None)
+        if tr is None or tr["t"] == now and tr["pts"][0] != here or math.dist(tr["pts"][0], here) > 90:
+            tr = dict(pts=[here], t=now)
+            trails.append(tr)
+        elif math.dist(tr["pts"][0], here) > 2:
+            tr["pts"].insert(0, here)
+        tr["t"] = now
+        total, keep = 0.0, 1
+        for a, b in zip(tr["pts"], tr["pts"][1:]):
+            total += math.dist(a, b)
+            keep += 1
+            if total > 320:
+                break
+        del tr["pts"][keep:]
+        self._fut_trails = trails
+        path = list(tr["pts"])
+        # not enough history yet (just launched): continue straight back along its velocity
+        sp = math.hypot(o["vx"], o["vy"]) or 1.0
+        if total < 300:
+            ex, ey = path[-1]
+            if len(path) >= 2:
+                dx, dy = path[-1][0] - path[-2][0], path[-1][1] - path[-2][1]
+                d = math.hypot(dx, dy) or 1.0
+                ux, uy = dx / d, dy / d
+            else:
+                ux, uy = -o["vx"] / sp, -o["vy"] / sp
+            path.append((ex + ux * (300 - total), ey + uy * (300 - total)))
+        return _smooth(path)
+
     def draw_futile_orb(self, surf, o, off):
         """A black spiked core inside a translucent pink sphere, red glare rays, thin red streaks behind it."""
         x, y = o["x"] + off[0], o["y"] + off[1]
         r = o["r"]
         T = self.T
-        sp = math.hypot(o["vx"], o["vy"]) or 1.0
-        bx, by = -o["vx"] / sp, -o["vy"] / sp
-        px, py = -by, bx
+        path = self.futile_path(o)  # its recent trajectory, newest first (world coordinates)
         for i, (side, ln) in enumerate(((-0.55, 210), (0.0, 280), (0.55, 190), (-0.25, 140), (0.3, 160))):
-            sx, sy = x + px * r * side, y + py * r * side
-            pygame.draw.line(surf, (255, 40, 70) if i < 3 else (255, 120, 160), (sx, sy),
-                             (sx + bx * ln, sy + by * ln), 2 if i < 3 else 1)
+            pts = _offset_along(path, r * side, ln)
+            if len(pts) >= 2:
+                pygame.draw.lines(surf, (255, 40, 70) if i < 3 else (255, 120, 160), False,
+                                  [(px + off[0], py + off[1]) for px, py in pts], 2 if i < 3 else 1)
         size = int(r * 6)
         g = pygame.Surface((size, size), pygame.SRCALPHA)
         c = size // 2
