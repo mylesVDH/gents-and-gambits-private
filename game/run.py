@@ -96,11 +96,12 @@ class Run(World):
         """Difficulty grows with depth (floor + subfloor), not with time."""
         return 1 + self.stage() * 0.18 * self.diff_mult + self.loop * 1.6
 
-    def hp_mult(self):
-        return self.coef ** 0.92 * self.floor_def.get("hard_hp", 1.0)
+    def hp_mult(self, harder=True):
+        """harder=False leaves out C.HARDER (The Celestial keeps her old HP)."""
+        return self.coef ** 0.92 * self.floor_def.get("hard_hp", 1.0) * (C.HARDER["hp"] if harder else 1.0)
 
     def dmg_mult(self):
-        return (1 + (self.coef - 1) * 0.28) * self.floor_def.get("hard_dmg", 1.0)
+        return (1 + (self.coef - 1) * 0.28) * self.floor_def.get("hard_dmg", 1.0) * C.HARDER["dmg"]
 
     def coop_hp_scale(self):
         return 1 + 0.35 * (len(self.players) - 1)
@@ -148,7 +149,8 @@ class Run(World):
 
     # ================================================================ floors
     def start_floor(self):
-        n_rooms = max(6, int(self.floor_def["rooms"] * 0.6)) + self.sub + self.loop + max(0, len(self.players) - 2) // 2
+        # bigger floors: about 1.6x the rooms they used to have
+        n_rooms = max(9, self.floor_def["rooms"]) + self.sub + self.loop + max(0, len(self.players) - 2) // 2
         self.rooms = generate_floor(n_rooms, self.floor_idx)
         if self.sub == 0 or not self.boss_order:
             pool = list(self.floor_def["bosses"])
@@ -330,6 +332,7 @@ class Run(World):
         room = self.room
         room.waves_left -= 1
         budget = (5 + self.floor_idx * 3 + self.coef * 2.6) * random.uniform(0.85, 1.15) * budget_mult
+        budget *= C.HARDER["budget"]
         budget *= 1 + 0.45 * (len(self.players) - 1)
         pool = self.floor_def["enemies"]
         elite_chance = min(0.5, 0.03 + (self.coef - 1) * 0.06 + self.floor_def.get("elite_bonus", 0.0))

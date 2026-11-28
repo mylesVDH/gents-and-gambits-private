@@ -165,6 +165,11 @@ class PlayScene(Scene):
             draw_mic(surf, self.app.assets, s.voice)
         s.chat.draw(surf, self.app.assets, pygame.Rect(ROOM.left + 6, 300, 440, 230))
         mouse = pygame.mouse.get_pos()
+        # the system cursor is hidden in play (the crosshair stands in for it) but shown over menus / the map /
+        # upgrade choice / chat, where no crosshair is drawn
+        ui_open = bool(me is not None and me.boon_choice) or self.paused or self.show_map or s.chat.typing
+        if pygame.mouse.get_visible() != ui_open:
+            pygame.mouse.set_visible(ui_open)
         if me is None or not me.boon_choice:
             self.boon_sel = None
         if me is not None and me.boon_choice:

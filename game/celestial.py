@@ -125,7 +125,8 @@ class CelestialBoss(Enemy):
         self.engine = engine
         self.bid = "celestial"
         self.name = "THE CELESTIAL"
-        self.hp = self.max_hp = 3400 * run.hp_mult() * run.coop_boss_scale() * (1 + 0.25 * run.loop)
+        # not part of the game-wide C.HARDER boost: she keeps her HP
+        self.hp = self.max_hp = 3400 * run.hp_mult(harder=False) * run.coop_boss_scale() * (1 + 0.25 * run.loop)
         self.radius = 78
         self.spawn_t = 0.0
         self.active = True

@@ -97,7 +97,7 @@ def generate_floor(n_rooms, floor_index):
             c = random.choice(order)
             d = random.choice(list(DIRS.values()))
             nc = (c[0] + d[0], c[1] + d[1])
-            if nc in cells or abs(nc[0]) > 4 or abs(nc[1]) > 3:
+            if nc in cells or abs(nc[0]) > 7 or abs(nc[1]) > 5:  # room for the bigger floors
                 continue
             nb = sum((nc[0] + dx, nc[1] + dy) in cells for dx, dy in DIRS.values())
             if nb > 1:

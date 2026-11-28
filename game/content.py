@@ -342,6 +342,10 @@ ENEMIES = {
                     cost=7, cap=1, weight=0.6),
 }
 
+# The whole game is about twice as hard as it used to be: every enemy and boss (not The Celestial) gets this much
+# more HP and damage, and rooms spawn this many more enemies.
+HARDER = dict(hp=1.4, dmg=1.4, budget=1.2)
+
 # --------------------------------------------------------------------------- bosses
 BOSSES = {
     "marcel": dict(name="Marcel van Ginkel", sprite="Everyoen/Marcel van Ginkel", hp=1600, height=130,
