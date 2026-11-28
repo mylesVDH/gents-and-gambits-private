@@ -691,6 +691,8 @@ class LobbyScene(MenuScene):
                 opts["boss_phase"] = ph
             if c.get("attack") and c["attack"] in boss_attacks(boss):
                 opts["boss_attack"] = c["attack"]
+            if boss == "ali_final" and c.get("stack"):
+                opts["boss_stack"] = True  # the tested attack with its real-fight partners and pressure layer
             if boss == "celestial" and c.get("untargeted"):
                 opts["boss_untargeted"] = True  # a stand-in takes her main attacks; you get the "others" part
         if enemy:
@@ -1263,7 +1265,8 @@ class LobbyScene(MenuScene):
             c["attack"] = ""
         # boss card (the Celestial also gets a "you are targeted / not targeted" choice)
         cel = cur == "celestial"
-        card = pygame.Rect(b.x, b.y, b.width, 262 if cel else 206)
+        ali = cur == "ali_final"
+        card = pygame.Rect(b.x, b.y, b.width, 262 if (cel or ali) else 206)
         T.box(surf, card, T.BG, T.LINE, 2)
         T.text(surf, T.display(15), "BOSS", (card.x + 16, card.y + 12), T.TEXT)
         n = len(phases)
@@ -1278,6 +1281,13 @@ class LobbyScene(MenuScene):
                          c.get("attack", ""), lambda v: c.update(attack=v), "Attack", {"": "Any (normal fight)", **atks})
         self.ui.button(surf, pygame.Rect(card.right - 16 - 150, ay, 150, 44), "FIGHT",
                        lambda: self.start(boss=cur), primary=True, accent=T.RED, size=20)
+        if ali:
+            T.text(surf, T.body(15), "Stacking", (card.x + 16, ay + 78), T.TEXT, "midleft")
+            self.chips(surf, pygame.Rect(card.x + 96, ay + 56, 330, 44), [False, True], bool(c.get("stack")),
+                       lambda v: c.update(stack=v), {False: "Off", True: "On (real fight)"})
+            hint = ("Partner attacks and the", "pressure layer, as in the fight.") if c.get("stack") else                 ("Only the chosen attack.", "")
+            T.text(surf, T.body(12), hint[0], (card.x + 440, ay + 70), T.MUTED, "midleft")
+            T.text(surf, T.body(12), hint[1], (card.x + 440, ay + 86), T.MUTED, "midleft")
         if cel:
             T.text(surf, T.body(15), "You are", (card.x + 16, ay + 78), T.TEXT, "midleft")
             self.chips(surf, pygame.Rect(card.x + 96, ay + 56, 330, 44), [False, True], bool(c.get("untargeted")),
