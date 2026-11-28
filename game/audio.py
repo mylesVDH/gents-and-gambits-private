@@ -152,6 +152,13 @@ SFX = {
     "br_swish": [dict(wave="noise", vol=0.12, d=6, lp=0.25), dict(wave="sine", f0=500, f1=900, vol=0.03, d=7)],
     "br_creak": [dict(wave="saw", f0=95, f1=70, vol=0.12, d=1.5, vib=0.25, lp=0.2)],
     "br_baton": [dict(wave="noise", vol=0.08, d=12, lp=0.7), dict(wave="tri", f0=1046, f1=1046, vol=0.07, d=6)],
+    "br_kick": [dict(wave="sine", f0=150, f1=45, vol=0.3, d=12), dict(wave="noise", vol=0.06, d=40, lp=0.3)],
+    "br_snare": [dict(wave="noise", vol=0.16, d=20, lp=0.75), dict(wave="tri", f0=230, f1=180, vol=0.06, d=22)],
+    "br_crash": [dict(wave="noise", vol=0.2, d=2.6, lp=0.95), dict(wave="sine", f0=3200, f1=3100, vol=0.03, d=3)],
+    "br_trumpet": [dict(wave="saw", f0=523, f1=523, vol=0.07, d=3.5, lp=0.35, a=0.02, vib=0.02),
+                   dict(wave="saw", f0=1046, f1=1046, vol=0.025, d=4, lp=0.3, a=0.02)],
+    "br_bass": [dict(wave="saw", f0=55, f1=55, vol=0.14, d=3.5, lp=0.12), dict(wave="sine", f0=110, f1=110, vol=0.1,
+                                                                              d=3.5)],
     "join": [dict(wave="tri", f0=523, f1=523, vol=0.18, d=4), dict(wave="tri", f0=784, f1=784, vol=0.18, d=4,
                                                                    delay=0.08)],
     "leave": [dict(wave="tri", f0=784, f1=784, vol=0.18, d=4), dict(wave="tri", f0=523, f1=523, vol=0.18, d=4,
@@ -159,9 +166,10 @@ SFX = {
 }
 SFX_DUR = {"item": 0.6, "boss": 1.4, "explode": 0.6, "downed": 0.9, "revive": 0.7, "achievement": 0.9,
            "portal": 1.0, "blank": 0.6, "slots": 0.4, "br_organ": 0.9, "br_ding": 0.9, "br_chime": 0.7,
-           "br_creak": 0.8, "hurt": 0.3, "kill": 0.25, "door": 0.35}
+           "br_creak": 0.8, "hurt": 0.3, "kill": 0.25, "door": 0.35, "br_crash": 0.8, "br_trumpet": 0.5,
+           "br_bass": 0.6}
 SFX_VARIANTS = {"shoot": 3, "hit": 3, "kill": 3, "enemy_shot": 2, "coin": 2, "explode": 2, "hurt": 2,
-                "br_pluck": 5, "br_pipe": 3, "br_tick": 2}
+                "br_pluck": 5, "br_pipe": 3, "br_tick": 2, "br_snare": 3}
 
 
 # =========================================================================== music

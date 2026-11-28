@@ -1,18 +1,25 @@
-"""The Ball Room's own enemies (floor 6): a baroque ball where the music is the threat.
+"""The Ball Room's enemies (floor 6): the Musical Gents, a band playing along with the floor's Bach piece.
 
-Everything keeps time with the floor's Bach piece (76 bpm, BEAT below):
-  Waltzers       a dancing couple circling you in 3/4; every bar's ONE throws a ring of rose petals
-  Harpsichordist plays a two-voice invention: two streams of notes in contrary motion around you
-  Organist       a pipe organ; organ pipes erupt in a row toward you (a fugue: a second voice answers), or in a
-                 chord around you
-  Chandelier     hangs over you, creaks, crashes down; its crystals fly out and come back
-  Masquerader    vanishes, its mask shows where it will reappear beside you, then a fan slash
-  Metronome      fires on every tick of its pendulum and speeds up (accelerando) until it rings a bell
-  Maestro        conducts: on every downbeat nearby enemies speed up; between, a crescendo of growing notes
+Everything keeps time with the music (76 bpm, BEAT below):
+  Drummer Thierry        sticks left and right on every beat, a kick ring every bar, speeds up into a drum roll
+                         (a spiral) and a cymbal crash (a ring of shards)
+  Eastell Ballet         dances round you in 3/4 (a petal ring on every bar's ONE), pirouettes (a petal spiral), then
+                         a grand jete: a leap at you along a shown line
+  Harpnoud van Breukelen a two-voice glissando (two streams of notes in contrary motion), then strums every string at
+                         once: a fan of notes that sweeps across you
+  Keyboard van Es        keys light up in a row toward you (sound columns from the floor), answered from another
+                         angle, or a chord all around you
+  Mika Bass              a walking bass line of big slow notes, then the drop: a red circle, a shockwave and a ring of
+                         notes that fly out and come back
+  Mozart Braas           conducts: on every downbeat nearby gents play faster; between, a crescendo of growing notes;
+                         every fourth bar a slow ring
+  Myles van der Pianist  strafes round you playing three-note chords on the beat; every bar an arpeggio that sweeps
+                         across you
+  Trumpeng               aims (a gold line), blares a long stream of notes that slowly follows you, then a fanfare of
+                         three fans
 
-They are drawn in code (make_sprite, used by Assets for "Ballroom/..." keys) so they need no image files. Their
-draw functions only read fields that netsync sends (state, st, lock_ang, jump_to, alpha, ...), so co-op clients
-see the same telegraphs.
+Their draw functions only read fields that netsync sends (state, st, lock_ang, jump_to, alpha, ...), so co-op
+clients see the same telegraphs. Sprites: assets/sprites/Musical/.
 """
 import math
 import random
@@ -27,9 +34,19 @@ GOLD = (236, 190, 80)
 GOLD_DARK = (130, 92, 30)
 IVORY = (250, 240, 214)
 ROSE = (232, 52, 82)
+PINK = (255, 140, 200)
 VIOLET = (170, 110, 255)
 CRYSTAL = (190, 235, 255)
+BRASS = (255, 200, 70)
 INK = (24, 16, 20)
+# bullet colours: saturated, readable on both the cream and the black squares
+RED = (235, 40, 70)
+HOTPINK = (255, 60, 170)
+ROYAL = (60, 100, 255)
+AMBER = (245, 160, 20)
+PURPLE = (150, 70, 245)
+TEAL = (0, 185, 170)
+ORANGE = (255, 120, 20)
 
 
 def extreme(run):
@@ -55,49 +72,170 @@ def _clamp_room(p, m=40):
     return V(max(ROOM.left + m, min(ROOM.right - m, p.x)), max(ROOM.top + m, min(ROOM.bottom - m, p.y)))
 
 
-# =============================================================================== Waltzers
-def ai_waltz(self, dt, run):
-    """Circle the target in wide, breathing loops; a surge and a petal ring on every bar's ONE (3/4 time)."""
-    if _init(self, beat=0, bt=random.uniform(0.1, BEAT), orbit=random.choice((-1, 1)),
-             wr=random.uniform(150, 230), surge=0.0):
-        self.state = "dance"
-    self.bt -= dt
+def _orbit(self, dt, radius, side, rate=4.5, surge=0.0):
+    """Circle the target at about `radius` px."""
+    tgt = V(self.tpos())
+    d = self.pos - tgt
+    ang = math.atan2(d.y, d.x) + side * 0.75
+    goal = tgt + vec_from_angle(ang, radius)
+    want = goal - self.pos
+    if want.length() > 1:
+        sp = self.speed * (1.0 + 0.9 * surge)
+        self.steer(want.normalize() * min(sp, want.length() * 3), dt, rate)
+
+
+# =============================================================================== Drummer Thierry
+def ai_drums(self, dt, run):
+    if _init(self, bpm=76.0, ph=0.0, beat=0, base=self.aim(), stick=1, k=0):
+        self.state, self.st = "groove", 0.0
+    self.vel *= 0
+    self.st -= dt
+    if self.state == "roll":  # the drum roll: a fast spiral
+        self.lock_ang += 9.0 * dt
+        if self.st <= 0:
+            self.st += 0.06
+            self.k += 1
+            self.shoot(self.lock_ang, 205, size=8, color=RED, kind="note")
+            if extreme(run):
+                self.shoot(self.lock_ang + math.pi, 205, size=8, color=RED, kind="note")
+            run.sound.play("br_snare", 0.03, self.pos)
+            if self.k >= 14:
+                n = 18 if extreme(run) else 14  # the cymbal crash
+                off = random.uniform(0, TAU)
+                for i in range(n):
+                    self.shoot(off + TAU * i / n, 225, size=9, color=AMBER, kind="shard")
+                run.fx.ring(self.pos, 120, BRASS, 0.4)
+                run.fx.add_shake(5)
+                run.sound.play("br_crash", 0.1, self.pos)
+                self.state, self.st, self.bpm = "rest", 1.4, 76.0
+        return
+    if self.state == "rest":
+        if self.st <= 0:
+            self.state = "groove"
+        return
+    self.base = _turn(self.base, self.aim(), 1.2 * dt)
+    self.ph += dt * self.bpm / 60
+    if self.ph >= 1.0:  # a beat
+        self.ph -= 1.0
+        self.beat += 1
+        self.stick *= -1
+        self.lock_ang = self.base + self.stick * 0.32
+        self.shoot(self.lock_ang, 250, size=8, color=RED, kind="note")
+        run.sound.play("br_snare", 0.03, self.pos)
+        if self.beat % 4 == 1:  # the kick: a small ring
+            n = 10 if extreme(run) else 8
+            for i in range(n):
+                self.shoot(self.beat * 0.37 + TAU * i / n, 150, size=8, color=(170, 30, 40), kind="note")
+            run.sound.play("br_kick", 0.06, self.pos)
+    self.bpm += 8.0 * dt  # speeding up...
+    if self.bpm >= 160:  # ...into a roll
+        self.state, self.st, self.k = "roll", 0.0, 0
+        self.lock_ang = self.base
+
+
+def draw_drums(self, surf, off, assets):
+    x, y = self.pos.x + off[0], self.pos.y + off[1]
+    _body(self, surf, off, assets, flip=False, shake=2.0 if self.state == "roll" else 0)
+    # two sticks over the kit: the one that just hit is down
+    t = pygame.time.get_ticks() / 1000
+    fast = self.state == "roll"
+    for side in (-1, 1):
+        up = (int(t * (14 if fast else 3)) + (side > 0)) % 2
+        hx, hy = x + side * self.height * 0.28, y - self.height * 0.62
+        tip = (hx + side * 10, hy - (22 if up else 6))
+        pygame.draw.line(surf, INK, (hx, hy), tip, 5)
+        pygame.draw.line(surf, (235, 215, 170), (hx, hy), tip, 3)
+
+
+# =============================================================================== Eastell Ballet
+B_PLIE, B_LEAP = 0.45, 0.32
+
+
+def ai_ballet(self, dt, run):
+    if _init(self, beat=0, bt=random.uniform(0.1, BEAT), side=random.choice((-1, 1)), surge=0.0,
+             jump_from=V(self.pos)):
+        self.state, self.st = "dance", 0.0
+    self.st -= dt
     self.surge = max(0.0, self.surge - dt * 1.6)
+    if self.state == "spin":  # pirouette: a two-armed petal spiral
+        self.vel *= 0.85
+        self.lock_ang += 7.5 * dt
+        self.bt -= dt
+        if self.bt <= 0:
+            self.bt += 0.08
+            for a in (0, math.pi):
+                self.shoot(self.lock_ang + a, 185, size=8, color=HOTPINK, kind="petal")
+            if extreme(run):
+                self.shoot(self.lock_ang + math.pi / 2, 185, size=8, color=HOTPINK, kind="petal")
+        if self.st <= 0:  # then the grand jete: the line shows where she lands
+            p = run.target_player(self.pos)
+            c = V(p.pos) if p is not None else V(ROOM.center)
+            self.jump_to = _clamp_room(c + (c - self.pos).normalize() * 60 if c != self.pos else c, 50)
+            self.jump_from = V(self.pos)
+            self.state, self.st = "plie", B_PLIE
+            run.sound.play("br_swish", 0.08, self.pos)
+        return
+    if self.state == "plie":
+        self.vel *= 0.6
+        if self.st <= 0:
+            self.state, self.st = "leap", B_LEAP
+        return
+    if self.state == "leap":
+        k = 1 - max(0.0, self.st) / B_LEAP
+        self.vel = V()
+        self.pos = self.jump_from.lerp(self.jump_to, min(1.0, k))
+        if self.st <= 0:
+            n = 10 if extreme(run) else 8  # she lands: a petal ring
+            for i in range(n):
+                self.shoot(TAU * i / n, 170, size=8, color=RED, kind="petal")
+            self.state, self.st, self.bt = "dance", 0.0, BEAT
+        return
+    # dancing round you in 3/4
+    self.bt -= dt
     if self.bt <= 0:
         self.bt += BEAT
         self.beat += 1
         if self.beat % 3 == 1:  # ONE - two - three
             self.surge = 1.0
-            big = self.beat % 12 == 1
-            n = (12 if big else 7) + (3 if extreme(run) else 0)
-            off = self.beat * 0.41
+            n = 6 + (2 if extreme(run) else 0)
             for i in range(n):
-                self.shoot(off + TAU * i / n, 150 if big else 175, size=7, color=ROSE, kind="petal")
-            run.sound.play("br_swish", 0.08, self.pos)
+                self.shoot(self.beat * 0.41 + TAU * i / n, 165, size=8, color=HOTPINK, kind="petal")
+            run.sound.play("br_swish", 0.06, self.pos)
+        if self.beat % 12 == 0:  # every fourth bar: pirouette
+            self.state, self.st, self.bt = "spin", 1.1, 0.0
+            self.lock_ang = random.uniform(0, TAU)
+            return
         if self.beat % 24 == 0:
-            self.orbit *= -1
-    tgt = V(self.tpos())
-    d = self.pos - tgt
-    ang = math.atan2(d.y, d.x) + self.orbit * 0.75
-    goal = tgt + vec_from_angle(ang, self.wr + 60 * math.sin(self.t * 0.8))
-    want = goal - self.pos
-    if want.length() > 1:
-        sp = self.speed * (1.0 + 0.9 * self.surge)
-        self.steer(want.normalize() * min(sp, want.length() * 3), dt, 4.5)
+            self.side *= -1
+    _orbit(self, dt, 190 + 50 * math.sin(self.t * 0.8), self.side, 4.5, self.surge)
 
 
-def draw_waltz(self, surf, off, assets):
-    t = getattr(self, "t", pygame.time.get_ticks() / 1000)
-    sway = 14 * math.sin(t * math.pi / (BEAT * 1.5))  # one sway per 3/4 bar
-    _body(self, surf, off, assets, angle=sway, bob=3 * abs(math.sin(t * math.pi / BEAT)))
+def draw_ballet(self, surf, off, assets):
+    t = pygame.time.get_ticks() / 1000
+    if self.state == "plie":  # where the leap lands
+        x, y = self.pos.x + off[0], self.pos.y + off[1]
+        jx, jy = self.jump_to.x + off[0], self.jump_to.y + off[1]
+        pygame.draw.line(surf, INK, (x, y), (jx, jy), 4)
+        pygame.draw.line(surf, HOTPINK, (x, y), (jx, jy), 2)
+        k = 1 - max(0.0, self.st) / B_PLIE
+        pygame.draw.circle(surf, INK, (int(jx), int(jy)), int(36 - 14 * k), 4)
+        pygame.draw.circle(surf, HOTPINK, (int(jx), int(jy)), int(36 - 14 * k), 2)
+    if self.state == "spin":
+        _body(self, surf, off, assets, flip=int(t * 14) % 2 == 0, bob=4 * abs(math.sin(t * 9)))
+    elif self.state == "leap":
+        k = 1 - max(0.0, self.st) / B_LEAP
+        _body(self, surf, off, assets, lift=60 * math.sin(math.pi * min(1.0, k)), angle=-12 * self.facing)
+    else:
+        sway = 10 * math.sin(t * math.pi / (BEAT * 1.5))
+        _body(self, surf, off, assets, angle=sway, bob=3 * abs(math.sin(t * math.pi / BEAT)))
 
 
-# =============================================================================== Harpsichordist
-# 16 sixteenths: stepwise up and down like an invention; the two voices mirror each other (contrary motion)
+# =============================================================================== Harpnoud van Breukelen
+# 16 notes, stepwise up and down; the two voices mirror each other (contrary motion)
 SCALE = [0, 1, 2, 3, 4, 3, 2, 1, 0, -1, -2, -1, 0, 2, 4, 2]
 
 
-def ai_harpsi(self, dt, run):
+def ai_harp(self, dt, run):
     if _init(self, k=0):
         self.state, self.st = "move", random.uniform(0.6, 1.4)
     self.st -= dt
@@ -111,38 +249,53 @@ def ai_harpsi(self, dt, run):
         self.vel *= 0.8
         if self.st <= 0:
             self.state, self.st, self.k = "play", 0.0, 0
-    elif self.state == "play":
+    elif self.state == "play":  # the glissando: two voices
         self.vel *= 0.8
-        self.lock_ang = _turn(self.lock_ang, self.aim(), 0.7 * dt)  # the melody follows you, slowly
+        self.lock_ang = _turn(self.lock_ang, self.aim(), 0.7 * dt)
         if self.st <= 0:
             self.st += 0.12 if extreme(run) else 0.15
             s = SCALE[self.k % len(SCALE)] * math.radians(8)
-            self.shoot(self.lock_ang + 0.1 + s, 235, size=7, color=GOLD, kind="note")
-            self.shoot(self.lock_ang - 0.1 - s, 235, size=7, color=IVORY, kind="note")
+            self.shoot(self.lock_ang + 0.1 + s, 235, size=8, color=AMBER, kind="note")
+            self.shoot(self.lock_ang - 0.1 - s, 235, size=8, color=ROYAL, kind="note")
             run.sound.play("br_pluck", 0.05, self.pos)
             self.k += 1
-            if self.k >= (24 if extreme(run) else 16):
-                self.state, self.st = "rest", 0.9
+            if self.k >= (20 if extreme(run) else 14):
+                self.state, self.st, self.k = "strum", 0.35, 0
+                self.lock_ang = self.aim()
+    elif self.state == "strum":  # every string at once, swept across you
+        self.vel *= 0.8
+        if self.st <= 0:
+            self.st += 0.035
+            n = 11 if extreme(run) else 9
+            a = self.lock_ang - 0.7 + 1.4 * self.k / (n - 1)
+            self.shoot(a, 270, size=8, color=AMBER, kind="note")
+            self.k += 1
+            if self.k >= n:
+                run.sound.play("br_pluck", 0.08, self.pos)
+                self.state, self.st = "rest", 1.0
     else:  # rest
         self.steer(self.keep_range(280, 430), dt, 4)
         if self.st <= 0:
             self.state, self.st = "move", random.uniform(0.9, 1.5)
 
 
-def draw_harpsi(self, surf, off, assets):
+def draw_harp(self, surf, off, assets):
     x, y = self.pos.x + off[0], self.pos.y + off[1]
-    if self.state == "ready":  # the phrase's direction
-        end = self.pos + vec_from_angle(self.lock_ang, 150)
-        pygame.draw.line(surf, GOLD, (x, y - 10), (end.x + off[0], end.y + off[1]), 2)
+    if self.state in ("ready", "strum"):  # the direction of the phrase / the strum
+        for s in ((-0.7, 0.7) if self.state == "strum" else (0,)):
+            end = self.pos + vec_from_angle(self.lock_ang + s, 150)
+            pygame.draw.line(surf, INK, (x, y - 10), (end.x + off[0], end.y + off[1]), 4)
+            pygame.draw.line(surf, AMBER, (x, y - 10), (end.x + off[0], end.y + off[1]), 2)
     _body(self, surf, off, assets, shake=1.5 if self.state == "ready" else 0)
-    if self.state == "play":  # keys lighting up as it plays
+    if self.state in ("play", "strum"):  # strings shimmering
         t = pygame.time.get_ticks() / 1000
         for i in range(5):
-            if int(t * 12 + i * 3) % 4 == 0:
-                pygame.draw.circle(surf, GOLD, (int(x - 18 + i * 9), int(y - self.height * 0.25)), 3)
+            if int(t * 14 + i * 3) % 3 == 0:
+                sx = x - self.height * 0.22 + i * 5
+                pygame.draw.line(surf, (255, 240, 190), (sx, y - self.height * 0.75), (sx, y - self.height * 0.2), 1)
 
 
-# =============================================================================== Organist
+# =============================================================================== Keyboard van Es
 def _pipe(run, self, pos, fuse, radius=40):
     from .entities import Hazard
     if not ROOM.inflate(-16, -16).collidepoint(pos):
@@ -151,12 +304,14 @@ def _pipe(run, self, pos, fuse, radius=40):
 
 
 def organ_line(self, run, ang):
+    """A scale: sound columns rise from the floor one after another toward you."""
     for i in range(1, 10):
         _pipe(run, self, self.pos + vec_from_angle(ang, 40 + 78 * i), 0.75 + 0.09 * i)
     run.sound.play("br_organ", 0.1, self.pos)
 
 
 def organ_chord(self, run):
+    """A chord: columns all around you at once, then an outer ring."""
     c = V(self.tpos())
     _pipe(run, self, c, 1.05, 50)
     for i in range(6):
@@ -166,7 +321,7 @@ def organ_chord(self, run):
     run.sound.play("br_organ", 0.1, self.pos)
 
 
-def ai_organ(self, dt, run):
+def ai_keys(self, dt, run):
     if _init(self, n=0, voices=0):
         self.state, self.st = "idle", random.uniform(1.0, 2.0)
     self.vel *= 0
@@ -178,7 +333,7 @@ def ai_organ(self, dt, run):
         if self.n % 3 == 0:
             self.organ_chord(run)
             self.state, self.st = "chord", 1.8
-        else:  # a fugue: the subject, then the answer(s) from another angle
+        else:  # a scale toward you, then answered from another angle
             self.lock_ang = self.aim(0.3)
             self.organ_line(run, self.lock_ang)
             self.voices = 2 if extreme(run) else 1
@@ -192,18 +347,18 @@ def ai_organ(self, dt, run):
         self.state, self.st = "idle", random.uniform(1.5, 2.1)
 
 
-def draw_organ(self, surf, off, assets):
+def draw_keys(self, surf, off, assets):
     on = self.state in ("fugue", "chord")
-    _body(self, surf, off, assets, shake=1.2 if on else 0)
-    if on:  # the pipes glow while it plays
+    _body(self, surf, off, assets, flip=False, shake=1.2 if on else 0)
+    if on:  # the keys glow while it plays
         x, y = self.pos.x + off[0], self.pos.y + off[1]
-        glow = pygame.Surface((90, 60), pygame.SRCALPHA)
-        pygame.draw.ellipse(glow, (255, 210, 120, 70), glow.get_rect())
-        surf.blit(glow, glow.get_rect(center=(x, y - self.height * 0.55)))
+        glow = pygame.Surface((96, 40), pygame.SRCALPHA)
+        pygame.draw.ellipse(glow, (255, 210, 120, 80), glow.get_rect())
+        surf.blit(glow, glow.get_rect(center=(x, y - self.height * 0.45)))
 
 
 def draw_pipe_hazard(h, surf, off):
-    """Telegraph of an organ pipe (Hazard kind 'pipe'): a gold ring filling up and a pipe rising out of the floor."""
+    """Telegraph of a sound column (Hazard kind 'pipe'): a gold ring filling up and a column rising out of the floor."""
     x, y = int(h.pos.x + off[0]), int(h.pos.y + off[1])
     k = max(0.0, min(1.0, 1 - h.fuse / max(0.01, h.life)))
     r = int(h.radius)
@@ -217,11 +372,11 @@ def draw_pipe_hazard(h, surf, off):
     pygame.draw.rect(surf, GOLD_DARK, pipe.inflate(4, 2))
     pygame.draw.rect(surf, GOLD, pipe)
     pygame.draw.line(surf, (255, 240, 190), (pipe.left + 3, pipe.top + 2), (pipe.left + 3, pipe.bottom - 2), 2)
-    pygame.draw.ellipse(surf, INK, (pipe.left + 2, pipe.bottom - 16, 10, 6))  # the mouth
+    pygame.draw.ellipse(surf, INK, (pipe.left + 2, pipe.bottom - 16, 10, 6))
 
 
 def pipe_blast(h, run):
-    """An organ pipe sounds: a column of light that hurts anyone standing on it."""
+    """A sound column goes off: it hurts anyone standing on it."""
     run.fx.ring(h.pos, h.radius, GOLD, 0.3)
     run.fx.burst(h.pos, (255, 226, 150), 8, h.radius * 2.5, 0.35, 4)
     run.sound.play("br_pipe", 0.07, h.pos)
@@ -230,174 +385,71 @@ def pipe_blast(h, run):
             p.hurt(h.burst, run)
 
 
-# =============================================================================== Chandelier
-CH_HOVER, CH_CREAK, CH_DROP, CH_DOWN, CH_RISE = 2.4, 0.85, 0.22, 1.5, 0.6
+# =============================================================================== Mika Bass
+BASS_R, BASS_TUNE = 110, 0.8
 
 
-def ai_chandelier(self, dt, run):
-    if _init(self):
-        self.state, self.st = "hover", random.uniform(1.2, 2.2)
+def ai_bass(self, dt, run):
+    if _init(self, k=0, bt=BEAT):
+        self.state, self.st = "walk", 0.0
     self.st -= dt
-    if self.state == "hover":
+    if self.state == "walk":  # a walking bass line: four big slow notes
         want = V(self.tpos()) - self.pos
-        if want.length() > 4:
-            self.steer(want.normalize() * min(self.speed, want.length() * 2.5), dt, 3)
+        if want.length() > 120:
+            self.steer(want.normalize() * self.speed, dt, 3)
+        else:
+            self.vel *= 0.9
+        self.bt -= dt
+        if self.bt <= 0:
+            self.bt += BEAT
+            self.k += 1
+            self.shoot(self.aim(0.3, 150) + random.uniform(-0.12, 0.12), 150, size=11, color=PURPLE, kind="note",
+                       dmg=self.dmg * 0.8)
+            run.sound.play("br_bass", 0.06, self.pos)
+            if self.k % 4 == 0:
+                self.state, self.st = "tune", BASS_TUNE
+                run.sound.play("br_creak", 0.1, self.pos)
+    elif self.state == "tune":  # the drop is coming: red circle round him
+        self.vel *= 0.8
         if self.st <= 0:
-            self.state, self.st = "creak", CH_CREAK
-            run.sound.play("br_creak", 0.1, self.pos)
-    elif self.state == "creak":
+            self.bass_drop(run)
+            self.state, self.st = "rest", 1.2
+    else:  # rest
         self.vel *= 0.85
         if self.st <= 0:
-            self.state, self.st = "drop", CH_DROP
-            self.vel = V()
-    elif self.state == "drop":
-        if self.st <= 0:
-            self.chandelier_crash(run)
-            self.state, self.st = "down", CH_DOWN
-    elif self.state == "down":
-        self.vel *= 0.5
-        if self.st <= 0:
-            self.state, self.st = "rise", CH_RISE
-    else:  # rise
-        if self.st <= 0:
-            self.state, self.st = "hover", random.uniform(CH_HOVER - 0.5, CH_HOVER + 0.5)
+            self.state, self.bt = "walk", BEAT
 
 
-def chandelier_crash(self, run):
+def bass_drop(self, run):
     for p in run.alive_players():
-        if p.pos.distance_to(self.pos) < 92 + p.radius:
+        if p.pos.distance_to(self.pos) < BASS_R + p.radius:
             p.hurt(self.dmg, run)
-    n = 14 if extreme(run) else 10
+    n = 14 if extreme(run) else 11
     off = random.uniform(0, TAU)
     for i in range(n):
-        b = self.shoot(off + TAU * i / n, 270, size=7, color=CRYSTAL, kind="shard", dmg=self.dmg * 0.55)
-        b.rev = 0.6  # the crystals fly back to it
-    run.fx.ring(self.pos, 92, CRYSTAL, 0.4)
-    run.fx.burst(self.pos, CRYSTAL, 22, 320, 0.5, 4)
-    run.fx.add_shake(8)
-    run.sound.play("br_chime", 0.1, self.pos)
+        b = self.shoot(off + TAU * i / n, 240, size=9, color=PURPLE, kind="note", dmg=self.dmg * 0.6)
+        b.rev = 0.7  # the notes come back to him
+    run.fx.ring(self.pos, BASS_R, VIOLET, 0.45)
+    run.fx.add_shake(7)
+    run.sound.play("br_kick", 0.1, self.pos)
+    run.sound.play("br_bass", 0.1, self.pos)
 
 
-def _ch_height(self):
-    """0 = on the floor, 1 = hanging up high (drawn bigger: closer to the camera)."""
-    st = max(0.0, self.st)
-    return {"hover": 1.0, "creak": 1.0, "drop": st / CH_DROP, "down": 0.0,
-            "rise": 1 - st / CH_RISE}.get(self.state, 1.0)
-
-
-def draw_chandelier(self, surf, off, assets):
+def draw_bass(self, surf, off, assets):
     x, y = self.pos.x + off[0], self.pos.y + off[1]
-    h = _ch_height(self)
-    # its shadow / landing zone on the floor
-    rad = 92
-    s = pygame.Surface((rad * 2, rad * 2), pygame.SRCALPHA)
-    a = 60 + int(80 * (1 - h)) if self.state != "creak" else 150
-    col = (255, 70, 80, a) if self.state in ("creak", "drop") else (0, 0, 0, a)
-    pygame.draw.circle(s, col, (rad, rad), int(rad * (0.55 + 0.45 * (1 - h)) if self.state != "creak" else rad))
-    if self.state == "creak":
-        k = 1 - max(0.0, self.st) / CH_CREAK
-        pygame.draw.circle(s, (255, 90, 90, 220), (rad, rad), max(4, int(rad * (1 - k))), 3)
-    surf.blit(s, (x - rad, y - rad))
+    if self.state == "tune":
+        k = 1 - max(0.0, self.st) / BASS_TUNE
+        s = pygame.Surface((BASS_R * 2, BASS_R * 2), pygame.SRCALPHA)
+        pygame.draw.circle(s, (255, 70, 90, 70 + int(70 * k)), (BASS_R, BASS_R), BASS_R)
+        pygame.draw.circle(s, (255, 90, 90, 230), (BASS_R, BASS_R), max(4, int(BASS_R * (1 - k))), 3)
+        surf.blit(s, (x - BASS_R, y - BASS_R))
     t = pygame.time.get_ticks() / 1000
-    sway = 6 * math.sin(t * 2.2) * h + (random.uniform(-4, 4) if self.state == "creak" else 0)
-    _body(self, surf, off, assets, angle=sway, scale=1.0 + 0.55 * h, lift=26 * h, shadow=False)
+    _body(self, surf, off, assets, angle=4 * math.sin(t * math.pi / BEAT),
+          shake=2.5 if self.state == "tune" else 0)
 
 
-# =============================================================================== Masquerader
-M_VANISH, M_HIDDEN, M_APPEAR = 0.3, 0.6, 0.28
-
-
-def ai_masque(self, dt, run):
-    if _init(self):
-        self.state, self.st = "glide", random.uniform(0.8, 1.6)
-    self.st -= dt
-    if self.state == "glide":
-        self.steer(self.keep_range(170, 290), dt, 5)
-        if self.st <= 0:
-            self.state, self.st = "vanish", M_VANISH
-            run.sound.play("br_swish", 0.08, self.pos)
-    elif self.state == "vanish":
-        self.vel *= 0.8
-        self.alpha = int(255 * max(0.0, self.st) / M_VANISH)
-        if self.st <= 0:
-            p = run.target_player(self.pos)
-            c = V(p.pos) if p is not None else V(ROOM.center)
-            mv = V(p.vel) if p is not None and p.vel.length() > 20 else vec_from_angle(random.uniform(0, TAU), 1)
-            side = V(-mv.y, mv.x).normalize() * random.choice((-1, 1))
-            self.jump_to = _clamp_room(c + side * 130 + mv.normalize() * 40, 50)
-            self.state, self.st = "hidden", M_HIDDEN * (0.75 if extreme(run) else 1)
-            self.alpha, self.invuln, self.vel = 0, True, V()
-    elif self.state == "hidden":
-        if self.st <= 0:
-            self.pos = V(self.jump_to)
-            self.state, self.st, self.invuln = "appear", M_APPEAR, False
-    elif self.state == "appear":
-        self.alpha = int(255 * (1 - max(0.0, self.st) / M_APPEAR))
-        if self.st <= 0:
-            self.alpha = 255
-            n = 7 if extreme(run) else 5
-            self.fan(n, 70, 250, color=VIOLET, kind="petal")
-            run.sound.play("br_swish", 0.05, self.pos)
-            self.state, self.st = "glide", random.uniform(1.3, 2.0)
-
-
-def draw_masque(self, surf, off, assets):
-    if self.state == "hidden":  # where it will reappear: its mask, fading in
-        jx, jy = self.jump_to.x + off[0], self.jump_to.y + off[1]
-        k = 1 - max(0.0, self.st) / M_HIDDEN
-        img = assets.get(self.sprite, int(self.height * 0.9)).copy()
-        img.set_alpha(int(40 + 150 * k))
-        surf.blit(img, img.get_rect(center=(jx, jy - self.height * 0.3)))
-        pygame.draw.circle(surf, VIOLET, (int(jx), int(jy)), int(34 - 14 * k), 2)
-        return
-    if self.alpha <= 0:
-        return
-    t = pygame.time.get_ticks() / 1000
-    _body(self, surf, off, assets, angle=8 * math.sin(t * 3), bob=4 * math.sin(t * 2.5), alpha=self.alpha)
-
-
-# =============================================================================== Metronome
-def ai_metronome(self, dt, run):
-    if _init(self, bpm=76.0, ph=0.0, base=self.aim()):
-        self.state = "tick"
-    self.vel *= 0
-    if self.state == "ding":
-        self.st -= dt
-        self.lock_ang = self.base
-        if self.st <= 0:
-            self.state, self.bpm = "tick", 76.0
-        return
-    self.base = _turn(self.base, self.aim(), 1.0 * dt)
-    prev = self.ph
-    self.ph += dt * self.bpm / 60 * (math.pi / 2)  # a tick every quarter swing: left, middle, right, middle
-    amp = math.radians(55)
-    self.lock_ang = self.base + amp * math.sin(self.ph)
-    if int(self.ph / (math.pi / 2)) != int(prev / (math.pi / 2)):
-        self.shoot(self.lock_ang, 255, size=7, color=(200, 150, 90), kind="note")
-        if extreme(run):
-            self.shoot(self.lock_ang + math.pi, 220, size=6, color=(200, 150, 90), kind="note")
-        run.sound.play("br_tick", 0.03, self.pos)
-    self.bpm += 7.5 * dt  # accelerando
-    if self.bpm >= 172:
-        self.ring(14, 185, offset=self.base, size=8, color=GOLD, kind="note")
-        run.sound.play("br_ding", 0.1, self.pos)
-        self.state, self.st = "ding", 1.3
-
-
-def draw_metronome(self, surf, off, assets):
-    x, y = self.pos.x + off[0], self.pos.y + off[1]
-    _body(self, surf, off, assets, flip=False)
-    # the pendulum: swings on its pivot; its weight points where the next tick goes
-    pivot = (x, y - self.height * 0.18)
-    tip = (pivot[0] + math.cos(self.lock_ang) * self.height * 0.55, pivot[1] + math.sin(self.lock_ang) * self.height * 0.55)
-    pygame.draw.line(surf, INK, pivot, tip, 4)
-    pygame.draw.line(surf, (230, 220, 200), pivot, tip, 2)
-    pygame.draw.circle(surf, GOLD if self.state != "ding" else (255, 255, 255), (int(tip[0]), int(tip[1])), 6)
-    pygame.draw.circle(surf, INK, (int(tip[0]), int(tip[1])), 6, 1)
-
-
-# =============================================================================== Maestro
-def ai_maestro(self, dt, run):
+# =============================================================================== Mozart Braas
+def ai_mozart(self, dt, run):
     if _init(self, beat=0, bt=BEAT):
         self.state = "b1"
     self.steer(self.keep_range(250, 420), dt, 4)
@@ -408,34 +460,133 @@ def ai_maestro(self, dt, run):
     self.beat += 1
     b = self.beat % 4
     self.state = "b%d" % (b + 1)
-    if b == 0:  # the downbeat: everyone near him plays faster
-        n = 0
+    if b == 0:  # the downbeat: every gent near him plays faster
         for e in run.enemies:
             if e is not self and not e.dead and e.active and e.pos.distance_to(self.pos) < 420:
                 e.haste = max(getattr(e, "haste", 0), 2.8)
                 run.fx.burst(e.pos, GOLD, 4, 90, 0.3, 3)
-                n += 1
         run.fx.ring(self.pos, 70, GOLD, 0.35)
         run.sound.play("br_baton", 0.1, self.pos)
+        if self.beat % 16 == 0:  # every fourth bar: a slow ring (a requiem)
+            n = 12 if extreme(run) else 10
+            self.ring(n, 140, offset=random.uniform(0, TAU), size=9, color=ROYAL, kind="note")
     else:  # beats 2-4: a crescendo, every note bigger and harder
         size, mult = ((6, 0.8), (9, 1.0), (13, 1.35))[b - 1]
-        self.shoot(self.aim(0.4, 260), 230 + 25 * b, size=size, color=GOLD, kind="note", dmg=self.dmg * mult)
+        self.shoot(self.aim(0.4, 260), 230 + 25 * b, size=size + 2, color=RED, kind="note", dmg=self.dmg * mult)
         if extreme(run) and b == 3:
-            self.fan(3, 30, 280, size=8, color=GOLD, kind="note")
+            self.fan(3, 30, 280, size=9, color=RED, kind="note")
         run.sound.play("br_pluck", 0.05, self.pos)
 
 
-def draw_maestro(self, surf, off, assets):
+def draw_mozart(self, surf, off, assets):
     x, y = self.pos.x + off[0], self.pos.y + off[1]
-    _body(self, surf, off, assets)
+    t = pygame.time.get_ticks() / 1000
+    _body(self, surf, off, assets, bob=2 * abs(math.sin(t * math.pi / BEAT)))
     # the baton conducting a 4/4 pattern (down, left, right, up)
     pts = {"b1": (0.0, 0.2), "b2": (-0.6, 0.0), "b3": (0.6, 0.0), "b4": (0.1, -0.5)}
     dx, dy = pts.get(self.state, (0, 0))
-    hand = (x + self.height * 0.18 * (-1 if self.facing < 0 else 1), y - self.height * 0.62)
-    tip = (hand[0] + dx * 26, hand[1] + dy * 26 - 14)
+    hand = (x + self.height * 0.4 * (-1 if self.facing < 0 else 1), y - self.height * 0.35)
+    tip = (hand[0] + dx * 30, hand[1] + dy * 30 - 18)
+    pygame.draw.line(surf, INK, hand, tip, 4)
     pygame.draw.line(surf, (250, 250, 245), hand, tip, 2)
     if self.state == "b1":
-        pygame.draw.circle(surf, GOLD, (int(tip[0]), int(tip[1])), 4)
+        pygame.draw.circle(surf, GOLD, (int(tip[0]), int(tip[1])), 5)
+
+
+# =============================================================================== Myles van der Pianist
+def ai_pianist(self, dt, run):
+    if _init(self, beat=0, bt=random.uniform(0.2, BEAT), side=random.choice((-1, 1)), k=0):
+        self.state, self.st = "play", 0.0
+    self.st -= dt
+    if self.state == "arp":  # an arpeggio swept across you
+        self.vel *= 0.85
+        if self.st <= 0:
+            self.st += 0.05
+            n = 10 if extreme(run) else 8
+            a = self.lock_ang + self.side * (-0.9 + 1.8 * self.k / (n - 1))
+            self.shoot(a, 250, size=8, color=ROYAL, kind="note")
+            run.sound.play("br_pluck", 0.03, self.pos)
+            self.k += 1
+            if self.k >= n:
+                self.state, self.bt = "play", BEAT
+        return
+    _orbit(self, dt, 330, self.side, 3.5)
+    self.bt -= dt
+    if self.bt <= 0:
+        self.bt += BEAT
+        self.beat += 1
+        if self.beat % 4 == 0:  # every bar: an arpeggio
+            self.state, self.st, self.k = "arp", 0.25, 0
+            self.lock_ang = self.aim()
+            self.side *= -1
+        else:  # a three-note chord on the beat
+            self.fan(3, 24, 240, size=8, color=TEAL, kind="note")
+            run.sound.play("br_pluck", 0.04, self.pos)
+
+
+def draw_pianist(self, surf, off, assets):
+    x, y = self.pos.x + off[0], self.pos.y + off[1]
+    if self.state == "arp" and self.st > 0.06:  # the wind-up before the arpeggio: where it sweeps
+        for s in (-0.9, 0.9):
+            end = self.pos + vec_from_angle(self.lock_ang + s, 130)
+            pygame.draw.line(surf, INK, (x, y - 10), (end.x + off[0], end.y + off[1]), 3)
+            pygame.draw.line(surf, ROYAL, (x, y - 10), (end.x + off[0], end.y + off[1]), 1)
+    t = pygame.time.get_ticks() / 1000
+    _body(self, surf, off, assets, bob=3 * abs(math.sin(t * math.pi / BEAT)))
+    if self.state == "arp":  # keys lighting up
+        for i in range(6):
+            if int(t * 16 + i * 2) % 3 == 0:
+                pygame.draw.circle(surf, CRYSTAL, (int(x - 20 + i * 8), int(y - self.height * 0.08)), 3)
+
+
+# =============================================================================== Trumpeng
+T_AIM, T_BLARE = 0.6, 0.9
+
+
+def ai_trumpet(self, dt, run):
+    if _init(self, k=0):
+        self.state, self.st = "move", random.uniform(0.8, 1.6)
+    self.st -= dt
+    if self.state == "move":
+        self.steer(self.keep_range(300, 450), dt, 5)
+        if self.st <= 0:
+            self.state, self.st = "aim", T_AIM
+            self.lock_ang = self.aim()
+    elif self.state == "aim":  # the gold line: where the blare goes
+        self.vel *= 0.8
+        self.lock_ang = _turn(self.lock_ang, self.aim(), 1.5 * dt)
+        if self.st <= 0:
+            self.state, self.st, self.k = "blare", T_BLARE, 0
+            run.sound.play("br_trumpet", 0.08, self.pos)
+    elif self.state == "blare":  # a long stream of notes that slowly follows you
+        self.vel *= 0.8
+        self.lock_ang = _turn(self.lock_ang, self.aim(), 0.45 * dt)
+        self.k -= dt
+        if self.k <= 0:
+            self.k += 0.06 if extreme(run) else 0.075
+            self.shoot(self.lock_ang + random.uniform(-0.04, 0.04), 320, size=8, color=ORANGE, kind="note",
+                       dmg=self.dmg * 0.7)
+        if self.st <= 0:
+            self.state, self.st, self.k = "fanfare", 0.0, 0
+    elif self.state == "fanfare":  # three fans on the beat
+        self.vel *= 0.8
+        if self.st <= 0:
+            self.st += BEAT * 0.5
+            self.fan(5 if self.k < 2 else 7, 50 if self.k < 2 else 70, 260, size=8, color=ORANGE, kind="note")
+            run.sound.play("br_trumpet", 0.05, self.pos)
+            self.k += 1
+            if self.k >= 3:
+                self.state, self.st = "move", random.uniform(1.4, 2.2)
+
+
+def draw_trumpet(self, surf, off, assets):
+    x, y = self.pos.x + off[0], self.pos.y + off[1]
+    if self.state == "aim":
+        k = 1 - max(0.0, self.st) / T_AIM
+        end = self.pos + vec_from_angle(self.lock_ang, 260 + 200 * k)
+        pygame.draw.line(surf, INK, (x, y - self.height * 0.35), (end.x + off[0], end.y + off[1]), 3 + int(3 * k))
+        pygame.draw.line(surf, ORANGE, (x, y - self.height * 0.35), (end.x + off[0], end.y + off[1]), 1 + int(3 * k))
+    _body(self, surf, off, assets, shake=1.5 if self.state == "blare" else 0)
 
 
 # =============================================================================== shared drawing
@@ -473,6 +624,10 @@ def _body(self, surf, off, assets, angle=0.0, bob=0.0, scale=1.0, lift=0.0, alph
         bx, by = int(x - w / 2), int(rect.top - 8)
         pygame.draw.rect(surf, (20, 0, 0), (bx - 1, by - 1, w + 2, 6))
         pygame.draw.rect(surf, (230, 50, 60), (bx, by, int(w * max(0, self.hp) / self.max_hp), 4))
+        res = getattr(self, "resist", 0) or 0
+        if res >= 20:
+            from .enemies import draw_res_shield
+            draw_res_shield(surf, bx - 8, by + 2, 5, (255, 205, 90) if res >= 35 else (190, 200, 220))
         if getattr(self, "max_elite_shield", 0):
             pygame.draw.rect(surf, (120, 160, 255), (bx, by - 4, int(w * self.elite_shield / self.max_elite_shield), 3))
 
@@ -505,7 +660,7 @@ def draw_bullet(b, surf, x, y):
                (x + math.cos(ang + 1.9) * s * 0.8, y + math.sin(ang + 1.9) * s * 0.8),
                (x - math.cos(ang) * s * 1.2, y - math.sin(ang) * s * 1.2),
                (x + math.cos(ang - 1.9) * s * 0.8, y + math.sin(ang - 1.9) * s * 0.8)]
-        pygame.draw.polygon(surf, (40, 80, 110), pts)
+        pygame.draw.polygon(surf, INK, [(px + (px - x) * 0.25, py + (py - y) * 0.25) for px, py in pts])
         pygame.draw.polygon(surf, b.color, [((px + x) / 2 * 0.3 + px * 0.7, (py + y) / 2 * 0.3 + py * 0.7)
                                             for px, py in pts])
         pygame.draw.line(surf, (255, 255, 255), pts[0], pts[2], 1)
@@ -513,196 +668,31 @@ def draw_bullet(b, surf, x, y):
     return False
 
 
-# =============================================================================== sprites (drawn in code)
-def _person(s, cx, top, coat, wig=None, hair=(60, 40, 30), skin=(238, 205, 178), w=40, h=150):
-    """A small baroque figure: legs, tailcoat, white jabot, head with hair or a powdered wig."""
-    head_r = int(w * 0.33)
-    hy = top + head_r
-    body = pygame.Rect(0, 0, w, int(h * 0.46))
-    body.midtop = (cx, hy + head_r - 2)
-    leg_top = body.bottom - 4
-    for dx in (-w * 0.22, w * 0.22):  # legs
-        pygame.draw.rect(s, (20, 16, 22), (cx + dx - 6, leg_top, 12, top + h - leg_top))
-        pygame.draw.ellipse(s, (10, 8, 10), (cx + dx - 9, top + h - 8, 18, 9))
-    tails = [(body.left + 4, body.bottom - 6), (body.left - 4, body.bottom + 26), (cx - 2, body.bottom + 6),
-             (body.right + 4, body.bottom + 26), (body.right - 4, body.bottom - 6)]
-    pygame.draw.polygon(s, coat, tails)
-    pygame.draw.rect(s, coat, body, border_radius=10)
-    pygame.draw.rect(s, tuple(max(0, c - 30) for c in coat), body, 2, border_radius=10)
-    pygame.draw.polygon(s, (250, 248, 240), [(cx - 9, body.top + 2), (cx + 9, body.top + 2), (cx, body.top + 30)])
-    for k in range(3):
-        pygame.draw.circle(s, GOLD, (cx, body.top + 36 + k * 12), 2)
-    pygame.draw.circle(s, skin, (cx, hy), head_r)
-    if wig:
-        pygame.draw.circle(s, wig, (cx, hy - head_r * 0.35), int(head_r * 1.05))
-        for dx in (-1, 1):
-            for k in range(2):
-                pygame.draw.circle(s, wig, (int(cx + dx * head_r * 0.95), int(hy + k * head_r * 0.5)),
-                                   int(head_r * 0.42))
-        pygame.draw.ellipse(s, skin, (cx - head_r * 0.7, hy - head_r * 0.35, head_r * 1.4, head_r * 1.2))
-    else:
-        pygame.draw.ellipse(s, hair, (cx - head_r, hy - head_r - 2, head_r * 2, head_r * 1.15))
-    for dx in (-0.32, 0.32):
-        pygame.draw.circle(s, INK, (int(cx + dx * head_r), int(hy + head_r * 0.15)), 2)
-    return body
-
-
-def _spr_waltzers():
-    s = pygame.Surface((170, 210), pygame.SRCALPHA)
-    # the lady: a wide red gown
-    gown = [(98, 92), (138, 92), (166, 202), (70, 202)]
-    pygame.draw.polygon(s, (150, 18, 40), gown)
-    for k in range(5):
-        x0 = 82 + k * 18
-        pygame.draw.line(s, (110, 10, 30), (106 + k * 6, 96), (x0, 200), 2)
-    pygame.draw.polygon(s, ROSE, [(100, 60), (136, 60), (140, 96), (96, 96)])
-    pygame.draw.rect(s, GOLD, (96, 92, 44, 5))
-    pygame.draw.circle(s, (240, 208, 182), (118, 44), 15)
-    pygame.draw.circle(s, (92, 52, 28), (120, 30), 14)  # an updo
-    pygame.draw.circle(s, (92, 52, 28), (130, 22), 8)
-    pygame.draw.circle(s, GOLD, (128, 33), 3)
-    for dx in (-5, 5):
-        pygame.draw.circle(s, INK, (118 + dx, 46), 2)
-    # the gentleman
-    _person(s, 62, 18, (26, 22, 30), hair=(40, 26, 20), w=46, h=186)
-    # joined hands, raised
-    pygame.draw.line(s, (26, 22, 30), (80, 70), (96, 40), 7)
-    pygame.draw.line(s, ROSE, (104, 66), (96, 40), 6)
-    pygame.draw.circle(s, (240, 208, 182), (96, 38), 6)
-    return s
-
-
-def _spr_harpsichordist():
-    s = pygame.Surface((180, 190), pygame.SRCALPHA)
-    _person(s, 70, 4, (40, 70, 140), wig=(240, 238, 232), w=44, h=150)
-    # the harpsichord in front: a wing-shaped case on legs, lid open
-    case = [(18, 112), (172, 112), (172, 128), (120, 150), (18, 150)]
-    pygame.draw.polygon(s, (88, 36, 20), case)
-    pygame.draw.polygon(s, GOLD, case, 3)
-    pygame.draw.polygon(s, (60, 24, 14), [(30, 112), (160, 112), (150, 60)])  # the open lid
-    pygame.draw.polygon(s, GOLD, [(30, 112), (160, 112), (150, 60)], 2)
-    pygame.draw.rect(s, IVORY, (26, 118, 92, 14))
-    for i in range(12):
-        pygame.draw.line(s, INK, (26 + i * 7.6, 118), (26 + i * 7.6, 132), 1)
-        if i % 7 not in (2, 6):
-            pygame.draw.rect(s, INK, (30 + i * 7.6, 118, 4, 8))
-    for lx in (30, 160):
-        pygame.draw.rect(s, (60, 24, 14), (lx, 150, 8, 38))
-        pygame.draw.rect(s, GOLD, (lx, 182, 8, 6))
-    return s
-
-
-def _spr_organist():
-    s = pygame.Surface((200, 220), pygame.SRCALPHA)
-    case = pygame.Rect(10, 70, 180, 140)
-    pygame.draw.rect(s, (70, 30, 18), case, border_radius=6)
-    pygame.draw.rect(s, GOLD, case, 3, border_radius=6)
-    heights = [60, 86, 110, 132, 150, 132, 110, 86, 60]
-    for i, hgt in enumerate(heights):  # the pipe front
-        x = 22 + i * 19
-        r = pygame.Rect(x, 150 - hgt, 14, hgt)
-        pygame.draw.rect(s, (200, 200, 210) if i % 2 else GOLD, r, border_radius=6)
-        pygame.draw.rect(s, (90, 90, 100) if i % 2 else GOLD_DARK, r, 2, border_radius=6)
-        pygame.draw.ellipse(s, INK, (x + 2, 134, 10, 6))
-    pygame.draw.rect(s, (52, 22, 12), (24, 160, 152, 26))  # console
-    for row in range(2):
-        pygame.draw.rect(s, IVORY, (32, 164 + row * 10, 136, 7))
-    pygame.draw.rect(s, (40, 16, 10), (20, 196, 160, 14))
-    pygame.draw.circle(s, (240, 238, 232), (100, 152), 12)  # the organist's wig, from behind
-    return s
-
-
-def _spr_chandelier():
-    s = pygame.Surface((200, 170), pygame.SRCALPHA)
-    pygame.draw.line(s, GOLD_DARK, (100, 0), (100, 40), 4)
-    for rad, y, n in ((80, 108, 8), (52, 76, 6)):
-        pygame.draw.ellipse(s, GOLD_DARK, (100 - rad, y - 10, rad * 2, 20), 5)
-        pygame.draw.ellipse(s, GOLD, (100 - rad, y - 10, rad * 2, 20), 2)
-        for i in range(n):
-            a = i * TAU / n
-            cx, cy = 100 + math.cos(a) * rad, y + math.sin(a) * 8
-            pygame.draw.rect(s, IVORY, (cx - 3, cy - 22, 6, 20))
-            pygame.draw.ellipse(s, (255, 200, 80), (cx - 4, cy - 34, 8, 13))
-            pygame.draw.ellipse(s, (255, 250, 210), (cx - 2, cy - 31, 4, 7))
-            for k in range(2):  # crystal drops
-                pygame.draw.polygon(s, CRYSTAL, [(cx, cy + 6 + k * 14), (cx + 4, cy + 12 + k * 14),
-                                                 (cx, cy + 18 + k * 14), (cx - 4, cy + 12 + k * 14)])
-    pygame.draw.circle(s, GOLD, (100, 112), 14)
-    pygame.draw.circle(s, GOLD_DARK, (100, 112), 14, 2)
-    pygame.draw.polygon(s, CRYSTAL, [(100, 126), (108, 146), (100, 166), (92, 146)])
-    return s
-
-
-def _spr_masquerader():
-    s = pygame.Surface((150, 190), pygame.SRCALPHA)
-    cloak = [(75, 70), (128, 186), (22, 186)]
-    pygame.draw.polygon(s, (40, 18, 60), cloak)
-    pygame.draw.polygon(s, VIOLET, cloak, 2)
-    for i, (dx, col) in enumerate(((-26, (120, 60, 200)), (-8, VIOLET), (12, (255, 120, 200)), (30, (120, 60, 200)))):
-        pygame.draw.ellipse(s, col, (75 + dx - 7, 4 + abs(dx) * 0.4, 14, 50))  # feathers
-    face = pygame.Rect(30, 40, 90, 64)
-    pygame.draw.ellipse(s, (248, 244, 236), face)
-    pygame.draw.ellipse(s, GOLD, face, 3)
-    for dx in (-1, 1):  # eye holes with gold trim
-        eye = pygame.Rect(0, 0, 26, 14)
-        eye.center = (75 + dx * 20, 66)
-        pygame.draw.ellipse(s, INK, eye)
-        pygame.draw.ellipse(s, GOLD, eye, 2)
-    pygame.draw.arc(s, ROSE, (58, 76, 34, 18), math.pi * 1.1, math.pi * 1.9, 3)  # a painted smile
-    pygame.draw.line(s, GOLD, (34, 60), (14, 120), 2)  # the ribbon
-    return s
-
-
-def _spr_metronome():
-    s = pygame.Surface((130, 190), pygame.SRCALPHA)
-    body = [(48, 10), (82, 10), (120, 180), (10, 180)]
-    pygame.draw.polygon(s, (120, 64, 30), body)
-    pygame.draw.polygon(s, (70, 34, 16), body, 3)
-    pygame.draw.polygon(s, (236, 224, 196), [(54, 30), (76, 30), (96, 150), (34, 150)])  # the scale panel
-    for k in range(9):
-        y = 40 + k * 12
-        pygame.draw.line(s, (120, 90, 60), (62 - k * 2, y), (68 + k * 2, y), 1)
-    pygame.draw.rect(s, (70, 34, 16), (6, 176, 118, 12))
-    pygame.draw.circle(s, GOLD, (65, 160), 6)
-    return s
-
-
-def _spr_maestro():
-    s = pygame.Surface((120, 200), pygame.SRCALPHA)
-    _person(s, 58, 10, (18, 16, 24), wig=(244, 242, 236), w=50, h=184)
-    pygame.draw.line(s, (18, 16, 24), (76, 70), (98, 40), 8)  # raised arm
-    pygame.draw.circle(s, (238, 205, 178), (99, 38), 6)
-    return s
-
-
-SPRITES = {"Ballroom/Waltzers": _spr_waltzers, "Ballroom/Harpsichordist": _spr_harpsichordist,
-           "Ballroom/Organist": _spr_organist, "Ballroom/Chandelier": _spr_chandelier,
-           "Ballroom/Masquerader": _spr_masquerader, "Ballroom/Metronome": _spr_metronome,
-           "Ballroom/Maestro": _spr_maestro}
-
-
 def make_sprite(key):
-    """A Ball Room enemy's sprite (drawn in code), or None for any other key."""
-    fn = SPRITES.get(key)
-    if fn is None:
-        return None
-    s = fn()
-    r = s.get_bounding_rect()
-    return s.subsurface(r).copy() if r.width and r.height else s
+    """Sprites drawn in code: none any more (the Musical Gents are pictures in assets/sprites/Musical)."""
+    return None
 
 
-AI = {"waltz": ai_waltz, "harpsi": ai_harpsi, "organ": ai_organ, "chandelier": ai_chandelier, "masque": ai_masque,
-      "metronome": ai_metronome, "maestro": ai_maestro}
-METHODS = {"organ_line": organ_line, "organ_chord": organ_chord, "chandelier_crash": chandelier_crash}
-DRAW = {"waltz": draw_waltz, "harpsi": draw_harpsi, "organ": draw_organ, "chandelier": draw_chandelier,
-        "masque": draw_masque, "metronome": draw_metronome, "maestro": draw_maestro}
-PHASE = ("chandelier", "masque")      # float over the banquet tables
-NO_CONTACT = ("chandelier", "organ")  # the chandelier hurts by crashing down, the organ through its pipes
-DESC = {"waltz": "A dancing couple circling you in 3/4 time; every bar's ONE scatters a ring of rose petals.",
-        "harpsi": "Plays a two-voice invention: two streams of notes in contrary motion, sweeping around you.",
-        "organ": "Organ pipes erupt in a row toward you, answered from another angle, or in a chord around you.",
-        "chandelier": "Hangs over you, creaks (red circle), then crashes down. Its crystals fly out and come back.",
-        "masque": "Vanishes; its mask shows where it reappears beside you, then it slashes a fan of petals.",
-        "metronome": "Fires on every tick of its pendulum and speeds up until it rings its bell (a ring of notes).",
-        "maestro": "Conducts: on every downbeat nearby enemies speed up; between, a crescendo of growing notes. "
-                   "Kill first!"}
+AI = {"mg_drums": ai_drums, "mg_ballet": ai_ballet, "mg_harp": ai_harp, "mg_keys": ai_keys, "mg_bass": ai_bass,
+      "mg_mozart": ai_mozart, "mg_pianist": ai_pianist, "mg_trumpet": ai_trumpet}
+METHODS = {"organ_line": organ_line, "organ_chord": organ_chord, "bass_drop": bass_drop}
+DRAW = {"mg_drums": draw_drums, "mg_ballet": draw_ballet, "mg_harp": draw_harp, "mg_keys": draw_keys,
+        "mg_bass": draw_bass, "mg_mozart": draw_mozart, "mg_pianist": draw_pianist, "mg_trumpet": draw_trumpet}
+PHASE = ()                 # nobody floats over the banquet tables (Eastell's leap is a straight line)
+NO_CONTACT = ("mg_keys",)  # the keyboard hurts through its sound columns
+DESC = {"mg_drums": "Sticks left and right on every beat, a kick ring every bar, speeds up into a drum roll (a "
+                    "spiral) and a cymbal crash (a ring of shards).",
+        "mg_ballet": "Dances round you in 3/4 (petals on every bar's ONE), pirouettes in a petal spiral, then leaps "
+                     "at you along the pink line.",
+        "mg_harp": "A two-voice glissando in contrary motion, then strums every string: a fan of notes sweeping "
+                   "across you.",
+        "mg_keys": "Keys light up in a row toward you, answered from another angle, or in a chord all around you. "
+                   "Don't stand on the gold rings.",
+        "mg_bass": "Walks a bass line of big slow notes, then the drop: a red circle, a shockwave and notes that "
+                   "fly out and come back.",
+        "mg_mozart": "Conducts: on every downbeat nearby gents play faster; between, a crescendo of growing notes. "
+                     "Kill first!",
+        "mg_pianist": "Strafes round you playing three-note chords on the beat; every bar an arpeggio sweeps across "
+                      "you.",
+        "mg_trumpet": "Aims (the gold line), blares a long stream of notes that slowly follows you, then a fanfare of "
+                      "three fans."}

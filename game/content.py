@@ -325,21 +325,23 @@ ENEMIES = {
                    cost=9, cap=1, weight=0.25, no_elite=True),
     "vbguardian": dict(sprite="Void/VoidboundGuardian", name="Voidbound Guardian", ai="vbguardian", hp=95, speed=0,
                        dmg=0, height=84, cost=9, cap=1, weight=0.25, no_elite=True),
-    # The Ball Room's own enemies (game/ballroom_enemies.py): a baroque ball that keeps time with its Bach piece
-    "waltz": dict(sprite="Ballroom/Waltzers", name="Waltzers", ai="waltz", hp=80, speed=150, dmg=20, height=80,
-                  cost=6, cap=3),
-    "harpsi": dict(sprite="Ballroom/Harpsichordist", name="Harpsichordist", ai="harpsi", hp=72, speed=110, dmg=14,
-                   height=74, cost=6, cap=2),
-    "organ": dict(sprite="Ballroom/Organist", name="Organist", ai="organ", hp=120, speed=0, dmg=24, height=100,
-                  cost=9, cap=1, weight=0.7),
-    "chandelier": dict(sprite="Ballroom/Chandelier", name="Chandelier", ai="chandelier", hp=92, speed=140, dmg=28,
-                       height=78, cost=8, cap=1, weight=0.7),
-    "masque": dict(sprite="Ballroom/Masquerader", name="Masquerader", ai="masque", hp=60, speed=170, dmg=16,
-                   height=70, cost=5, cap=3),
-    "metronome": dict(sprite="Ballroom/Metronome", name="Metronome", ai="metronome", hp=76, speed=0, dmg=13,
-                      height=72, cost=6, cap=2),
-    "maestro": dict(sprite="Ballroom/Maestro", name="Maestro", ai="maestro", hp=68, speed=100, dmg=16, height=80,
-                    cost=7, cap=1, weight=0.6),
+    # The Ball Room's enemies (game/ballroom_enemies.py): the Musical Gents, a band playing along with its Bach piece
+    "drummer": dict(sprite="Musical/Drummer Thierry", name="Drummer Thierry", ai="mg_drums", hp=110, speed=0, dmg=14,
+                    height=96, cost=8, cap=1, weight=0.8),
+    "ballet": dict(sprite="Musical/Eastell Ballet", name="Eastell Ballet", ai="mg_ballet", hp=70, speed=165, dmg=18,
+                   height=86, cost=6, cap=3),
+    "harp": dict(sprite="Musical/Harpnoud van Breukelen", name="Harpnoud van Breukelen", ai="mg_harp", hp=80,
+                 speed=105, dmg=14, height=90, cost=6, cap=2),
+    "keyboard": dict(sprite="Musical/Keyboard van Es", name="Keyboard van Es", ai="mg_keys", hp=120, speed=0, dmg=24,
+                     height=96, cost=9, cap=1, weight=0.7),
+    "bass": dict(sprite="Musical/Mika Bass", name="Mika Bass", ai="mg_bass", hp=100, speed=85, dmg=22, height=96,
+                 cost=8, cap=2, weight=0.8),
+    "mozart": dict(sprite="Musical/Mozart Braas", name="Mozart Braas", ai="mg_mozart", hp=72, speed=100, dmg=16,
+                   height=84, cost=7, cap=1, weight=0.6),
+    "pianist": dict(sprite="Musical/Myles van der Pianist", name="Myles van der Pianist", ai="mg_pianist", hp=66,
+                    speed=135, dmg=14, height=86, cost=6, cap=2),
+    "trumpet": dict(sprite="Musical/Trumpeng", name="Trumpeng", ai="mg_trumpet", hp=64, speed=120, dmg=15, height=82,
+                    cost=6, cap=2),
 }
 
 # The whole game is about twice as hard as it used to be: every enemy and boss (not The Celestial) gets this much
@@ -407,7 +409,7 @@ FLOORS = [
     # Its enemies are its own (game/ballroom_enemies.py).
     dict(name="The Ball Room", style="ballroom", music="ballroom", rooms=16, floor=(222, 210, 186),
          floor2=(34, 28, 30), wall=(64, 30, 18), hard_hp=1.1, hard_dmg=1.3, elite_bonus=0.08,
-         enemies=["waltz", "harpsi", "organ", "chandelier", "masque", "metronome", "maestro"],
+         enemies=["drummer", "ballet", "harp", "keyboard", "bass", "mozart", "pianist", "trumpet"],
          bosses=["golden", "dealer", "blaas", "arnoud"]),
 ]
 
