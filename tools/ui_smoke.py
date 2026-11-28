@@ -103,7 +103,7 @@ assert lob.cheats_open, "cheat menu did not open"
 step()
 shot("cheats")
 assert "cheater" in app.meta.achievements, "cheat achievement missing"
-lob.cheat["start_floor"] = 3
+lob.cheat["start_floor"] = next(i for i, f in enumerate(C.FLOORS) if f.get("style") == "void")
 step()
 lob.start(floor_now=True)
 assert isinstance(app.scene, GameScene), app.scene

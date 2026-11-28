@@ -22,9 +22,15 @@ class UI:
         self.hot = None
         self.last_hot = None
         self.drag = None
+        self.dd_open = None     # key of the open dropdown
+        self.dd_scroll = 0
+        self.dd_pending = None  # its list, drawn last (on top of everything) by end()
+        self.dd_list = None     # the list's rect this frame
 
     def begin(self):
         self.regions = []
+        self.dd_pending = None
+        self.dd_list = None
 
     def mouse(self):
         return pygame.mouse.get_pos()
@@ -118,7 +124,88 @@ class UI:
             self.regions.append((rb, lambda: on_change(options[(idx + 1) % len(options)])))
             self.regions.append((box, lambda: on_change(options[(idx + 1) % len(options)])))
 
+    def dropdown(self, surf, rect, options, current, on_change, label, names=None, key=None, label_w=None):
+        """A box showing the current choice; click it for a scrollable list of every option."""
+        key = key or label
+        f = T.body(15)
+        lw = label_w if label_w is not None else f.size(label)[0] + 16
+        if label:
+            T.text(surf, f, label, (rect.x, rect.centery), T.TEXT, "midleft")
+        box = pygame.Rect(rect.x + lw, rect.y, rect.width - lw, rect.height)
+        is_open = self.dd_open == key
+        hover = box.collidepoint(self.mouse())
+        T.box(surf, box, T.SURF_HI if (hover or is_open) else T.BG, ACCENT if is_open else T.LINE_HI, 2)
+        name = (names or {}).get(current, str(current))
+        vf = T.body(15, True)
+        T.text(surf, vf, T.fit(vf, name, box.width - 40), (box.x + 12, box.centery), ACCENT, "midleft")
+        cx, cy = box.right - 18, box.centery
+        pts = [(cx - 6, cy - 3), (cx + 6, cy - 3), (cx, cy + 4)] if not is_open else             [(cx - 6, cy + 3), (cx + 6, cy + 3), (cx, cy - 4)]
+        pygame.draw.polygon(surf, T.TEXT_2, pts)
+        self.regions.append((box, lambda: self._toggle_dd(key, options, current)))
+        if is_open:
+            self.dd_pending = (box, list(options), current, on_change, names or {})
+
+    def _toggle_dd(self, key, options, current):
+        if self.dd_open == key:
+            self.dd_open = None
+            return
+        self.dd_open = key
+        idx = options.index(current) if current in options else 0
+        self.dd_scroll = max(0, idx - 3)
+
+    def end(self, surf):
+        """Draw the open dropdown's list on top; call at the end of a scene's draw()."""
+        if self.dd_pending is None:
+            self.dd_open = None  # its dropdown is gone (panel closed): nothing stays open
+            return
+        box, options, current, on_change, names = self.dd_pending
+        row_h, rows = 32, min(9, len(options))
+        self.dd_scroll = max(0, min(self.dd_scroll, len(options) - rows))
+        lst = pygame.Rect(box.x, box.bottom + 2, box.width, row_h * rows + 4)
+        if lst.bottom > surf.get_height() - 8:
+            lst.bottom = box.y - 2
+        self.dd_list = lst
+        sh = pygame.Surface((lst.width + 8, lst.height + 8), pygame.SRCALPHA)
+        sh.fill((0, 0, 0, 120))
+        surf.blit(sh, (lst.x - 2, lst.y + 4))
+        T.box(surf, lst, T.BG_DEEP, ACCENT, 2)
+        mouse = self.mouse()
+        f = T.body(15)
+        for i in range(rows):
+            opt = options[self.dd_scroll + i]
+            r = pygame.Rect(lst.x + 2, lst.y + 2 + i * row_h, lst.width - 4, row_h)
+            on = opt == current
+            if r.collidepoint(mouse) or on:
+                pygame.draw.rect(surf, T.GOLD_DIM if on else T.SURF_HI, r)
+            name = names.get(opt, str(opt))
+            T.text(surf, f, T.fit(f, name, r.width - 30), (r.x + 12, r.centery), ACCENT if on else T.TEXT, "midleft")
+
+            def pick(o=opt):
+                on_change(o)
+                self.dd_open = None
+            self.regions.append((r, pick))
+        if len(options) > rows:
+            track = pygame.Rect(lst.right - 6, lst.y + 4, 3, lst.height - 8)
+            pygame.draw.rect(surf, T.LINE, track)
+            th = max(16, int(track.height * rows / len(options)))
+            ty = track.y + int((track.height - th) * self.dd_scroll / max(1, len(options) - rows))
+            pygame.draw.rect(surf, ACCENT, (track.x, ty, 3, th))
+
+    def wheel(self, dy):
+        """Scroll an open dropdown; True if the wheel was used."""
+        if self.dd_open is None or self.dd_list is None:
+            return False
+        if self.dd_list.collidepoint(self.mouse()):
+            self.dd_scroll = max(0, self.dd_scroll - dy)
+            return True
+        return False
+
     def click(self, pos):
+        if self.dd_open is not None:  # a click anywhere outside the open list just closes it
+            inside = self.dd_list is not None and self.dd_list.collidepoint(pos)
+            if not inside:
+                self.dd_open = None
+                return True
         for rect, action in reversed(self.regions):
             if rect.collidepoint(pos):
                 if isinstance(action, tuple) and action[0] == "drag":

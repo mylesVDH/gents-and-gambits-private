@@ -68,6 +68,8 @@ class MenuScene:
         self.bg = Backdrop(app.assets)
 
     def handle(self, e):
+        if e.type == pygame.MOUSEWHEEL and self.ui.wheel(e.y):
+            return
         if e.type == pygame.MOUSEBUTTONDOWN and e.button == 1:
             self.ui.click(e.pos)
         elif e.type == pygame.MOUSEMOTION:
@@ -754,6 +756,7 @@ class LobbyScene(MenuScene):
             self.draw_char_tooltip(surf, *self.hover_char)
         if self.cheats_open:
             self.draw_cheats(surf)
+        self.ui.end(surf)
 
     def draw_solo(self, surf, left, right):
         """Play Solo: a big showcase of the picked character, the character row, run info and upgrades."""
@@ -1151,7 +1154,7 @@ class LobbyScene(MenuScene):
             c = self.cheat
             self.ui.toggle(surf, pygame.Rect(x2, y + 34, bw, 40), c["god"], lambda v: c.update(god=v), "God mode")
             nf = len(C.FLOORS)
-            self.ui.cycle(surf, pygame.Rect(x2, y + 84, bw - 110, 40), list(range(nf)), c["start_floor"],
+            self.ui.dropdown(surf, pygame.Rect(x2, y + 84, bw - 110, 40), list(range(nf)), c["start_floor"],
                           lambda v: c.update(start_floor=v), "Floor",
                           {i: f"{i + 1}: {C.FLOORS[i]['name']}" for i in range(nf)})
             self.ui.button(surf, pygame.Rect(x2 + bw - 100, y + 84, 100, 40), "ENTER", lambda: self.start(floor_now=True),
@@ -1165,7 +1168,7 @@ class LobbyScene(MenuScene):
             names["celestial"] = "THE CELESTIAL (Void)"
             names["davidmario"] = "David Mario (duo)"
             cur = c["boss"] or bosses[0]
-            self.ui.cycle(surf, pygame.Rect(x2, y + 250, bw, 40), bosses, cur, lambda v: c.update(boss=v),
+            self.ui.dropdown(surf, pygame.Rect(x2, y + 250, bw, 40), bosses, cur, lambda v: c.update(boss=v),
                           "Boss test", names)
             self.ui.button(surf, pygame.Rect(x2, y + 300, bw, 48), "FIGHT THIS BOSS NOW",
                            lambda: self.start(boss=c["boss"] or bosses[0]), accent=(255, 100, 100), size=26)
@@ -1173,7 +1176,7 @@ class LobbyScene(MenuScene):
             foes = [k for k in C.ENEMIES if not k.startswith("_")] + list(EVENTS)
             fnames = {k: (C.ENEMIES[k]["name"] if k in C.ENEMIES else EVENTS[k]) for k in foes}
             cur_e = c.get("enemy") or foes[0]
-            self.ui.cycle(surf, pygame.Rect(x2, y + 362, bw - 110, 40), foes, cur_e, lambda v: c.update(enemy=v),
+            self.ui.dropdown(surf, pygame.Rect(x2, y + 362, bw - 110, 40), foes, cur_e, lambda v: c.update(enemy=v),
                           "Test enemy", fnames)
             self.ui.button(surf, pygame.Rect(x2 + bw - 100, y + 362, 100, 40), "TEST",
                            lambda: self.start(enemy=c.get("enemy") or foes[0]), accent=(255, 100, 100), size=22)
@@ -1385,9 +1388,9 @@ class IndexScene(MenuScene):
     def floor_bosses(fi):
         f = C.FLOORS[fi]
         if f.get("style") == "void":
-            return ["celestial"]
-        if fi == len(C.FLOORS) - 1:
-            return list(C.VAULT_GUARDS) + ["golden", "ali_final"]
+            return ["celestial"] + (["ali_final"] if fi == len(C.FLOORS) - 1 else [])
+        if f.get("style") == "vault":
+            return list(C.VAULT_GUARDS) + ["golden"] + (["ali_final"] if fi == len(C.FLOORS) - 1 else [])
         return list(f["bosses"])
 
     def boss_entry(self, b):
@@ -1565,12 +1568,13 @@ class IndexScene(MenuScene):
                 lines = T.wrap(T.body(14), d, dr.width - 44)
                 stats = [("FOUND ON", where), ("KILLABLE", "no")]
             elif key == "boss:celestial":
-                stats = [("PHASES", "4"), ("FOUND ON", "F4-3"), ("KILLED", str(kills))]
+                vf = next(i for i, f in enumerate(C.FLOORS) if f.get("style") == "void") + 1
+                stats = [("PHASES", "4"), ("FOUND ON", f"F{vf}-3"), ("KILLED", str(kills))]
                 chip_title, chips = "ATTACKS", ["FALL.", "CRUMBLE.", "FUTILE.", "BITTER.", "CEASE.", "IN VAIN.",
                                                 "DEATH IN BLOOM."]
             elif key == "boss:ali_final":
-                stats = [("PHASES", "5"), ("FOUND ON", "F5 final"), ("KILLED", str(kills))]
-                lines = ["The owner of ALLES, at the heart of the Vault.", "Everything has a price."]
+                stats = [("PHASES", "5"), ("FOUND ON", f"after F{len(C.FLOORS)}-3"), ("KILLED", str(kills))]
+                lines = ["The owner of ALLES. The final boss, after the last floor.", "Everything has a price."]
             elif key.startswith("boss:"):
                 stats = [("HP", str(d["hp"])), ("APPROACH", d.get("move", "?")), ("FOUND ON", where)]
                 chip_title, chips = "ATTACKS", [x.replace("_", " ") for x in d["attacks"]]
@@ -1649,8 +1653,10 @@ class IndexScene(MenuScene):
             "void": ["Subfloors 1-2 end in a pylon survival room; sub 3 is The Celestial.",
                      "Enemies from NULLSCAPE: heavy hitters with clear warnings.",
                      "Operator and Scrapmaw show up during fights. Voidbound variants are rare."],
-        }.get(f.get("style"), ["A boss ends every subfloor."] + (["Ali Shalileh waits at the heart of the Vault."]
-                                                                  if fi == len(C.FLOORS) - 1 else []))
+            "vault": ["Vault guards end subfloors 1-2; Golden Arnoud ends subfloor 3."],
+        }.get(f.get("style"), ["A boss ends every subfloor."])
+        if fi == len(C.FLOORS) - 1:
+            notes = notes + ["After subfloor 3: Ali Shalileh, the final boss."]
         y = dr.y + 168
         for n in notes:
             for ln in T.wrap(T.body(14), n, dr.width - 44):

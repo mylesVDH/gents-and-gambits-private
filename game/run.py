@@ -361,7 +361,7 @@ class Run(World):
         if self.floor_def.get("style") == "void":
             # The Celestial is The Void's only real boss; subfloors 1-2 end in a pylon survival room
             return "celestial" if self.sub >= C.SUBFLOORS - 1 else "pylon"
-        if self.is_final_floor():
+        if self.floor_def.get("style") == "vault":
             if self.sub >= C.SUBFLOORS - 1:
                 return "golden"
             return random.choice(C.VAULT_GUARDS)

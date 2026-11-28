@@ -373,15 +373,16 @@ FLOORS = [
          enemies=["streur", "backpack", "bluestreur", "cinnamon", "elven", "greenstreur", "sack", "lighthouse",
                   "pinkstreur", "ripped", "trash", "whitestreur", "zwarte"],
          bosses=["maikel", "arnoud"]),
-    # Inspired by NULLSCAPE. Sub 3 boss is always THE CELESTIAL (game/celestial.py); subs 1-2 bosses and the
-    # enemies are placeholders until the real Void roster is designed.
-    dict(name="The Void", music="void", rooms=14, style="void", floor=(16, 8, 26), floor2=(22, 12, 34), wall=(10, 4, 18),
-         enemies=["baby", "icbm", "mart", "guardian", "vbaby", "vbicbm", "vbguardian"],  # NULLSCAPE's enemies (+ Operator, a per-player event) (game/void_enemies.py); more to come
-         bosses=["arnoud", "maikel", "blaas"]),
-    dict(name="The Golden Vault", music="floor3", rooms=15, floor=(70, 60, 36), floor2=(78, 67, 40), wall=(150, 120, 50),
+    # Floor 4: Vault guards end subs 1-2 (VAULT_GUARDS), Golden Arnoud ends sub 3.
+    dict(name="The Golden Vault", style="vault", music="floor3", rooms=15, floor=(70, 60, 36), floor2=(78, 67, 40), wall=(150, 120, 50),
          enemies=["trash", "lighthouse", "esvandavid", "catboy", "zwarte", "elven", "bluestreur", "backpack",
                   "sonion", "triplet", "yuhaned", "jason", "ripped", "whitestreur", "gentleman", "skibidi"],
          bosses=["golden"]),
+    # Floor 5, the last: inspired by NULLSCAPE. Subs 1-2 end in pylon survival rooms, sub 3 is THE CELESTIAL
+    # (game/celestial.py); then Ali Shalileh. Its "bosses" list is unused.
+    dict(name="The Void", music="void", rooms=14, style="void", floor=(16, 8, 26), floor2=(22, 12, 34), wall=(10, 4, 18),
+         enemies=["baby", "icbm", "mart", "guardian", "vbaby", "vbicbm", "vbguardian"],  # NULLSCAPE's enemies (+ Operator, a per-player event) (game/void_enemies.py); more to come
+         bosses=["arnoud", "maikel", "blaas"]),
 ]
 
 SUBFLOORS = 3  # every floor has 3 subfloors, each ending in a boss

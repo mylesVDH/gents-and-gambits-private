@@ -8,6 +8,7 @@ UPDATES = [
                 "Difficulty is now Easy / Medium / Hard / D Mode",
                 "Hover a character in the lobby to see their stats and special",
                 "Blessings are now called upgrades",
+                "Floors 4 and 5 swapped: The Golden Vault is floor 4, The Void is the last floor (then Ali)",
                 "The Void: subfloors 1-2 end in a pylon survival room instead of a boss",
                 "After each pylon, The Celestial appears and speaks",
                 "New Void enemies from NULLSCAPE: Baby, ICBM, Mart and Guardian (they hit hard)",

@@ -1,4 +1,4 @@
-"""THE CELESTIAL - boss of The Void (floor 4, subfloor 3). Modelled on NULLSCAPE's Celestial.
+"""THE CELESTIAL - boss of The Void (the last floor, subfloor 3). Modelled on NULLSCAPE's Celestial.
 
 Structure (see docs/research/the_celestial.md):
   * Cocoon intro with her monologue -> eyes open -> breaks free (scream). Shields are handed out by lobby size.
