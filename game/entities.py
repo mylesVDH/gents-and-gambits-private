@@ -494,16 +494,15 @@ def random_item(rarity):
 def draw_item_icon(surf, assets, item_id, center, size=40, kind="item"):
     """Procedural icon: rarity-coloured badge with initials (or a sprite for some items)."""
     if kind == "weapon":
-        d = C.WEAPONS[item_id]
-        col = d["color"]
-        r = pygame.Rect(0, 0, size, size * 0.7)
+        from .guns import gun_image
+        col = C.WEAPONS[item_id]["color"]
+        r = pygame.Rect(0, 0, int(size * 1.5), int(size * 0.8))
         r.center = center
-        pygame.draw.rect(surf, (25, 25, 35), r.inflate(6, 6), border_radius=6)
-        pygame.draw.rect(surf, (90, 90, 110), r, border_radius=6)
-        bx, by = r.left + size * 0.15, r.centery - size * 0.12
-        pygame.draw.rect(surf, (40, 40, 50), (bx, by, size * 0.7, size * 0.18), border_radius=3)
-        pygame.draw.rect(surf, (40, 40, 50), (bx + size * 0.08, by, size * 0.16, size * 0.38), border_radius=3)
-        pygame.draw.circle(surf, col, (int(r.right - size * 0.12), int(by + size * 0.09)), max(3, size // 9))
+        pygame.draw.rect(surf, (20, 18, 28), r.inflate(6, 6), border_radius=8)
+        pygame.draw.rect(surf, tuple(int(c * 0.3) for c in col), r, border_radius=8)
+        pygame.draw.rect(surf, col, r, 2, border_radius=8)
+        img = gun_image(item_id, int(size * 1.35))
+        surf.blit(img, img.get_rect(center=r.center))
         return
     d = C.ITEMS.get(item_id) or C.ACTIVES.get(item_id)
     col = RARITY_COL[d["rarity"]]

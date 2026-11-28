@@ -878,7 +878,11 @@ class LobbyScene(MenuScene):
                                 f"{sp['name']} · {sp['cd']:g}s" + (f" · {special_desc}" if special_desc else ""), T.TEXT),
                                 ("Bonus", bonus, T.GREEN)):
             lr = T.text(surf, T.body(14), label + "  ·  ", (x, y), T.MUTED)
-            T.text(surf, T.body(14, True), T.fit(T.body(14, True), val, tw - lr.width), (lr.right, y), col)
+            vr = T.text(surf, T.body(14, True), T.fit(T.body(14, True), val, tw - lr.width), (lr.right, y), col)
+            if label == "Weapon":  # the gun itself, next to its name
+                from .guns import gun_image
+                img = gun_image(ch["weapon"], 56)
+                surf.blit(img, img.get_rect(midleft=(vr.right + 12, vr.centery)))
             y += 24
         if ch["id"] not in m.unlocked:
             self.ui.button(surf, pygame.Rect(x, show.bottom - 64, 300, 44), f"UNLOCK · {ch['cost']} ESSENCE",

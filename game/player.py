@@ -697,11 +697,19 @@ class Player:
             draw_text(surf, assets.font(20, True), "choosing a blessing...", (x, y - 70), (255, 230, 150), "center")
 
     def draw_gun(self, surf, x, y):
-        d = self.weapon.d
-        hand = V(x, y - 12) + vec_from_angle(self.aim, 18)
-        tip = hand + vec_from_angle(self.aim, 18 + min(16, d["dmg"] / 6))
-        pygame.draw.line(surf, (30, 30, 40), hand, tip, 8)
-        pygame.draw.line(surf, d["color"], hand, tip, 4)
+        """The weapon's own model in the hand: kicks back a little on every shot, tips up while reloading."""
+        from .guns import gun_image_at, GUN_LEN
+        w = self.weapon
+        ang = self.aim
+        kick = 0.0
+        if getattr(w, "reload_t", 0) > 0:
+            ang += -0.6 if math.cos(ang) >= 0 else 0.6
+        elif getattr(w, "cool", 0) > 0:
+            kick = max(0.0, min(1.0, w.cool / max(0.05, w.d.get("delay", 0.3)))) * 6
+        length = GUN_LEN.get(w.id, 44)
+        img = gun_image_at(w.id, length, ang)
+        grip = V(x, y - 12) + vec_from_angle(self.aim, 16 - kick)
+        surf.blit(img, img.get_rect(center=grip + vec_from_angle(ang, length * 0.25)))
 
     def draw_tag(self, surf, off, assets, speaking=False):
         x, y = self.pos.x + off[0], self.pos.y + off[1]
