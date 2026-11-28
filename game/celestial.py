@@ -144,10 +144,18 @@ class CelestialBoss(Enemy):
 
     def think(self, dt, run):
         self.t += dt
-        tgt = self.home + V(math.sin(self.t * 0.7) * 40, math.sin(self.t * 1.1) * 14)
+        gliding = getattr(self, "glide_t", 0) > 0
+        if gliding:  # floating over to (or away from) the DEATH IN BLOOM spot: fast, no wobble
+            self.glide_t -= dt
+            tgt = V(self.home)
+            if random.random() < 0.5:
+                run.fx.trail(self.pos + V(random.uniform(-30, 30), random.uniform(-40, 20)), PINK, 5, 0.5)
+        else:
+            tgt = self.home + V(math.sin(self.t * 0.7) * 40, math.sin(self.t * 1.1) * 14)
         d = tgt - self.pos
         if d.length() > 2:
-            self.steer(d.normalize() * min(self.speed, d.length() * 3), dt, 3)
+            sp = 480 if gliding else self.speed
+            self.steer(d.normalize() * min(sp, d.length() * 3), dt, 6 if gliding else 3)
 
     def on_death(self, run):
         self.engine.beaten()
@@ -633,6 +641,20 @@ class CelestialEngine(AliEngine):
         self.run.fx.burst(b.pos, PINK, 30, 300)
         self.snd(random.choice(["Celestial_Chirp1", "Celestial_Chirp2", "Celestial_Chirp3", "Celestial_Chirp4"]), 0.3)
 
+    def float_to(self, to=None, limit=2.0):
+        """Float (no teleport) to `to`, or back up to a random spot near the top of the arena; waits until there."""
+        b = self.boss
+        if b is None:
+            return
+        b.home = V(to) if to is not None else V(random.uniform(ROOM.left + 220, ROOM.right - 220),
+                                                random.uniform(ROOM.top + 110, ROOM.top + 200))
+        b.glide_t = limit
+        t = 0.0
+        while t < limit and b.pos.distance_to(b.home) > 10:
+            yield 0.1
+            t += 0.1
+        b.glide_t = 0.0
+
     # ================================================================ attacks
     # --- building blocks (each is a generator; yield = seconds to wait) ----
     def fall_on(self, h, final=True, count=3):
@@ -900,8 +922,8 @@ class CelestialEngine(AliEngine):
     def a_DIB(self, crumble=False):
         """DEATH IN BLOOM. - charges for as long as its charge sound, then a massive beam that chases the target
         for as long as its firing sound."""
+        yield from self.float_to(ROOM.center)  # she floats to the middle of the arena and blooms from there
         tg = self.tgt_pt()
-        self.teleport(ROOM.center)  # she blooms from the middle of the arena
         self.play("FinalSwing", 0.6, then="Idle")
         self.snd("Death_in_Bloom_Charge", 0.2)
         bx, by = self.bpos()
@@ -919,8 +941,7 @@ class CelestialEngine(AliEngine):
             step = min(0.5, self.DIB_FIRE - t)
             yield step
             t += step
-        self.teleport()  # back up to her usual spot
-        yield 0.3
+        yield from self.float_to()  # and floats back up to her usual spot
 
     def a_DIB_CRUMBLE(self):
         yield from self.a_DIB(crumble=True)
@@ -928,8 +949,8 @@ class CelestialEngine(AliEngine):
     def a_DIB360(self):
         """360 DEATH IN BLOOM. - the beam sweeps around her (two full turns over the firing sound); daggers & fall +
         crumbles + a short FUTILE; CEASE after."""
+        yield from self.float_to(ROOM.center)  # she floats to the middle of the arena and blooms from there
         tg = self.tgt_pt()
-        self.teleport(ROOM.center)  # she blooms from the middle of the arena
         self.snd("Death_in_Bloom_Charge", 0.2)
         bx, by = self.bpos()
         rot = random.choice([-1, 1]) * 2 * TAU / self.DIB_FIRE
@@ -948,7 +969,7 @@ class CelestialEngine(AliEngine):
             step = min(0.5, self.DIB_FIRE - t)
             yield step
             t += step
-        self.teleport()  # back up to her usual spot
+        yield from self.float_to()  # back up to her usual spot
         yield from self.cease_on(tg)
 
     def a_MEMORY(self, reps=4):
