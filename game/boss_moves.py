@@ -146,6 +146,13 @@ def targets(run):
     return run.alive_players() or run.players
 
 
+def lock_on(self, real=0.3):
+    """The last moment before a dash: the aim line stops following you, runs to the wall and flashes. It lasts
+    `real` seconds in every phase (attack timings speed up with the boss's rage; this one doesn't)."""
+    self.state = "lock"
+    yield real * self.rage
+
+
 def beam(run, origin, ang, length, width, dmg, life, tele, color=(255, 60, 90), rot=0.0, follow=None):
     run.beams.append(Beam(origin, ang, length, width, dmg, life, "enemy", telegraph=tele, rot=rot, follow=follow,
                           color=color))
@@ -153,16 +160,18 @@ def beam(run, origin, ang, length, width, dmg, life, tele, color=(255, 60, 90), 
 
 # ======================================================================= MARCEL VAN GINKEL - the bulldozer
 def bulldoze(self, run):
+    # easier to dodge: he aims with less lead, the line locks 0.3 s before he goes, and he charges a bit slower
     for _ in range(self.n(4)):
         self.vel = V()
         self.state = "windup"
-        for _ in range(6):
-            self.lock_ang = self.aim(0.35, 900)
+        for _ in range(4):
+            self.lock_ang = self.aim(0.15, 780)
             yield 0.07
+        yield from lock_on(self)
         self.state = "charge"
         t = 0
-        while t < 1.0:
-            self.vel = vec_from_angle(self.lock_ang, 900)
+        while t < 1.15:
+            self.vel = vec_from_angle(self.lock_ang, 780)
             if t > 0.1 and near_wall(self):
                 break
             t += 0.02
@@ -233,14 +242,16 @@ def rampage(self, run):
     """Marcel loses it: he charges and ricochets off the walls, a shockwave at every hit, aiming each leg at you."""
     self.vel = V()
     self.state = "windup"
-    for _ in range(8):
-        self.lock_ang = self.aim(0.2, 950)
+    for _ in range(6):
+        self.lock_ang = self.aim(0.1, 820)
         yield 0.07
-    for k in range(self.n(3) + 1):
+    yield from lock_on(self)
+    legs = self.n(3) + 1
+    for k in range(legs):
         self.state = "charge"
         t = 0
-        while t < 1.4:
-            self.vel = vec_from_angle(self.lock_ang, 950)
+        while t < 1.6:
+            self.vel = vec_from_angle(self.lock_ang, 820)
             if t > 0.08 and near_wall(self):
                 break
             t += 0.02
@@ -250,9 +261,12 @@ def rampage(self, run):
         run.fx.add_shake(10)
         run.sound.play("explode", pos=self.pos)
         self.ring(self.n(10), 190, random.uniform(0, 1))
-        for _ in range(5):  # a short look at where the next leg goes
-            self.lock_ang = self.aim(0.2, 950)
+        if k == legs - 1:
+            break
+        for _ in range(4):  # a short look at where the next leg goes, then the line locks
+            self.lock_ang = self.aim(0.1, 820)
             yield 0.06
+        yield from lock_on(self, 0.25)
     self.state = "idle"
     yield 0.5
 
@@ -386,17 +400,18 @@ def swap_dash(self, run):
         if d.length() < 1:
             d = V(1, 0)
         run.fx.burst(self.pos, (230, 230, 240), 10, 180)
-        dest = p.pos - d.normalize() * 280
+        dest = p.pos - d.normalize() * 360  # appears a bit further away (was 280)
         self.pos = V(max(ROOM.left + 60, min(ROOM.right - 60, dest.x)), max(ROOM.top + 60, min(ROOM.bottom - 60, dest.y)))
         run.fx.burst(self.pos, (230, 230, 240), 10, 180)
         self.state = "windup"
         self.vel = V()
-        for _ in range(6):
+        for _ in range(4):
             self.lock_ang = self.aim()
             yield 0.08
+        yield from lock_on(self)
         self.state = "charge"
-        for i in range(22):
-            self.vel = vec_from_angle(self.lock_ang, 820)
+        for i in range(26):
+            self.vel = vec_from_angle(self.lock_ang, 720)
             if i % 2 == 0:
                 for s in (-1, 1):
                     self.shoot(self.lock_ang + s * math.pi / 2, 180, size=7)

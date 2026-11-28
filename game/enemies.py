@@ -540,6 +540,20 @@ class Enemy:
                                       burst=self.dmg * 1.2))
 
     # ------------------------------------------------------------------- draw
+    def draw_aim_line(self, surf, off):
+        """A boss winding up: a red line where it is aiming. "lock" = a dash that no longer follows you: the line
+        runs to the wall, flashes, and its edges show how wide the dash is, so there is a fair moment to step aside."""
+        a = V(self.pos) + V(off)
+        if self.state == "lock":
+            k = 0.5 + 0.5 * math.sin(pygame.time.get_ticks() / 45)
+            col = (255, int(90 + 140 * k), int(90 + 140 * k))
+            d = vec_from_angle(self.lock_ang, 1)
+            side = V(-d.y, d.x) * self.radius * 0.9
+            for s, w in ((side, 2), (-side, 2), (V(), 4)):
+                pygame.draw.line(surf, col, a + s, a + s + d * 1400, w)
+        else:
+            pygame.draw.line(surf, (255, 90, 90), a, a + vec_from_angle(self.lock_ang, 400), 3)
+
     def draw(self, surf, off, assets):
         x, y = self.pos.x + off[0], self.pos.y + off[1]
         if self.spawn_t > 0:
@@ -581,6 +595,8 @@ class Enemy:
             end = self.pos + vec_from_angle(self.lock_ang, 1400)
             col = (255, 60, 60) if self.st > 0.6 else (255, 140, 140)
             pygame.draw.line(surf, col, (x, y - self.height * 0.35), (end.x + off[0], end.y + off[1]), 1)
+        if self.boss and self.state in ("windup", "lock") and self.spawn_t <= 0:
+            self.draw_aim_line(surf, off)
         if self.state == "windup" and self.ai in ("charger", "brute", "lunger", "pinball", "slasher", "zoomies"):
             end = self.pos + vec_from_angle(self.lock_ang, 220)
             pygame.draw.line(surf, (255, 200, 80), (x, y), (end.x + off[0], end.y + off[1]), 3)
@@ -737,7 +753,7 @@ class Boss(Enemy):
         run.sound.play("boss")
         self.gen = self.gen2 = None
         self.tell_t = 0.0
-        self.state = "windup"
+        self.state = "windup"  # (a dash's "lock" ends here too)
         self.alpha = 255
         self.contact = True
         self.break_t = 1.0
@@ -932,11 +948,6 @@ class Boss(Enemy):
             run.sound.play("slots")
             yield 0.9
 
-    def draw(self, surf, off, assets):
-        super().draw(surf, off, assets)
-        if self.state == "windup" and self.spawn_t <= 0:
-            end = self.pos + vec_from_angle(self.lock_ang, 400)
-            pygame.draw.line(surf, (255, 90, 90), self.pos + off, end + off, 3)
 
 
 # ---------------------------------------------------------------- unique behaviours (game/ai_unique.py)

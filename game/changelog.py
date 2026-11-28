@@ -1,6 +1,10 @@
 """Update log shown on the main menu (newest first). Add an entry at the top for every release."""
 
 UPDATES = [
+    dict(version="0.13.1", date="2026-11-29", title="Fairer Dashes",
+         notes=["Van Ginkel dashes are easier to dodge: before Marcel's BULLDOZE and RAMPAGE and David's SWAP DASH the aim line stops following you, runs to the wall and flashes for 0.3 s (in every phase), with its edges showing how wide the dash is",
+                "They also aim with less lead and charge a bit slower, and David appears further away before he dashes",
+                "Co-op: players who joined a game now see a boss's aim line too (only the host saw it before)"]),
     dict(version="0.13", date="2026-11-29", title="Fair Fights",
          notes=["Rebalanced so builds stop snowballing after the first boss: no single upgrade gives more than about +15% damage any more (Golden Calculator was +40%, Lucky D20 +20%, Steel Ruler +50%, Fury up to +26%)",
                 "Fewer items: boss items only from each floor's last boss (6 a run, was 18), a treasure room on a floor's first and last subfloor, item rooms and bonus chests rarer, shops sell one item and charge more on deeper floors",

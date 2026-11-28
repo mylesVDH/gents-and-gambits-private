@@ -118,6 +118,18 @@ def progress(char, seed, minutes, meta):
         elif boss_in is not None:
             fights[f"{boss_in[0][0]}-{boss_in[0][1]}"] = round(run.time - boss_in[1], 1)
             boss_in = None
+        if getattr(run, "_room_ref", None) is not run.room:
+            run._room_ref, run._room_t = run.room, run.time
+        elif run.time - run._room_t > 300:  # a room this long is a stuck bot or a stuck room: say which
+            r = run.room
+            print(f"STUCK F{run.floor_idx + 1}-{run.sub + 1} room {r.pos} {r.kind} cleared={r.cleared} "
+                  f"waves_left={getattr(r, 'waves_left', None)} trickle={getattr(r, 'trickle', None)} "
+                  f"player={tuple(map(int, run.player.pos))} doors={r.doors} locked={getattr(r, 'locked', None)} "
+                  f"keys={run.player.keys}")
+            print("  enemies:", [(e.key, round(e.hp), e.active, e.dead, getattr(e, "state", None),
+                                  tuple(map(int, e.pos))) for e in run.enemies][:12])
+            print("  interactables:", [type(i).__name__ for i in r.interactables])
+            break
         try:
             app.step(1 / 60, [])
         except Exception:
