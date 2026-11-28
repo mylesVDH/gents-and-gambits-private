@@ -97,10 +97,10 @@ class Run(World):
         return 1 + self.stage() * 0.18 * self.diff_mult + self.loop * 1.6
 
     def hp_mult(self):
-        return self.coef ** 0.92
+        return self.coef ** 0.92 * self.floor_def.get("hard_hp", 1.0)
 
     def dmg_mult(self):
-        return 1 + (self.coef - 1) * 0.28
+        return (1 + (self.coef - 1) * 0.28) * self.floor_def.get("hard_dmg", 1.0)
 
     def coop_hp_scale(self):
         return 1 + 0.35 * (len(self.players) - 1)
@@ -186,7 +186,7 @@ class Run(World):
             p.dash_t = 0
 
     def start_final(self):
-        """The heart of the Vault: Ali Shalileh, owner of ALLES. A boss room that turns into his arena."""
+        """The final encounter in The Ball Room: Ali Shalileh, owner of ALLES. The ballroom turns into his arena."""
         from .finalboss import AliEngine
         from .dungeon import Room
         self.clear_transients()
@@ -332,7 +332,7 @@ class Run(World):
         budget = (5 + self.floor_idx * 3 + self.coef * 2.6) * random.uniform(0.85, 1.15) * budget_mult
         budget *= 1 + 0.45 * (len(self.players) - 1)
         pool = self.floor_def["enemies"]
-        elite_chance = min(0.4, 0.03 + (self.coef - 1) * 0.06)
+        elite_chance = min(0.5, 0.03 + (self.coef - 1) * 0.06 + self.floor_def.get("elite_bonus", 0.0))
         n = 0
         cap = 10 + 2 * (len(self.players) - 1)
         alive_of = {}
@@ -340,13 +340,14 @@ class Run(World):
             if not e.dead:
                 alive_of[e.eid] = alive_of.get(e.eid, 0) + 1
         coop_cap = 1 + 0.5 * (len(self.players) - 1)
+        cm = self.floor_def.get("cost_mult", 1.0)  # a late floor re-using cheap early enemies prices them up
         while budget >= 1 and n < cap:
-            choices = [e for e in pool if C.ENEMIES[e]["cost"] <= budget
+            choices = [e for e in pool if C.ENEMIES[e]["cost"] * cm <= budget
                        and alive_of.get(e, 0) < C.ENEMIES[e].get("cap", 99) * coop_cap]
             if not choices:
                 break
             eid = random.choices(choices, weights=[C.ENEMIES[e].get("weight", 1.0) for e in choices])[0]
-            cost = C.ENEMIES[eid]["cost"]
+            cost = C.ENEMIES[eid]["cost"] * cm
             elite = None
             alive_of[eid] = alive_of.get(eid, 0) + 1
             if random.random() < elite_chance and budget >= cost * 2.5 and not C.ENEMIES[eid].get("no_elite"):
@@ -365,6 +366,8 @@ class Run(World):
             if self.sub >= C.SUBFLOORS - 1:
                 return "golden"
             return random.choice(C.VAULT_GUARDS)
+        if self.floor_def.get("style") == "ballroom" and self.sub >= C.SUBFLOORS - 1:
+            return "ali_final"  # the boss door of the last subfloor opens onto the final encounter
         order = self.boss_order or list(self.floor_def["bosses"])
         return order[self.sub % len(order)]
 
@@ -372,6 +375,9 @@ class Run(World):
         bid = self.forced_boss or self.stage_boss()
         self.forced_boss = None
         self.last_boss = bid
+        if bid == "ali_final":
+            self.start_final()
+            return
         if bid == "pylon":
             from .celestial import Pylon
             self.pylon_event = dict(pylon=Pylon(V(ROOM.center), surv=1), t=0.0, next_wave=1.5)

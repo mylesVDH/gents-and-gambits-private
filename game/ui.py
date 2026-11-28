@@ -219,7 +219,7 @@ def draw_hud(surf, run):
     elif bosses:
         _boss_bar(surf, run, bosses[:3])
     else:
-        T.caps(surf, run.floor_def["name"] if not in_final else "THE HEART OF THE VAULT", (W // 2, 28), T.MUTED, 15,
+        T.caps(surf, run.floor_def["name"] if not in_final else "THE BALL ROOM · FINAL", (W // 2, 28), T.MUTED, 15,
                0.2, "midtop")
     T.key_badge(surf, (32, 30), "M", T.GOLD, 20)
     T.text(surf, T.body(13), "map & upgrades", (48, 30), T.MUTED, "midleft")
@@ -417,7 +417,7 @@ def draw_map_screen(surf, run, mouse=(0, 0), scroll=0):
     head_y = 34
     T.text(surf, T.display(32), "MAP", (mx, head_y - 4), T.TEXT)
     in_final = getattr(run.room, "kind", "") == "final"
-    sub = "The heart of the Vault" if in_final else \
+    sub = "The Ball Room · the final encounter" if in_final else \
         f"{run.floor_def['name']} · {run.depth_text()} · Sub {run.sub + 1} of {C.SUBFLOORS}"
     T.text(surf, T.body(15), sub, (mx + 86, head_y + 8), T.TEXT_2)
     close = pygame.Rect(W - 32 - 130, head_y - 6, 130, 44)

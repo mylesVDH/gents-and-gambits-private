@@ -123,6 +123,10 @@ class World:
             from . import voidart
             room.bg = voidart.room_bg(self, room)
             return room.bg
+        if fd.get("style") == "ballroom":
+            from . import ballroomart
+            room.bg = ballroomart.room_bg(self, room)
+            return room.bg
         s = pygame.Surface((W, H))
         s.fill((12, 10, 18))
         wall = fd["wall"]
@@ -238,6 +242,11 @@ class World:
                 from .voidart import VoidFX
                 self._voidfx = VoidFX()
             self._voidfx.draw(self, surf, off)
+        if self.floor_def.get("style") == "ballroom" and (f is None or getattr(f, "enraged", 1) <= 0):
+            if getattr(self, "_ballfx", None) is None:
+                from .ballroomart import BallroomFX
+                self._ballfx = BallroomFX()
+            self._ballfx.draw(self, surf, off)
         self.draw_doors(surf, off)
         for h in self.hazards:
             h.draw(surf, off)

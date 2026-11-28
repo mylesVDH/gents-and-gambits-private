@@ -160,6 +160,7 @@ TRACKS = {
                  seed=71),
     "boss": dict(root="C", scale="harm", bpm=158, prog=[0, 0, 5, 4], lead="saw", bass="square", drums="boss",
                  seed=59),
+    "ballroom": dict(custom="bach", seed=1685),  # The Ball Room: compose_bach()
 }
 
 
@@ -270,6 +271,134 @@ def compose(spec, bars=8):
     return [x * g for x in buf]
 
 
+# =========================================================================== The Ball Room: a Bach-style piece
+def compose_bach():
+    """An original piece in the style of J.S. Bach (Ali's favourite), for The Ball Room. D minor, ~76 s:
+    a toccata-like organ opening (mordent + falling run, a diminished-seventh over a low pedal), a two-voice
+    invention (harpsichord sixteenths walking between chord tones over an eighth-note bass, round the circle of
+    fifths), and a cadence over a held organ pedal ending on a major chord."""
+    bpm = 76
+    step = 60.0 / bpm / 4          # one sixteenth
+    bars_intro, bars_inv, bars_end = 4, 16, 4
+    total_steps = (bars_intro + bars_inv + bars_end) * 16
+    n = int((total_steps + 8) * step * SYN_RATE)
+    buf = [0.0] * n
+
+    def harpsichord(start, length, midi, vol=0.11):
+        """Plucked: bright saw + an octave sparkle, fast decay, quick lowpass."""
+        s0 = int(start * step * SYN_RATE)
+        ln = int(max(length, 1) * step * SYN_RATE) + int(0.25 * SYN_RATE)
+        f = midi_freq(midi)
+        ph = ph2 = 0.0
+        last = 0.0
+        for i in range(ln):
+            idx = s0 + i
+            if idx >= n:
+                break
+            ts = i / SYN_RATE
+            ph += f / SYN_RATE
+            ph2 += 2 * f / SYN_RATE
+            v = _osc("saw", ph) * 0.8 + _osc("pulse", ph2) * 0.2
+            last += (v - last) * 0.45
+            env = math.exp(-ts * 6.5) * min(1.0, i / 25.0)
+            buf[idx] += last * env * vol
+
+    def organ(start, length, midi, vol=0.06):
+        """Sustained: fundamental + octave + fifth (a small pipe-organ registration)."""
+        s0 = int(start * step * SYN_RATE)
+        ln = int(length * step * SYN_RATE)
+        f = midi_freq(midi)
+        p1 = p2 = p3 = 0.0
+        for i in range(ln):
+            idx = s0 + i
+            if idx >= n:
+                break
+            p1 += f / SYN_RATE
+            p2 += 2 * f / SYN_RATE
+            p3 += 3 * f / SYN_RATE
+            v = math.sin(p1 * 6.2832) + 0.5 * _osc("tri", p2) + 0.25 * math.sin(p3 * 6.2832)
+            env = min(1.0, i / (0.03 * SYN_RATE)) * min(1.0, (ln - i) / (0.06 * SYN_RATE))
+            buf[idx] += v * env * vol
+
+    D = 62  # D4
+    # --- 1. opening: organ toccata gesture -------------------------------------------------------
+    t = 0
+    for octave in (0, -12):
+        for k, (m, ln) in enumerate([(9, 1), (7, 1), (9, 6)]):        # mordent on A, held
+            organ(t, ln, D + octave + m + 12, 0.07)
+            t += ln
+        for m in (7, 5, 4, 2, 1):                                     # G F E D C# ...
+            organ(t, 1, D + octave + m + 12, 0.07)
+            t += 1
+        organ(t, 6, D + octave + 12, 0.07)                            # ... D, held
+        t += 8
+    for m in (-23, -11):                                              # low D pedal
+        organ(t, 14, D + m, 0.06)
+    for k, m in enumerate((1, 4, 7, 10)):                             # rolled C#dim7 (C# E G Bb)
+        organ(t + k, 12 - k, D + m, 0.05)
+    t = bars_intro * 16
+
+    # --- 2. invention: circle of fifths in D minor ------------------------------------------------
+    # chord = (bass root offset from D, chord tones above D)
+    chords = [(0, (0, 3, 7)), (5, (5, 10, 14)), (-2, (-2, 2, 5)), (3, (3, 7, 10)),       # Dm Gm C F
+              (-4, (-4, 0, 3)), (2, (2, 5, 8)), (7, (7, 11, 14, 17)), (0, (0, 3, 7)),    # Bb Edim A7 Dm
+              (0, (0, 3, 7)), (-5, (-5, -2, 2)), (-2, (-2, 2, 5)), (3, (3, 7, 10)),       # Dm Gm C F
+              (-4, (-4, 0, 3)), (-7, (-7, -3, 0)), (7, (7, 11, 14, 17)), (0, (0, 3, 7))]  # Bb Gm(6) A7 Dm
+    scale = [0, 2, 3, 5, 7, 8, 10, 11]  # D harmonic-ish minor (C# leading tone)
+
+    def walk(a, b):
+        """Stepwise scale notes from a toward b (exclusive), Bach-style running sixteenths."""
+        out = []
+        cur = a
+        for _ in range(3):
+            if cur == b:
+                break
+            direction = 1 if b > cur else -1
+            nxt = cur + direction
+            while (nxt % 12) not in [x % 12 for x in scale] and abs(nxt - cur) < 3:
+                nxt += direction
+            out.append(nxt)
+            cur = nxt
+        return out
+
+    rnd = random.Random(1685)
+    for bar, (root, tones) in enumerate(chords):
+        base = t + bar * 16
+        hi = [x + 12 for x in tones] + [tones[0] + 24]
+        # right hand: 4 beats of 4 sixteenths, chord tone then a run toward the next chord tone
+        figure = []
+        for beat in range(4):
+            a = D + hi[(beat + bar) % len(hi)]
+            b = D + hi[(beat + bar + 1) % len(hi)]
+            cell = [a] + walk(a, b)
+            while len(cell) < 4:
+                cell.append(cell[-1] + (-12 if cell[-1] > D + 24 else 0) if rnd.random() < 0.5 else a)
+            figure.extend(cell[:4])
+        for k, m in enumerate(figure):
+            harpsichord(base + k, 1, m, 0.10)
+        # left hand: walking eighths (root, fifth, octave, approach to the next root)
+        nxt_root = chords[(bar + 1) % len(chords)][0]
+        bass = [root, root + 7, root + 12, root + 7, root, root + 3, root + 5, nxt_root + (1 if nxt_root < root else -1)]
+        for k, m in enumerate(bass):
+            harpsichord(base + k * 2, 2, D - 24 + m, 0.12)
+        if bar % 4 == 3:  # an organ breath under every fourth bar
+            organ(base, 16, D - 12 + root, 0.03)
+    t += bars_inv * 16
+
+    # --- 3. cadence over a pedal: Gm - A7 - D major (Picardy third) -------------------------------
+    organ(t, bars_end * 16 + 6, D - 24, 0.07)                           # held low D
+    for bar, tones in enumerate([(5, 10, 14), (7, 11, 14, 17), (7, 13, 16, 19), (12, 16, 19, 24)]):
+        base = t + bar * 16
+        for k in range(16):
+            harpsichord(base + k, 1, D + tones[k % len(tones)] + (12 if k >= 8 and bar < 3 else 0), 0.09)
+        if bar == 3:
+            for m in tones:
+                organ(base, 22, D + m, 0.045)
+    peak = max(1e-6, max(abs(x) for x in buf))
+    g = 0.85 / peak
+    return [x * g for x in buf]
+
+
 def write_wav(path, samples):
     raw = to_pcm(samples)
     with wave.open(path, "wb") as w:
@@ -369,12 +498,13 @@ class Audio:
         return os.path.join(CACHE_DIR, f"music_{name}_v{MUSIC_VERSION}.wav")
 
     def _build_music(self):
-        order = ["menu", "floor0", "boss", "floor1", "floor2", "void", "floor3"]
+        order = ["menu", "floor0", "boss", "floor1", "floor2", "void", "floor3", "ballroom"]
         for name in order:
             path = self._path(name)
             try:
                 if not os.path.exists(path):
-                    write_wav(path + ".part", compose(TRACKS[name]))
+                    spec = TRACKS[name]
+                    write_wav(path + ".part", compose_bach() if spec.get("custom") == "bach" else compose(spec))
                     os.replace(path + ".part", path)
                 self.music_ready[name] = path
             except Exception:  # never let music generation crash the game

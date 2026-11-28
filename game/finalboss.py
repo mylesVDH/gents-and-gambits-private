@@ -1,9 +1,9 @@
 """ALI SHALILEH - ENRAGED: the ultimate final boss.
 
-The owner of ALLES, waiting at the heart of the Golden Vault. A normal twin-stick boss fight (you shoot him, he
+The owner of ALLES, waiting in The Ball Room. A normal twin-stick boss fight (you shoot him, he
 has an HP bar) with a 5-phase attack set (ties, cheese, doors, rulers, crush walls, eyes, tiles, bolts, spiral,
 crumble, FALL., FUTILE., pizza cutter, blasters, zone, tunnel...) scaled to the whole room, plus his boss tune.
-The room starts as the calm heart of the Vault and transforms into his arena when he enrages; it gets worse
+The room starts as the calm grand ballroom and transforms into his arena when he enrages; it gets worse
 every phase.
 
 Everything that has to be drawn lives in plain dicts/lists so the host can send it to clients as JSON.
@@ -1168,32 +1168,10 @@ class AliEngine:
         self.embers = [e for e in self.embers if e[1] > -10][-220:]
 
     def hallway(self, world):
-        """The calm 'before': the heart of the Golden Vault - dark marble, gold seams, vault bars."""
+        """The calm 'before': the grand ballroom of The Ball Room, ALLES inlaid in the dance-floor rosette."""
         if self._hall is None:
-            s = pygame.Surface((W, H))
-            s.fill((10, 8, 6))
-            pygame.draw.rect(s, (52, 40, 18), ROOM_OUTER, border_radius=8)
-            for i in range(ROOM_OUTER.x + 8, ROOM_OUTER.right - 8, 22):  # vault bars on the walls
-                pygame.draw.line(s, (150, 118, 40), (i, ROOM_OUTER.y + 4), (i, ROOM.y - 4), 4)
-                pygame.draw.line(s, (150, 118, 40), (i, ROOM.bottom + 4), (i, ROOM_OUTER.bottom - 4), 4)
-            rng = random.Random(42)
-            for ty in range(ROOM.top, ROOM.bottom, 58):
-                for tx in range(ROOM.left, ROOM.right, 58):
-                    v = rng.randint(-5, 5)
-                    col = (28 + v, 24 + v, 22 + v) if ((tx - ROOM.left) // 58 + (ty - ROOM.top) // 58) % 2 else                         (36 + v, 31 + v, 27 + v)
-                    r = pygame.Rect(tx, ty, min(58, ROOM.right - tx), min(58, ROOM.bottom - ty))
-                    pygame.draw.rect(s, col, r)
-                    pygame.draw.rect(s, (120, 94, 34), r, 1)
-                    if rng.random() < 0.25:  # marble veins
-                        x0, y0 = r.x + rng.randint(0, r.w), r.y + rng.randint(0, r.h)
-                        pygame.draw.line(s, (70, 62, 54), (x0, y0), (x0 + rng.randint(-30, 30), y0 + rng.randint(-30, 30)))
-            pygame.draw.rect(s, (200, 160, 60), ROOM, 3)
-            pygame.draw.circle(s, (120, 94, 34), ROOM.center, 150, 3)  # the Vault seal
-            pygame.draw.circle(s, (120, 94, 34), ROOM.center, 120, 1)
-            f = world.assets.font(64, True)
-            img = f.render("ALLES", True, (92, 74, 30))
-            s.blit(img, img.get_rect(center=ROOM.center))
-            self._hall = s
+            from .ballroomart import final_hall
+            self._hall = final_hall(world.assets)
         return self._hall
 
     def arena_base(self):

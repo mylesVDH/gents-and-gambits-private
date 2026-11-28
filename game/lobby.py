@@ -811,7 +811,7 @@ class LobbyScene(MenuScene):
         T.box(surf, info)
         T.caps(surf, "THIS RUN", (info.x + 18, info.y + 18), T.MUTED, 12)
         yy = info.y + 46
-        for ln in ("5 floors, 3 subfloors each. A boss ends every subfloor; The Void ends in pylons and The "
+        for ln in ("6 floors, 3 subfloors each. A boss ends every subfloor; The Void ends in pylons and The "
                    "Celestial.", "Downed means dead. Death Defiance still saves you."):
             for sub_ in T.wrap(T.body(14), ln, info.width - 36):
                 T.text(surf, T.body(14), sub_, (info.x + 18, yy), T.TEXT_2)
@@ -1193,6 +1193,8 @@ class SettingsScene(MenuScene):
         self.back = back
         self.tab = "audio"
         self.binding = False
+        self.confirm_reset = 0.0
+        self.msg, self.msg_t = "", 0.0
         self.devices = [""] + capture_devices()
         self.mic_test = False
         self.test_voice_started = False
@@ -1219,6 +1221,8 @@ class SettingsScene(MenuScene):
 
     def update(self, dt):
         super().update(dt)
+        self.confirm_reset -= dt
+        self.msg_t -= dt
         v = self.app.voice
         session = getattr(self.back, "session", None)
         if session is not None and session.online:
@@ -1232,6 +1236,24 @@ class SettingsScene(MenuScene):
             v.loopback = self.mic_test
             v.update(dt, self.ptt_held(), allow_send=False)
             v.play()
+
+    def reset_progress(self):
+        """Settings > Game > RESET PROGRESS: a fresh save that keeps only the settings (and name)."""
+        if self.confirm_reset <= 0:
+            self.confirm_reset = 3.0
+            self.msg, self.msg_t = "Click again within 3 s to really reset all progress", 3.0
+            return
+        from .meta import Meta
+        old = self.app.meta
+        new = Meta(old.path + ".fresh")
+        new.path = old.path
+        new.settings = old.settings
+        self.app.meta = new
+        self.app.tracker.meta = new
+        new.save()
+        self.confirm_reset = 0.0
+        self.msg, self.msg_t = "Progress reset.", 3.0
+        self.app.sound.play("door")
 
     def ptt_held(self):
         try:
@@ -1283,6 +1305,17 @@ class SettingsScene(MenuScene):
                            lambda v: self.set("fullscreen", v), "Fullscreen")
             self.ui.cycle(surf, pygame.Rect(x, r.y + 250, w, 40), [47474, 47475, 47476, 27015, 7777], st["port"],
                           lambda v: self.set("port", v), "Network port (host & join)")
+            # reset progress: two clicks within 3 s
+            T.caps(surf, "PROGRESS", (x, r.y + 330), T.MUTED, 13)
+            T.text(surf, T.body(14), "Wipes essence, upgrades, unlocked characters, trophies, the index and run "
+                                     "stats.", (x, r.y + 354), T.TEXT_2)
+            T.text(surf, T.body(14), "Your settings and name stay. This cannot be undone.", (x, r.y + 374), T.TEXT_2)
+            armed = self.confirm_reset > 0
+            self.ui.button(surf, pygame.Rect(x, r.y + 406, 300, 48),
+                           "CLICK AGAIN TO RESET" if armed else "RESET PROGRESS", self.reset_progress,
+                           accent=T.RED, color=T.RED, selected=armed, size=22)
+        if self.msg_t > 0:
+            T.text(surf, T.body(16, True), self.msg, (r.centerx, r.bottom - 22), T.ORANGE, "midbottom")
 
     def draw_voice(self, surf, r, x, w):
         a = self.app.assets
@@ -1391,6 +1424,8 @@ class IndexScene(MenuScene):
             return ["celestial"] + (["ali_final"] if fi == len(C.FLOORS) - 1 else [])
         if f.get("style") == "vault":
             return list(C.VAULT_GUARDS) + ["golden"] + (["ali_final"] if fi == len(C.FLOORS) - 1 else [])
+        if f.get("style") == "ballroom":
+            return list(f["bosses"]) + ["ali_final"]
         return list(f["bosses"])
 
     def boss_entry(self, b):
@@ -1654,8 +1689,11 @@ class IndexScene(MenuScene):
                      "Enemies from NULLSCAPE: heavy hitters with clear warnings.",
                      "Operator and Scrapmaw show up during fights. Voidbound variants are rare."],
             "vault": ["Vault guards end subfloors 1-2; Golden Arnoud ends subfloor 3."],
+            "ballroom": ["The last and hardest floor: enemies hit harder, have more HP and are more often elite.",
+                         "Subfloors 1-2 end in a tough boss; subfloor 3's boss door opens onto the final "
+                         "encounter with Ali Shalileh.", "Bach plays. It is Ali's favourite."],
         }.get(f.get("style"), ["A boss ends every subfloor."])
-        if fi == len(C.FLOORS) - 1:
+        if fi == len(C.FLOORS) - 1 and f.get("style") != "ballroom":
             notes = notes + ["After subfloor 3: Ali Shalileh, the final boss."]
         y = dr.y + 168
         for n in notes:

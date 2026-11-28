@@ -383,6 +383,15 @@ FLOORS = [
     dict(name="The Void", music="void", rooms=14, style="void", floor=(16, 8, 26), floor2=(22, 12, 34), wall=(10, 4, 18),
          enemies=["baby", "icbm", "mart", "guardian", "vbaby", "vbicbm", "vbguardian"],  # NULLSCAPE's enemies (+ Operator, a per-player event) (game/void_enemies.py); more to come
          bosses=["arnoud", "maikel", "blaas"]),
+    # Floor 6, the last and hardest: Ali Shalileh's ballroom (Bach is his favourite). Subs 1-2 end in a tough boss,
+    # sub 3's boss door opens onto THE FINAL ENCOUNTER with Ali. hard_hp/hard_dmg = extra on top of depth scaling;
+    # cost_mult prices the (cheap, early-floor) roster up so waves aren't 10 tanky enemies.
+    # The enemies are placeholders (the toughest from earlier floors) until the real Ball Room roster exists.
+    dict(name="The Ball Room", style="ballroom", music="ballroom", rooms=16, floor=(222, 210, 186),
+         floor2=(34, 28, 30), wall=(64, 30, 18), hard_hp=1.1, hard_dmg=1.3, elite_bonus=0.08, cost_mult=2.2,
+         enemies=["triplet", "jason", "yuhaned", "sonion", "esvandavid", "davides", "gentleman", "purple", "pirate",
+                  "ripped", "whitestreur", "backpack", "lighthouse", "zwarte", "skibidi"],
+         bosses=["golden", "dealer", "blaas", "arnoud"]),
 ]
 
 SUBFLOORS = 3  # every floor has 3 subfloors, each ending in a boss

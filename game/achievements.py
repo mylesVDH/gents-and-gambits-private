@@ -58,6 +58,8 @@ ACHIEVEMENTS = [
      lambda m: (m.life["floors_max"], 5)),
     ("deep", "Into the Vault", "Reach The Golden Vault", "Random shit/Golden Arnoud", lambda m: m.life["floors_max"] >= 4,
      lambda m: (m.life["floors_max"], 4)),
+    ("ballroom", "Shall We Dance", "Reach The Ball Room", "Final/Ali Enraged", lambda m: m.life["floors_max"] >= 6,
+     lambda m: (m.life["floors_max"], 6)),
     ("persistent", "Persistent", "Die 10 times", "Pack2/Foggy", lambda m: m.life["deaths"] >= 10,
      lambda m: (m.life["deaths"], 10)),
     ("collector", "Full Roster", "Unlock every character", "Everyoen/Angela Streur",

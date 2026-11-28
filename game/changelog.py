@@ -1,6 +1,12 @@
 """Update log shown on the main menu (newest first). Add an entry at the top for every release."""
 
 UPDATES = [
+    dict(version="0.8", date="2026-11-28", title="The Ball Room",
+         notes=["New final floor 6: The Ball Room, the hardest floor, with Ali's final encounter",
+                "A new Bach-style piece plays there (Ali's favourite)",
+                "Ali's calm arena is now the grand ballroom",
+                "New trophy: Shall We Dance",
+                "Settings > Game: RESET PROGRESS"]),
     dict(version="0.7", date="2026-11-28", title="Gents & Gambits",
          notes=["The game is now called Gents & Gambits",
                 "New look for every screen: menu, lobby, HUD, upgrades, results",
