@@ -11,6 +11,7 @@ E_BULLET = (255, 60, 110)
 
 
 TEMPO_EXEMPT = ("boss:celestial", "boss:ali_final")
+BOSS_EASE = 0.8  # regular bosses: HP and damage x0.8
 
 # ---------------------------------------------------------------- resistance
 # Every enemy and boss blocks a share of each hit (RES %). On top of that a boss never loses more than a few percent
@@ -611,8 +612,10 @@ class Boss(Enemy):
         C.ENEMIES["_boss_" + bid] = dict(sprite=bd["sprite"], name=bd["name"], ai="boss", hp=bd["hp"],
                                          speed=bd["speed"], dmg=14, height=bd["height"], cost=0, gold=0)
         super().__init__(run, "_boss_" + bid, pos)
-        self.hp = self.max_hp = bd["hp"] * run.hp_mult() * (1 + 0.25 * run.loop) * run.coop_boss_scale()
-        self.dmg = bd.get("dmg", 14) * run.dmg_mult()
+        # BOSS_EASE: every regular boss has 20% less HP and hits 20% softer (not Ali's final or The Celestial,
+        # which are their own classes)
+        self.hp = self.max_hp = bd["hp"] * run.hp_mult() * (1 + 0.25 * run.loop) * run.coop_boss_scale() * BOSS_EASE
+        self.dmg = bd.get("dmg", 14) * run.dmg_mult() * BOSS_EASE
         self.radius = bd["height"] * 0.32
         self.spawn_t = 1.2
         self.attacks = list(bd["attacks"])

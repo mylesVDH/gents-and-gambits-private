@@ -89,6 +89,40 @@ class App:
         self.scene.draw(self.screen)
         self.draw_popups(self.screen)
 
+    def on_error(self, exc):
+        """An error in a frame: write it to crash.log (once per different error) and carry on. If every frame fails
+        for 2 seconds, show the crash screen (back to the main menu) instead of closing the game."""
+        import traceback
+        from .settings import DATA_DIR
+        from .updater import VERSION, EDITION
+        tb = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))
+        self.errors_in_a_row = getattr(self, "errors_in_a_row", 0) + 1
+        seen = self.__dict__.setdefault("_errors_seen", set())
+        if tb not in seen:
+            seen.add(tb)
+            path = os.path.join(DATA_DIR, "crash.log")
+            try:
+                os.makedirs(DATA_DIR, exist_ok=True)
+                sess = getattr(self.scene, "session", None)
+                with open(path, "a", encoding="utf-8") as f:
+                    f.write(f"==== {time.strftime('%Y-%m-%d %H:%M:%S')}  v{VERSION} ({EDITION})  "
+                            f"scene={type(self.scene).__name__}  mode={getattr(sess, 'mode', '-')}\n{tb}\n")
+                self.crash_log = path
+            except OSError:
+                pass
+            if os.environ.get("GG_RAISE"):  # tests want to see errors, not skip them
+                raise exc
+        if self.errors_in_a_row >= 120:
+            self.errors_in_a_row = 0
+            from .lobby import CrashScene
+            sess = getattr(self.scene, "session", None)
+            if sess is not None:
+                try:
+                    sess.close()
+                except Exception:
+                    pass
+            self.set_scene(CrashScene(self, tb.strip().splitlines()[-1], getattr(self, "crash_log", "")))
+
     def draw_popups(self, surf):
         a = self.assets
         for i, (aid, t) in enumerate(self.tracker.popups):
@@ -115,7 +149,11 @@ class App:
         t0 = time.time()
         while self.running:
             dt = min(1 / 30, self.clock.tick(FPS) / 1000)
-            self.step(dt, pygame.event.get())
+            try:
+                self.step(dt, pygame.event.get())
+                self.errors_in_a_row = 0
+            except Exception as e:  # never just close: log it, skip the frame, and only stop if it keeps failing
+                self.on_error(e)
             pygame.display.flip()
             if selftest and time.time() - t0 > selftest:
                 from .settings import DATA_DIR

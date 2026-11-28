@@ -642,6 +642,48 @@ class JoinScene(MenuScene):
         T.text(surf, T.body(13), "Up to 8 players. Voice chat starts in the lobby.", (R.x + 24, R.bottom - 32), T.FAINT)
 
 
+# =============================================================================== crash screen
+class CrashScene(MenuScene):
+    """Shown when the game keeps failing: what happened and where the details are (crash.log)."""
+
+    def __init__(self, app, error, log_path):
+        super().__init__(app)
+        self.error, self.log_path = error, log_path
+
+    def handle(self, e):
+        if e.type == pygame.KEYDOWN and e.key in (pygame.K_ESCAPE, pygame.K_RETURN):
+            self.app.set_scene(MainMenu(self.app))
+            return
+        super().handle(e)
+
+    def copy_path(self):
+        try:
+            pygame.scrap.put_text(self.log_path)
+        except Exception:
+            pass
+
+    def draw(self, surf):
+        self.bg.draw(surf)
+        self.ui.begin()
+        r = pygame.Rect(0, 0, 820, 330)
+        r.center = (W // 2, H // 2)
+        T.box(surf, r, T.SURF, T.RED, 2)
+        T.text(surf, T.display(34), "SOMETHING WENT WRONG", (r.x + 30, r.y + 26), T.RED)
+        y = r.y + 84
+        for ln in T.wrap(T.body(16), "The game hit an error it couldn't get past. The details are saved in "
+                                     "crash.log: please send that file to Myles so it can be fixed.", r.width - 60):
+            T.text(surf, T.body(16), ln, (r.x + 30, y), T.TEXT_2)
+            y += 24
+        with __import__("game.i18n", fromlist=["verbatim"]).verbatim():
+            T.text(surf, T.body(13), T.fit(T.body(13), self.error, r.width - 60), (r.x + 30, y + 10), T.MUTED)
+            T.text(surf, T.body(13), T.fit(T.body(13), self.log_path, r.width - 60), (r.x + 30, y + 34), T.FAINT)
+        self.ui.button(surf, pygame.Rect(r.x + 30, r.bottom - 74, 260, 48), "BACK TO MENU",
+                       lambda: self.app.set_scene(MainMenu(self.app)), size=20, primary=True)
+        self.ui.button(surf, pygame.Rect(r.x + 304, r.bottom - 74, 260, 48), "COPY LOG LOCATION", self.copy_path,
+                       size=18)
+        self.ui.end(surf)
+
+
 # =============================================================================== lobby
 def cheat_code_ok(code):
     """The cheat code is only kept as a hash, so it can't be read from the code or the exe."""

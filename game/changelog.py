@@ -1,6 +1,9 @@
 """Update log shown on the main menu (newest first). Add an entry at the top for every release."""
 
 UPDATES = [
+    dict(version="0.10.3", date="2026-11-28", title="Softer Bosses",
+         notes=["Regular bosses are 20% easier: 20% less HP and 20% less damage (Ali's final and The Celestial are unchanged)",
+                "If the game hits an error it no longer just closes: it writes crash.log (in %APPDATA%\\GentsAndGambits), skips the bad moment and keeps going; only if it keeps failing it shows a screen with the way back to the menu"]),
     dict(version="0.10.2", date="2026-11-28", title="Play Together",
          notes=["Co-op over the internet: hosting now opens the game's port on your router by itself (UPnP) and the lobby shows your internet address for friends in other houses (and the same-Wi-Fi address); the port closes again when you stop hosting",
                 "If your router can't open it, the lobby says what to do instead (forward TCP port 47474, or use a VPN like Radmin VPN or Tailscale); a join that times out explains which address to use"]),

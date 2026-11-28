@@ -9,3 +9,4 @@ build/
 dist/
 *.spec
 release_notes.md
+crash.log
