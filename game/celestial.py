@@ -1126,41 +1126,41 @@ class CelestialEngine(AliEngine):
         yield from self.float_to()  # back up to her usual spot
         yield from self.cease_on(tg)
 
+    MEMORY_SPIN = 1.7   # each cutter: spins fast, slows down and stops over this long
+    MEMORY_REST = 0.6   # pause after a cutter has stopped, before the next one appears
+    MEMORY_HOLD = 1.5   # once all are placed: this long until they all hit at once
+
     def a_MEMORY(self, reps=4):
-        """IN VAIN. (memory slicers) - the full FALL, then a cutter centred on the target, four times. Each cutter
-        hits harmlessly and its slash stays in the arena; then every stored slash is fired off and all land at once."""
+        """IN VAIN. (memory slicers) - one cutter at a time appears on the target, spins fast, slows down, stops and
+        stays where it stopped (it does no damage yet); each round fires a FALL. beam too. Only when one has
+        stopped does the next appear. When all are placed they charge up and, MEMORY_HOLD later, all hit at once."""
         held = []
         for r in range(reps):
             tg = self.tgt_pt()
             if tg is None:
                 break
-            # the full FALL first (three beams at you, then the spread); the cutter spins in as the spread lands
-            self.spawn(self.fall_on(tg, final=True, count=3))
-            yield 2.3
-            if self.tgt_pt() is None:
-                break
+            self.spawn(self.fall_on(tg, final=False, count=1))
             x, y = tg["x"], tg["y"]
-            rot = random.choice([-7.5, 7.5])
+            rot = random.choice([-8.0, 8.0])
             base = random.uniform(0, math.pi)
-            spin = [self.ray_px(x, y, base + i * math.pi / 3, 26, 1.1, 0.12, "p", rot=rot, ease=1, nd=1, q=1)
-                    for i in range(3)]
+            spin = [self.ray_px(x, y, base + i * math.pi / 3, 26, self.MEMORY_SPIN, 0.05, "p", rot=rot, ease=1, nd=1,
+                                q=1) for i in range(3)]
             self.snd("Cutter_Charge" if r == 0 else "Cutter_Charge_Var", 0.1)
-            yield 1.1
-            self.snd("Cutter_Impact", 0.05)  # it "hits" but deals no damage...
-            held.append([self.ray_px(x, y, o["a"], 26, 99.0, 0.34, "p", q=1, held=1) for o in spin])  # ...and stays
-            yield 0.9  # a breath before the next round
+            yield self.MEMORY_SPIN
+            self.snd("Cutter_Impact", 0.05)  # it stops... and stays, harmless for now
+            held.append([self.ray_px(x, y, o["a"], 26, 99.0, 0.34, "p", q=1, held=1) for o in spin])
+            yield self.MEMORY_REST
         if not held:
             return
-        step, tail = 0.16, 0.35
-        for i, group in enumerate(held):  # fire each stored cutter off; all of them land at the same moment
-            left = (len(held) - i) * step + tail
+        for group in held:  # all of them charge up together ...
             for o in group:
-                o["warn"] = o["w0"] = left
+                o["warn"] = o["w0"] = self.MEMORY_HOLD
                 o.pop("held", None)
+        for _ in held:  # ... one fire sound per cutter
             self.snd("Memory_Slash_Fire", 0.0)
-            yield step
-        yield tail
-        self.snd("Memory_Slash_Impact", 0.2)
+            yield 0.12
+        yield max(0.0, self.MEMORY_HOLD - 0.12 * len(held))
+        self.snd("Memory_Slash_Impact", 0.2)  # ... and hit at once
         self.run.fx.add_shake(12)
         yield 0.7
 
