@@ -1,6 +1,16 @@
 """Update log shown on the main menu (newest first). Add an entry at the top for every release."""
 
 UPDATES = [
+    dict(version="0.13", date="2026-11-29", title="Fair Fights",
+         notes=["Rebalanced so builds stop snowballing after the first boss: no single upgrade gives more than about +15% damage any more (Golden Calculator was +40%, Lucky D20 +20%, Steel Ruler +50%, Fury up to +26%)",
+                "Fewer items: boss items only from each floor's last boss (6 a run, was 18), a treasure room on a floor's first and last subfloor, item rooms and bonus chests rarer, shops sell one item and charge more on deeper floors",
+                "No more piles of copies: chests, shops and treasure rooms offer items nobody holds yet, and a second copy adds half as much as the first (never more than 2x)",
+                "Taking an upgrade you already have adds less each time (60% of a fresh pick, then 36%...); Card Trick and Lucky Break give their projectile and luck only once",
+                "Lower caps: damage x1.9, fire rate x1.6, crit 40%, crit damage +60%, 2 extra projectiles, armor 35%, block 20%, regen 1.5/s, shield 50, 300 max HP, luck 2",
+                "Extra projectiles hit for 60%; on-hit effects (chain lightning, bombs, missiles...) roll less often on fast guns, so the Flamer and Minigun no longer set them off 25 times a second; Volcano Project's explosions are smaller",
+                "Two new bosses: MIKA MAID (Streur Storm, The Ball Room: tea service, feather duster, mop sweep, nya pounce, serving trays) and DAVID VAN MEOW (David's Domain: yarn ball, zoomies, hairballs, the red dot, scratches). Both can also guard the Golden Vault",
+                "Boss arenas are 30% bigger than the floor's rooms (The Celestial keeps hers)",
+                "The death screen names delayed attacks and the Void's events instead of \"Unknown\""]),
     dict(version="0.12", date="2026-11-28", title="Your Way",
          notes=["Reviving: the revive bar keeps its progress when you step away from a downed teammate (it used to drain)",
                 "Arrows at the edge of the screen point at enemies you can't see in the bigger rooms (bosses gold and pulsing, elites in their colour, teammates in theirs)",

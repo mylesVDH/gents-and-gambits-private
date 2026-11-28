@@ -75,7 +75,8 @@ mute button.
 - **5 floors x 3 subfloors:** The Classroom, David's Domain, Streur Storm, **The Void** (NULLSCAPE-inspired;
   floor art done, its enemies/boss are placeholders for now), The Golden Vault. Every subfloor ends in a boss, so
   you beat **3 bosses per floor** (F1-1 -> F1-2 -> F1-3 -> F2-1 ...). Difficulty rises with depth, not with time.
-- ~40 enemy types, 5 elite affixes, 10 bosses (incl. the new standalone **Maikel-Blaas** and the secret Blackjack Dealer)
+- ~40 enemy types, 5 elite affixes, 12 bosses (incl. **Mika Maid**, **David van Meow**, the standalone **Maikel-Blaas**
+  and the secret Blackjack Dealer); boss arenas are 30% bigger than the floor's rooms
 - **Final boss: ALI SHALILEH - ENRAGED**, the owner of ALLES, waiting at the heart of the Golden Vault after
   F5-3. He talks, then **enrages**: the Vault transforms into his arena (pulsing red, grid, cracks, embers, his face
   looming in the floor; worse every phase) and his boss tune kicks in. 5 phases of attacks (ties, doors, rulers,
@@ -88,8 +89,9 @@ mute button.
 - **Every enemy and boss is unique:** each of the 39 enemies has its own behaviour (lunger, drive-by, homework
   papers, coal lobs, pinball toilet, boomerang rings, slasher, cannonballs, royal decree, burrowing sack,
   searchlight lighthouse, ...) and every boss has its own attacks and way of approaching (Marcel bulldozes,
-  David van Ginkel circles, Ali Shalileh kites, Golden Arnoud hovers, the Dealer blinks between tables...).
-- **Enemy index** (everything you've encountered, with kill counts) and **29 achievements**
+  David van Ginkel circles, Ali Shalileh kites, Golden Arnoud hovers, the Dealer blinks between tables, Mika Maid
+  glides around tidying, David van Meow prowls and pounces on the red dot...).
+- **Enemy index** (everything you've encountered, with kill counts) and **36 achievements**
 - Hades-style meta progression: essence, the Mirror of Alles, character unlocks
 - HUD top-right shows your depth (e.g. **F2-3**) with a pip for every subfloor of the run
 - First-time tips for new players, a high-contrast option for enemy bullets (Settings > Game)

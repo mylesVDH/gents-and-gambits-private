@@ -76,7 +76,7 @@ class Run(World):
             self.players.append(p)
         for p in self.players:
             for _ in range(p.meta.get("headstart", 0) // 2 + self.options.get("items", 0)):
-                self.give_item(random_item(roll_rarity(self, 0.1, p)), p, quiet=True)
+                self.give_item(random_item(roll_rarity(self, 0.1, p), self), p, quiet=True)
             p.gold += self.options.get("gold", 0)
             p.hp = p.max_hp
         if self.multiplayer:
@@ -188,10 +188,11 @@ class Run(World):
     def start_floor(self):
         # bigger floors: about 1.6x the rooms they used to have
         n_rooms = max(9, self.floor_def["rooms"]) + self.sub + self.loop + max(0, len(self.players) - 2) // 2
-        from .settings import room_size_for, BASE_ROOM
+        from .settings import room_size_for, boss_room_size_for, BASE_ROOM
         size = room_size_for(self.floor_idx)
-        # The Celestial's arena (and the Void's pylon rooms) keep one screen: her fight is laid out for it
-        boss_size = BASE_ROOM if self.floor_def.get("style") == "void" else size
+        # boss arenas are bigger than the floor's rooms; The Celestial's arena (and the Void's pylon rooms) keep one
+        # screen: her fight is laid out for it
+        boss_size = BASE_ROOM if self.floor_def.get("style") == "void" else boss_room_size_for(self.floor_idx)
         seed = self.options.get("seed")
         if seed is not None:  # the daily run: this floor is the same for everyone, however the run went so far
             keep = random.getstate()
@@ -200,7 +201,7 @@ class Run(World):
             from .dungeon import rush_floor
             self.rooms = rush_floor(size, boss_size)
         else:
-            self.rooms = generate_floor(n_rooms, self.floor_idx, size, boss_size)
+            self.rooms = generate_floor(n_rooms, self.floor_idx, size, boss_size, treasure=self.sub != 1)
         if self.sub == 0 or not self.boss_order:
             pool = list(self.floor_def["bosses"])
             random.shuffle(pool)
@@ -239,7 +240,7 @@ class Run(World):
         room = self.room
         for i in range(2):
             rar = roll_rarity(self, 0.2 + 0.05 * self.floor_idx)
-            room.interactables.append(Pedestal(c + V(-260 + i * 120, 0), "item", random_item(rar), group="rush"))
+            room.interactables.append(Pedestal(c + V(-260 + i * 120, 0), "item", random_item(rar, self), group="rush"))
         if self.floor_idx + self.sub > 0 or self.loop:
             room.interactables.append(BoonOrb(c + V(200, 0), random.choice(list(C.GODS))))
         extra = random.random()
@@ -479,15 +480,16 @@ class Run(World):
             for i in range(k):
                 dx = (i - (k - 1) / 2) * 130
                 rar = roll_rarity(self, 0.25)
-                room.interactables.append(Pedestal(c + V(dx, 0), "item", random_item(rar), group=1))
+                room.interactables.append(Pedestal(c + V(dx, 0), "item", random_item(rar, self), group=1))
             self.toast("Choose one!" if n == 1 else "One item each!", (255, 230, 150))
         elif room.kind == "shop":
             room.interactables.append(Shopkeeper(V(ROOM.centerx, ROOM.top + 90)))
             goods = []
             rar = roll_rarity(self, 0.15)
-            prices = {"common": 65, "uncommon": 130, "legendary": 260}  # upgrades cost more than they used to
-            goods.append(("item", random_item(rar), prices[rar]))
-            goods.append(("item", random_item("common"), prices["common"]))
+            # items cost more the deeper the shop (gold income grows with the floor too)
+            k = 1 + 0.3 * self.floor_idx
+            prices = {"common": int(65 * k), "uncommon": int(130 * k), "legendary": int(260 * k)}
+            goods.append(("item", random_item(rar, self), prices[rar]))  # one item for sale (was two)
             goods.append(("heal", None, 40))
             goods.append(random.choice([("key", None, 35), ("blank", None, 35)]))
             goods.append(random.choice([("weapon", random.choice(C.FOUND_WEAPONS), 85),
@@ -495,14 +497,14 @@ class Run(World):
                                         ("ammo", None, 25)]))
             for _ in range(min(2, (n - 1) // 2)):
                 r2 = roll_rarity(self, 0.1)
-                goods.append(("item", random_item(r2), prices[r2]))
+                goods.append(("item", random_item(r2, self), prices[r2]))
             k = len(goods)
             for i, (kind, ident, price) in enumerate(goods):
                 x = ROOM.centerx + (i - (k - 1) / 2) * 150
                 room.interactables.append(Pedestal(V(x, ROOM.centery + 90), kind, ident, price=price))
         elif room.kind == "shrine":
             room.interactables.append(Shrine(c))
-            if random.random() < 0.35:
+            if random.random() < 0.2:
                 room.interactables.append(Chest(c + V(220, 60), "small", cost_gold=25))
         elif room.kind == "sacrifice":
             room.interactables.append(Altar(c))
@@ -721,12 +723,15 @@ class Run(World):
             self.stats["bosses"] += 1
             for p in self.players:
                 p.essence += 10 + 5 * self.floor_idx
-            pool = list(C.ITEM_POOLS["boss"])
+            # boss items only from a floor's last boss (6 a run, not 18): the earlier bosses give an upgrade orb,
+            # hearts and coins. A boss item nobody holds yet comes first.
+            pool = [b for b in C.ITEM_POOLS["boss"] if not any(b in q.items for q in self.players)] or                 list(C.ITEM_POOLS["boss"])
             random.shuffle(pool)
             if getattr(self, "last_boss", "") == "celestial":
                 pool = ["blossom"]
             pylon_room = getattr(self, "last_boss", "") == "pylon"
-            for i in range(n):  # pylon room: rewards to the sides, the pylon and her vision own the middle
+            floor_end = self.sub >= C.SUBFLOORS - 1
+            for i in range(n if floor_end else 0):  # pylon room: rewards to the sides, the pylon owns the middle
                 x = (i - (n - 1) / 2) * 100 + (-340 if pylon_room else -60)
                 room.interactables.append(Pedestal(c + V(x, 60 if pylon_room else -90), "item", pool[i % len(pool)],
                                                    group="boss"))
@@ -745,7 +750,7 @@ class Run(World):
             k = max(2, n + 1)
             for i in range(k):
                 rar = roll_rarity(self, 0.35)
-                room.interactables.append(Pedestal(c + V((i - (k - 1) / 2) * 130, 0), "item", random_item(rar),
+                room.interactables.append(Pedestal(c + V((i - (k - 1) / 2) * 130, 0), "item", random_item(rar, self),
                                                    group="challenge"))
             for _ in range(6 + self.floor_idx * 2):
                 room.pickups.append(self.make_pickup(c + V(0, 90), "coin", 5))
@@ -773,7 +778,7 @@ class Run(World):
             room.pickups.append(self.make_pickup(c, "key"))
         elif r == "blank":
             room.pickups.append(self.make_pickup(c, "blank"))
-        if random.random() < 0.14:  # bonus chests are rarer than they used to be (0.28)
+        if random.random() < 0.06:  # bonus chests are rare (0.28, then 0.14)
             pos = random_room_point(90, c, 150, room.obstacles)
             if random.random() < 0.2:
                 room.interactables.append(Chest(pos, "large", cost_gold=55))
@@ -829,7 +834,8 @@ class Run(World):
             p.screen_flash = [color, dur, dur]
 
     def schedule(self, delay, fn):
-        self.timers.append([delay, fn])
+        # a delayed attack still belongs to whoever set it up (the run log names it, not "?")
+        self.timers.append([delay, fn, runlog.SOURCE])
 
     def on_player_downed(self, p):
         if self.final is not None and type(self.final).__name__ == "CelestialEngine":
@@ -961,9 +967,9 @@ class Run(World):
         p.boon_choice = dict(god=god, offers=offers)
         self.sound.play("item", pos=p.pos)
 
-    def boon_value(self, bid, ri):
-        v = C.BOONS[bid]["v"] * BOON_RARITY[ri][1]
-        return round(v, 1) if isinstance(C.BOONS[bid]["v"], float) else int(round(v))
+    def boon_value(self, bid, ri, level=0):
+        from .ui import boon_value
+        return boon_value(bid, ri, level)
 
     def choose_boon(self, player, index):
         bc = player.boon_choice
@@ -981,8 +987,8 @@ class Run(World):
             if old and old != bid:
                 p.boons.pop(old, None)
             p.slots[slot] = bid
-        val = self.boon_value(bid, ri)
         cur = p.boons.get(bid, [0, 0, 0])
+        val = self.boon_value(bid, ri, cur[1])
         p.boons[bid] = [cur[0] + val, cur[1] + 1, max(cur[2], ri)]
         if bid == "gr_defy":
             p.defiance += 1
@@ -1132,7 +1138,7 @@ class Run(World):
     def on_hit_procs(self, e, dmg, crit, proc, bullet, p):
         it = p.stacks
         luck = p.stats["luck"]
-        if it.get("juicebox") and proc >= 0.5 and random.random() < 0.3:
+        if it.get("juicebox") and random.random() < 0.3 * proc:
             self.leech_heal(p, it["juicebox"])
         if p.slots["attack"] == "gr_attack" and roll(p.boon("gr_attack") / 100 * proc, luck):
             self.leech_heal(p, 2)
@@ -1166,7 +1172,7 @@ class Run(World):
             if it.get("caffeine"):
                 p.caffeine_stacks = min(int(3 * it["caffeine"]), p.caffeine_stacks + 1)
                 p.caffeine_t = 3.0
-            if it.get("deck") and proc >= 0.5:
+            if it.get("deck") and bullet is not None and random.random() < proc:
                 self.chain_lightning(e, dmg * 0.6, max(1, int(it["deck"])), color=(255, 80, 80), src=p)
 
     def chain_lightning(self, src_enemy, dmg, n, color=(170, 200, 255), src=None):
@@ -1288,7 +1294,9 @@ class Run(World):
         for t in timers:
             t[0] -= dt
             if t[0] <= 0:
+                runlog.SOURCE = t[2] if len(t) > 2 else None
                 t[1]()
+                runlog.SOURCE = None
             else:
                 self.timers.append(t)
 
@@ -1302,8 +1310,11 @@ class Run(World):
                 with self.in_room(room):
                     p.update(dt, self, inp)
         from .void_enemies import operator_update, scrapmaw_update, enemy_test_update
+        runlog.SOURCE = "Operator"
         operator_update(self, dt, inputs)
+        runlog.SOURCE = "Scrapmaw"
         scrapmaw_update(self, dt)
+        runlog.SOURCE = None
         enemy_test_update(self, dt)
         if self.options.get("boss_phase", 1) > 1 and not getattr(self, "_phase_done", False):
             self.apply_boss_phase()

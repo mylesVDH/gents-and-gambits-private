@@ -19,14 +19,16 @@ REVIVE_TIME = 2.5
 
 
 def stack_value(n):
-    """What n copies of an item are worth: 1 -> 1, 2 -> 1.67, 3 -> 2.11, 5 -> 2.6, 7 -> 2.83 (never more than 3)."""
-    return 3 * (1 - (2 / 3) ** max(0, n))
+    """What n copies of an item are worth: 1 -> 1, 2 -> 1.5, 3 -> 1.75, 4 -> 1.88 (never more than 2)."""
+    return 2 * (1 - 0.5 ** max(0, n))
 
 
 # 3. hard caps: no build goes past these (the pause screen shows "max")
-STAT_CAPS = dict(dmg=2.5, firerate=1.9, crit=0.5, critdmg=2.0, speed=1.45, block=0.3, regen=3.0, shield=60, proj=3,
-                 pierce=3, bounce=3, luck=3, dash=3, homing=1.0)
-DAMAGE_CAP = 2.8  # damage_mult() with gold-based bonuses on top
+STAT_CAPS = dict(dmg=1.9, firerate=1.6, crit=0.4, critdmg=1.6, speed=1.45, block=0.2, regen=1.5, shield=50, proj=2,
+                 pierce=3, bounce=3, luck=2, dash=3, homing=1.0, max_hp=300)
+ARMOR_CAP = 0.35
+DAMAGE_CAP = 2.1  # damage_mult() with gold-based bonuses on top
+EXTRA_SHOT = 0.6  # each extra projectile (Photocopier, D20, ...) hits for 60% of a normal shot
 
 class Weapon:
     def __init__(self, wid, starter=False):
@@ -99,8 +101,9 @@ class Weapon:
                 shots.append(ang + side * math.radians(9 * (i // 2 + 1)) + math.radians(
                     random.uniform(-d["spread"], d["spread"]) / 2))
         muzzle = p.pos + vec_from_angle(ang, 26) + V(0, -10)
-        for a in shots:
-            run.bullets.append(p.make_bullet(run, muzzle, a, d))
+        base = len(shots) - (extra * 2 if d.get("ring") else extra)  # the gun's own shots come first
+        for i, a in enumerate(shots):
+            run.bullets.append(p.make_bullet(run, muzzle, a, d, extra=i >= base))
         heavy = d["dmg"] >= 50
         run.sound.play("shoot_heavy" if heavy else "shoot", 0.05, p.pos)
         if heavy:
@@ -204,16 +207,16 @@ class Player:
         s["crit"] += b("md_jackpot") / 100
         s["armor"] += b("bw_plate") / 100
         s["shield"] += b("bw_fortify")
-        if "ch_cards" in self.boons:
-            s["proj"] += self.boons["ch_cards"][1]
+        if "ch_cards" in self.boons:  # the projectile comes once, however often it is picked
+            s["proj"] += 1
             s["firerate"] += b("ch_cards") / 100
         if "ch_luck" in self.boons:
-            s["luck"] += self.boons["ch_luck"][1]
+            s["luck"] += 1
             s["gold"] += b("ch_luck") / 100
         s["firerate"] += b("ch_mayhem") / 100
         if self.slots.get("attack") == "bw_attack":
             s["pierce"] += 1
-        s["armor"] = min(0.5, s["armor"])  # was 0.75
+        s["armor"] = min(ARMOR_CAP, s["armor"])  # was 0.75, then 0.5
         for k, cap in STAT_CAPS.items():
             s[k] = min(cap, s[k])
         for k in ("dash", "pierce", "bounce", "proj", "luck"):  # whole numbers
@@ -236,9 +239,9 @@ class Player:
     def damage_mult(self):
         m = self.stats["dmg"]
         if self.items.get("goldtooth"):
-            m += min(0.9 if self.has_syn("interest") else 0.6, self.gold / 1000)
+            m += min(0.4 if self.has_syn("interest") else 0.25, self.gold / 2000)
         if self.slots.get("attack") == "md_attack":
-            m += self.gold / 2500
+            m += min(0.15, self.gold / 4000)
         return min(DAMAGE_CAP, m)
 
     def speed(self):
@@ -263,22 +266,30 @@ class Player:
         return not self.dead and not self.downed
 
     # --------------------------------------------------------------- bullets
-    def make_bullet(self, run, pos, ang, d, dmg_override=None):
+    def make_bullet(self, run, pos, ang, d, dmg_override=None, extra=False):
         s = self.stats
         dmg = (dmg_override if dmg_override is not None else d["dmg"]) * self.damage_mult()
+        if extra:
+            dmg *= EXTRA_SHOT
         crit = random.random() < s["crit"]
         if crit:
             dmg *= 2.0 + (s["critdmg"] - 1.0)
         burn = d.get("burn", 0) + (self.boon("inf_attack") if self.slots["attack"] == "inf_attack" else 0)
         chill = d.get("chill", 0) or (1 if self.slots["attack"] == "fr_attack" else 0) or \
             (1 if self.items.get("bluepaint") else 0)
-        explode = d.get("explode", 0) or (75 if self.items.get("volcano") else 0)
+        volcano = not d.get("explode") and self.items.get("volcano")
+        # on-hit effects roll per hit: a gun that fires 25 times a second (or 6 pellets at once) rolls them less
+        # often per bullet, so every gun gets about the same number of procs per second
+        proc = min(1.0, d["delay"] / 0.25) / max(1, d["pellets"]) ** 0.5
+        explode = d.get("explode", 0) or (75 if volcano else 0)
         b = Bullet(pos, vec_from_angle(ang, d["speed"] * s["shot_speed"]), dmg, "player", d["color"],
                    d["size"], d["range"] * s["range"], pierce=d.get("pierce", 0) + s["pierce"],
                    bounce=d.get("bounce", 0) + s["bounce"], homing=max(d.get("homing", 0), s["homing"]),
                    explode=explode, crit=crit, burn=burn, chill=chill, chain=d.get("chain", 0),
                    streak=d.get("streak", False), fade=d.get("fade", False),
-                   knock=180 if self.slots["attack"] == "bw_attack" else 0, src=self)
+                   knock=180 if self.slots["attack"] == "bw_attack" else 0, proc=proc, src=self)
+        if volcano:
+            b.explode_mult = 0.45 * proc ** 0.5  # Volcano Project: a small pop, not a second bullet's worth
         if crit:
             b.size += 1
         return b

@@ -9,7 +9,7 @@ DIRS = {"N": (0, -1), "S": (0, 1), "W": (-1, 0), "E": (1, 0)}
 OPP = {"N": "S", "S": "N", "W": "E", "E": "W"}
 
 # upgrades are rarer than they used to be (boon 30 -> 14, item 15 -> 8, weapon 8 -> 5); more gold / healing instead
-REWARD_WEIGHTS = [("boon", 14), ("gold", 22), ("item", 8), ("heal", 11), ("essence", 10), ("weapon", 5),
+REWARD_WEIGHTS = [("boon", 14), ("gold", 22), ("item", 3), ("heal", 11), ("essence", 10), ("weapon", 5),
                   ("key", 7), ("blank", 6)]
 # special rooms beyond treasure / shop / shrine; a few of these are rolled onto every floor
 EXTRA_ROOMS = ["challenge", "sacrifice", "fountain", "armory"]
@@ -362,7 +362,7 @@ def rush_floor(size=None, boss_size=None):
     return {(0, 0): start, (0, -1): boss}
 
 
-def generate_floor(n_rooms, floor_index, size=None, boss_size=None):
+def generate_floor(n_rooms, floor_index, size=None, boss_size=None, treasure=True):
     """size: every room's size on this floor (boss_size for its boss room); geometry is built at that size."""
     for _attempt in range(300):
         cells = {(0, 0)}
@@ -405,7 +405,8 @@ def generate_floor(n_rooms, floor_index, size=None, boss_size=None):
     rooms[boss].kind = "boss"
     rooms[boss].cleared = False
     random.shuffle(dead)
-    specials = ["treasure", "shop", "shrine"] + random.sample(EXTRA_ROOMS, 2 if floor_index < 2 else 3)
+    # a treasure room on a floor's first and last subfloor (treasure=False for the middle one)
+    specials = ["treasure"] * bool(treasure) + ["shop", "shrine"] + random.sample(EXTRA_ROOMS, 2)
     for c in dead:
         if not specials:
             break

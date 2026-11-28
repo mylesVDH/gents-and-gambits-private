@@ -624,8 +624,8 @@ def draw_boon_choice(surf, run, mouse, sel=None):
         tok = T.portrait(a, g["sprite"], 80)
         surf.blit(tok, tok.get_rect(center=ic.center))
         T.text(surf, T.display(26), T.fit(T.display(26), d["name"], r.width - 36), (r.x + 18, ic.bottom + 16), T.TEXT)
-        val = boon_value(bid, ri)
         owned = p.boons.get(bid)
+        val = boon_value(bid, ri, owned[1] if owned else 0)
         val_txt = d["desc"].format(v=f"{owned[0]:g} → {owned[0] + val:g}" if owned else f"{val:g}")
         fy = ic.bottom + 56
         for j, ln in enumerate(T.wrap(T.body(16), val_txt, r.width - 36)[:3]):
@@ -659,9 +659,10 @@ def draw_boon_choice(surf, run, mouse, sel=None):
     return {"cards": cards, "accept": accept, "active": active}
 
 
-def boon_value(bid, ri):
-    v = C.BOONS[bid]["v"] * BOON_RARITY[ri][1]
-    return round(v, 1) if isinstance(C.BOONS[bid]["v"], float) else int(round(v))
+def boon_value(bid, ri, level=0):
+    """What one pick adds; `level` = how many times it was taken already (each repeat adds less)."""
+    v = C.BOONS[bid]["v"] * BOON_RARITY[ri][1] * C.BOON_REPEAT ** level
+    return round(v, 1) if isinstance(C.BOONS[bid]["v"], float) else max(1, int(round(v)))
 
 
 # ------------------------------------------------------------------ team / mic / pause
@@ -715,7 +716,7 @@ def draw_mic(surf, assets, voice):
 
 def stat_lines(p):
     """The player's stats as (label, value) pairs, "(max)" on the ones at their cap (pause and TAB screens)."""
-    from .player import STAT_CAPS, DAMAGE_CAP
+    from .player import STAT_CAPS, DAMAGE_CAP, ARMOR_CAP
     s = p.stats
     try:
         dmg = p.damage_mult()
@@ -729,7 +730,7 @@ def stat_lines(p):
     return [("Damage", mx("dmg", f"x{dmg:.2f}")), ("Fire rate", mx("firerate", f"x{s['firerate']:.2f}")),
             ("Crit", mx("crit", f"{s['crit'] * 100:.0f}%")), ("Move speed", mx("speed", f"x{s['speed']:.2f}")),
             ("Luck", mx("luck", f"{s['luck']}")),
-            ("Armor", f"{s['armor'] * 100:.0f}%" + (" (max)" if s["armor"] >= 0.5 else "")),
+            ("Armor", f"{s['armor'] * 100:.0f}%" + (" (max)" if s["armor"] >= ARMOR_CAP - 1e-6 else "")),
             ("Regen", mx("regen", f"{s['regen']:.1f}/s")), ("Projectiles", mx("proj", f"+{s['proj']}")),
             ("Pierce", mx("pierce", f"+{s['pierce']}")), ("Bounce", mx("bounce", f"+{s['bounce']}")),
             ("Dashes", mx("dash", f"{s['dash']}"))]

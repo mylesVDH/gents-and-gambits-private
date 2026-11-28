@@ -36,6 +36,15 @@ def room_size_for(floor_idx):
     return (int(BASE_ROOM[0] * k) // 2 * 2, int(BASE_ROOM[1] * k) // 2 * 2)
 
 
+BOSS_ROOM_GROWTH = 1.3  # boss arenas: 30% wider and taller than the floor's rooms (at most 1.75 screens each way)
+
+
+def boss_room_size_for(floor_idx):
+    w, h = room_size_for(floor_idx)
+    return (int(min(BASE_ROOM[0] * 1.75, w * BOSS_ROOM_GROWTH)) // 2 * 2,
+            int(min(BASE_ROOM[1] * 1.75, h * BOSS_ROOM_GROWTH)) // 2 * 2)
+
+
 def set_room_size(size=None):
     """Make ROOM / ROOM_OUTER the size of the current room (None: one screen)."""
     w, h = size or BASE_ROOM

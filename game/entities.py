@@ -142,7 +142,8 @@ class Bullet:
         self.alive = False
         if self.explode:
             if self.owner == "player":
-                run.explode(self.pos, self.explode, self.dmg * 0.8, "player", (255, 150, 60), crit=self.crit,
+                run.explode(self.pos, self.explode, self.dmg * getattr(self, "explode_mult", 0.8), "player",
+                            (255, 150, 60), crit=self.crit,
                             src=self.src)
             else:
                 run.explode(self.pos, self.explode, self.dmg, "enemy", (255, 80, 120))
@@ -500,7 +501,7 @@ def roll_rarity(run, bias=0.0, player=None):
     luck = player.stats["luck"]
     r = random.random()
     for _ in range(int(max(0, luck))):
-        r = max(r, random.random() * 0.97)
+        r = max(r, random.random() * 0.92)  # luck helps, but a legendary stays rare
     r += bias
     if r > 0.985:
         return "legendary"
@@ -509,8 +510,17 @@ def roll_rarity(run, bias=0.0, player=None):
     return "common"
 
 
-def random_item(rarity):
-    return random.choice(C.ITEM_POOLS[rarity])
+def random_item(rarity, run=None):
+    """An item of that rarity. Given the run: one nobody holds yet and that isn't already on offer in this room
+    (copies only turn up once a rarity's whole pool has been handed out)."""
+    pool = C.ITEM_POOLS[rarity]
+    if run is not None:
+        taken = {i for p in run.players for i in p.items}
+        taken |= {getattr(it, "ident", None) for it in getattr(getattr(run, "room", None), "interactables", ())}
+        fresh = [i for i in pool if i not in taken]
+        if fresh:
+            return random.choice(fresh)
+    return random.choice(pool)
 
 
 def draw_item_icon(surf, assets, item_id, center, size=40, kind="item"):
@@ -684,7 +694,7 @@ class Chest(Interactable):
         if random.random() < 0.12 and self.tier != "legendary":
             run.room.interactables.append(Pedestal(self.pos, "active", random.choice(list(C.ACTIVES))))
         else:
-            run.room.interactables.append(Pedestal(self.pos, "item", random_item(rarity)))
+            run.room.interactables.append(Pedestal(self.pos, "item", random_item(rarity, run)))
         run.fx.burst(self.pos, RARITY_COL[rarity], 26, 260)
         run.sound.play("item", pos=self.pos)
         run.on_chest_open(self.pos, p)
@@ -745,7 +755,7 @@ class Shrine(Interactable):
                     run.emit("jackpot", user)
                     rar = roll_rarity(run, 0.1, user)
                     run.room.interactables.append(Pedestal(self.pos + V(random.choice([-90, 90]), 50),
-                                                           "item", random_item(rar)))
+                                                           "item", random_item(rar, run)))
                     run.toast(f"{user.name} hit the JACKPOT!", GOLD)
                     run.fx.burst(self.pos, GOLD, 40, 300)
                     run.sound.play("item", pos=self.pos)
@@ -887,7 +897,7 @@ class Altar(Interactable):
         self.cost += 10
         rar = roll_rarity(run, 0.3, player)
         run.room.interactables.append(Pedestal(self.pos + V(-110 if self.wins == 1 else 110, 50), "item",
-                                               random_item(rar)))
+                                               random_item(rar, run)))
         run.fx.burst(self.pos, (220, 30, 50), 36, 280)
         run.fx.text(player.pos - V(0, 70), f"-{int(dmg)} HP", (255, 80, 90), 26)
         run.sound.play("hurt", pos=self.pos)

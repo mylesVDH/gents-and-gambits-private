@@ -104,8 +104,35 @@ def mv_stalk(b, dt, run):
         b.vel *= 0.85
 
 
+def mv_sweep(b, dt, run):
+    """Mika Maid: busy tidying - glides along the room in long smooth lines, keeping you at arm's length."""
+    if not hasattr(b, "sweep_to") or b.pos.distance_to(b.sweep_to) < 60 or b.t > getattr(b, "sweep_until", 0):
+        tp = b.tpos()
+        b.sweep_to = V(min(max(tp.x + random.choice([-1, 1]) * random.uniform(250, 420), ROOM.left + 120),
+                           ROOM.right - 120),
+                       min(max(tp.y + random.uniform(-200, 200), ROOM.top + 110), ROOM.bottom - 110))
+        b.sweep_until = b.t + 2.4
+    d = b.sweep_to - b.pos
+    if d.length() > 4:
+        b.steer(d.normalize() * b.speed * 1.2, dt, 3)
+
+
+def mv_prowl(b, dt, run):
+    """David van Meow: creeps up low and slow, then darts to the side (a cat sizing you up)."""
+    d = b.tpos() - b.pos
+    dist = max(1.0, d.length())
+    n = d / dist
+    k = int(b.t / 2.0)
+    if b.t % 2.0 < 1.4:
+        b.steer(n * b.speed * 0.45 * (1 if dist > 240 else -1), dt, 3)
+    else:
+        side = 1 if k % 2 else -1
+        b.steer(V(-n.y, n.x) * side * b.speed * 2.2, dt, 8)
+
+
 MOVES = dict(wander=mv_wander, chase=mv_chase, kite=mv_kite, orbit=mv_orbit, hover=mv_hover, hop=mv_hop,
-             drift=mv_drift, blink=mv_blink, stalk=mv_stalk)
+             drift=mv_drift, blink=mv_blink, stalk=mv_stalk, sweep=mv_sweep,
+             prowl=mv_prowl)
 
 
 # ======================================================================= helpers
@@ -645,15 +672,191 @@ def bust(self, run):
     yield 0.6
 
 
+# ======================================================================= MIKA MAID - tea is served
+MAID_PINK = (255, 150, 205)
+CHINA = (245, 240, 232)
+SOAP = (170, 225, 255)
+
+
+def tea_service(self, run):
+    """Teacups lobbed at you; each one shatters into a ring of hot tea where it lands."""
+    for i in range(self.n(5)):
+        p = random.choice(targets(run))
+        self.lob_at(p.pos + p.vel * 0.5, 0.8, 12, split=self.n(8), color=CHINA)
+        run.sound.play("shoot_heavy", 0.1, self.pos)
+        yield 0.38
+    yield 0.4
+
+
+def feather_duster(self, run):
+    """She twirls her feather duster: two sets of dust arms wind out, turning opposite ways."""
+    self.vel = V()
+    t, base = 0.0, random.uniform(0, TAU)
+    arms = 3 if self.phase < 3 else 4
+    while t < 3.0:
+        for k in range(arms):
+            self.shoot(base + t * 2.0 + TAU * k / arms, 200, size=7, color=(235, 225, 255))
+            self.shoot(base - t * 1.5 + TAU * (k + 0.5) / arms, 150, size=6, color=MAID_PINK)
+        t += 0.13
+        yield 0.13
+    yield 0.4
+
+
+def mop_sweep(self, run):
+    """A wet mop swung across the floor: a wide sweeping beam, then soapy puddles that slow you down."""
+    self.vel = V()
+    base = self.aim()
+    rot = random.choice([-1, 1]) * 1.2
+    beam(run, self.pos, base - rot * 0.8, 1500, 30, self.dmg * 1.2, 1.4, 0.8, SOAP, rot=rot, follow=self)
+    yield 1.2
+    for p in targets(run):
+        for _ in range(self.n(2)):
+            pos = p.pos + vec_from_angle(random.uniform(0, TAU), random.uniform(60, 220))
+            run.hazards.append(Hazard(pos, 64, self.dmg * 0.4, 4.0, "enemy", "frost", SOAP))
+    yield 1.2
+
+
+def nya_pounce(self, run):
+    """The cat ears are not just for show: pounces at you, each landing in a ring of hairpins."""
+    yield from self.atk_jump_slam(run)
+
+
+def serving_trays(self, run):
+    """Silver trays thrown out in a fan like boomerangs: they fly out, turn, and come back past her."""
+    for w in range(self.n(2)):
+        a = self.aim(0.3, 360)
+        for i in range(5):
+            b = self.shoot(a + (i - 2) * 0.3, 360, size=12, color=(215, 220, 232))
+            b.rev = 0.95
+        run.sound.play("enemy_shot", pos=self.pos)
+        yield 0.85
+    yield 0.8
+
+
+# ======================================================================= DAVID VAN MEOW - the cat
+YARN = (165, 95, 100)
+THREAD = (215, 150, 150)
+
+
+def yarn_ball(self, run):
+    """He bats his ball of yarn: it bounces round the room and leaves a trail of loose thread hanging in the air."""
+    self.vel = V()
+    self.state = "windup"
+    yield 0.4
+    self.state = "idle"
+    balls = []
+    for k in range(1 if self.phase == 1 else 2):
+        b = self.shoot(self.aim(0.3, 320) + k * 0.6, 320, size=22, color=YARN)
+        b.bounce = 6
+        b.range = 4000
+        balls.append(b)
+    run.sound.play("shoot_heavy", 0.1, self.pos)
+    t = 0.0
+    while t < 4.0 and any(b.alive for b in balls):
+        for b in balls:
+            if b.alive:  # the thread: small, slow bits that linger a few seconds
+                run.bullets.append(Bullet(V(b.pos), vec_from_angle(random.uniform(0, TAU), 35), self.dmg * 0.6,
+                                          "enemy", THREAD, 5, 110))
+        t += 0.16
+        yield 0.16
+    yield 0.3
+
+
+def zoomies(self, run):
+    """3 a.m. zoomies: he tears from wall to wall, flinging fur both ways as he goes, a burst at every wall."""
+    for k in range(self.n(3) + 1):
+        self.vel = V()
+        self.state = "windup"
+        for _ in range(5):
+            self.lock_ang = self.aim(0.25, 1000)
+            yield 0.06
+        self.state = "charge"
+        t, drop = 0.0, 0.0
+        while t < 1.2:
+            self.vel = vec_from_angle(self.lock_ang, 1000)
+            if t > 0.08 and near_wall(self):
+                break
+            drop += 0.02
+            if drop >= 0.1:
+                drop = 0.0
+                for side in (-1, 1):
+                    self.shoot(self.lock_ang + side * math.pi / 2, 120, size=6, color=THREAD)
+            t += 0.02
+            yield 0.02
+        self.vel = V()
+        self.state = "windup"
+        run.fx.add_shake(6)
+        self.fan(self.n(5), 60, 250, color=YARN)
+        yield 0.2
+    self.state = "idle"
+    yield 0.5
+
+
+def hairball(self, run):
+    """Hairballs coughed up at you: they land, burst into a ring and leave a sticky patch."""
+    for i in range(self.n(4)):
+        p = random.choice(targets(run))
+        self.lob_at(p.pos + p.vel * 0.5, 0.75, 14, split=self.n(9), color=(120, 92, 74),
+                    haz=(55, self.dmg * 0.35, 3.0, "poison", (140, 160, 90)))
+        run.sound.play("shoot_heavy", 0.1, self.pos)
+        yield 0.42
+    yield 0.4
+
+
+def laser_dot(self, run):
+    """A red laser dot dances toward you, and he can't help himself: he pounces on it, again and again."""
+    from .enemies import BOSS_LAND_R
+    for k in range(self.n(3)):
+        dot = V(self.tpos())
+        for i in range(10):  # the dot wanders after you, then stops
+            dot = dot.lerp(V(self.tpos()), 0.35)
+            run.fx.ring(dot, 12, (255, 40, 40), 0.1)
+            yield 0.06
+        self.state = "air"
+        self.st = 0.0
+        self.jump_from = V(self.pos)
+        self.jump_to = V(dot)
+        self.contact = False
+        for i in range(24):
+            self.st = (i + 1) / 24 * 0.45
+            self.pos = self.jump_from.lerp(self.jump_to, (i + 1) / 24)
+            yield 0.45 / 24
+        self.state = "idle"
+        self.contact = True
+        run.fx.add_shake(8)
+        run.fx.ring(self.pos, BOSS_LAND_R, (255, 80, 80), 0.3)
+        for p in run.alive_players():
+            if self.pos.distance_to(p.pos) < BOSS_LAND_R + p.radius * 0.5:
+                p.hurt(self.dmg, run)
+        self.ring(self.n(10), 200, random.uniform(0, 1), color=THREAD)
+        run.sound.play("explode", 0.1, self.pos)
+        yield 0.3
+    yield 0.4
+
+
+def scratch(self, run):
+    """Claws out: three parallel scratches at you, then three more from a new angle."""
+    for k in range(self.n(2)):
+        a = self.aim(0.2, 900)
+        side = vec_from_angle(a + math.pi / 2, 1)
+        for i in (-1, 0, 1):
+            beam(run, self.pos + side * (i * 38), a, 760, 14, self.dmg, 0.25, 0.5, (255, 235, 235))
+        run.sound.play("enemy_shot", pos=self.pos)
+        yield 0.6
+    yield 0.4
+
+
 def attack_name(atk):
     """The name card shown above a boss as an attack starts, e.g. DESK TOSS."""
     return NAMES.get(atk, atk.replace("_", " ").upper()) + "."
 
 
-NAMES = {"midas_touch": "MIDAS TOUCH", "hit_or_stand": "HIT OR STAND", "david_wall": "THE DAVID WALL"}
+NAMES = {"midas_touch": "MIDAS TOUCH", "hit_or_stand": "HIT OR STAND", "david_wall": "THE DAVID WALL",
+         "nya_pounce": "NYA POUNCE", "laser_dot": "THE RED DOT"}
 # attacks that don't move the boss: in phase 3 one of these can run alongside another attack
 MOVING = {"bulldoze", "rampage", "stomp_chain", "shell_kick", "pipe_warp", "ground_pound", "swap_dash", "midas_touch",
-          "roar", "clone_army", "hire", "quake", "spiral_arms", "summon_students", "tie_whip"}
+          "roar", "clone_army", "hire", "quake", "spiral_arms", "summon_students", "tie_whip", "nya_pounce", "zoomies",
+          "laser_dot"}
 
 
 ATTACKS = dict(bulldoze=bulldoze, quake=quake, desk_toss=desk_toss, roar=roar, rampage=rampage, stomp_chain=stomp_chain,
@@ -664,6 +867,8 @@ ATTACKS = dict(bulldoze=bulldoze, quake=quake, desk_toss=desk_toss, roar=roar, r
                summon_students=summon_students, icicle_rain=icicle_rain, freeze_field=freeze_field,
                board_meeting=board_meeting, memo_storm=memo_storm, executive_order=executive_order, hire=hire,
                gold_bars=gold_bars, midas_touch=midas_touch, jackpot=jackpot, hit_or_stand=hit_or_stand,
-               roulette=roulette, bust=bust)
+               roulette=roulette, bust=bust, tea_service=tea_service, feather_duster=feather_duster,
+               mop_sweep=mop_sweep, nya_pounce=nya_pounce, serving_trays=serving_trays, yarn_ball=yarn_ball,
+               zoomies=zoomies, hairball=hairball, laser_dot=laser_dot, scratch=scratch)
 
 STATIC = {k for k in ATTACKS if k not in MOVING}

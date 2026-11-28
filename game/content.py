@@ -105,12 +105,12 @@ SPECIALS = {
 #            homing mag shield shot_speed range gold block
 ITEMS = {
     # common
-    "energy": dict(name="Energy Drink", rarity="common", desc="+15% fire rate", stats=dict(firerate=0.15)),
-    "teddy": dict(name="Teddy Bear", rarity="common", desc="15% chance to block damage", stats=dict(block=0.15)),
-    "glasses": dict(name="Reading Glasses", rarity="common", desc="+10% crit chance", stats=dict(crit=0.10)),
+    "energy": dict(name="Energy Drink", rarity="common", desc="+10% fire rate", stats=dict(firerate=0.10)),
+    "teddy": dict(name="Teddy Bear", rarity="common", desc="10% chance to block damage", stats=dict(block=0.10)),
+    "glasses": dict(name="Reading Glasses", rarity="common", desc="+7% crit chance", stats=dict(crit=0.07)),
     "sneakers": dict(name="Sneakers", rarity="common", desc="+14% move speed", stats=dict(speed=0.14)),
     "bandaid": dict(name="Band-Aid", rarity="common", desc="Heal 10 HP shortly after getting hurt (every 6 s at most)"),
-    "ruler": dict(name="Steel Ruler", rarity="common", desc="+50% damage to enemies above 90% HP (half on bosses)"),
+    "ruler": dict(name="Steel Ruler", rarity="common", desc="+30% damage to enemies above 90% HP (half on bosses)"),
     "fireworks": dict(name="Firework Pack", rarity="common", desc="Opening chests launches homing fireworks"),
     "cinnamon": dict(name="Cinnamon Roll", rarity="common", desc="Kills drop small healing orbs",
                      icon="StreurPack1/Cinnamon Rolls"),
@@ -120,7 +120,7 @@ ITEMS = {
     "hoodie": dict(name="Hoodie", rarity="common", desc="+20 slowly regenerating shield", stats=dict(shield=20)),
     "lighter": dict(name="Lighter Fluid", rarity="common", desc="Kills ignite nearby enemies"),
     "clip": dict(name="Extra Clip", rarity="common", desc="+30% magazine size", stats=dict(mag=0.3)),
-    "calculator": dict(name="Calculator", rarity="common", desc="+12% damage", stats=dict(dmg=0.12)),
+    "calculator": dict(name="Calculator", rarity="common", desc="+8% damage", stats=dict(dmg=0.08)),
     "pencil": dict(name="Sharp Pencil", rarity="common", desc="Bullets pierce +1 enemy", stats=dict(pierce=1)),
     "granola": dict(name="Granola Bar", rarity="common", desc="+20 max HP", stats=dict(max_hp=20)),
     "rubberband": dict(name="Rubber Band", rarity="common", desc="+20% shot speed and range",
@@ -151,27 +151,27 @@ ITEMS = {
     "compass": dict(name="Compass Set", rarity="legendary", desc="Kills fire 3 homing needles"),
     "spare": dict(name="Spare Uniform", rarity="legendary", desc="Revive once with full HP (consumed)"),
     "detention": dict(name="Detention Slip", rarity="legendary", desc="Killing elites resets all cooldowns"),
-    "d20": dict(name="Lucky D20", rarity="legendary", desc="+1 projectile, +1 luck, +20% damage",
-                stats=dict(proj=1, luck=1, dmg=0.2)),
-    "laserpointer": dict(name="Laser Pointer", rarity="legendary", desc="+3 pierce, +25% dmg, +40% shot speed",
-                         stats=dict(pierce=3, dmg=0.25, shot_speed=0.4)),
-    "goldcalc": dict(name="Golden Calculator", rarity="legendary", desc="+40% damage, +50% crit damage",
-                     stats=dict(dmg=0.4, critdmg=0.5)),
+    "d20": dict(name="Lucky D20", rarity="legendary", desc="+1 projectile, +1 luck, +8% damage",
+                stats=dict(proj=1, luck=1, dmg=0.08)),
+    "laserpointer": dict(name="Laser Pointer", rarity="legendary", desc="+2 pierce, +10% dmg, +40% shot speed",
+                         stats=dict(pierce=2, dmg=0.1, shot_speed=0.4)),
+    "goldcalc": dict(name="Golden Calculator", rarity="legendary", desc="+15% damage, +25% crit damage",
+                     stats=dict(dmg=0.15, critdmg=0.25)),
     # boss items
-    "tie": dict(name="Marcel's Tie", rarity="boss", desc="+40 max HP, take 10% less damage",
-                stats=dict(max_hp=40, armor=0.1)),
-    "mustache": dict(name="Mustache of Power", rarity="boss", desc="+1 projectile, +15% fire rate",
-                     stats=dict(proj=1, firerate=0.15)),
+    "tie": dict(name="Marcel's Tie", rarity="boss", desc="+30 max HP, take 8% less damage",
+                stats=dict(max_hp=30, armor=0.08)),
+    "mustache": dict(name="Mustache of Power", rarity="boss", desc="+1 projectile, +8% fire rate",
+                     stats=dict(proj=1, firerate=0.08)),
     "essheart": dict(name="Essence Heart", rarity="boss", desc="Heal 10% HP on room clear, +1 regen",
                      stats=dict(regen=1.0)),
     "suit": dict(name="Ali's Suit", rarity="boss", desc="+20% speed, +1 dash", stats=dict(speed=0.2, dash=1)),
-    "bluepaint": dict(name="Blue Face Paint", rarity="boss", desc="Bullets always chill, +15% dmg",
-                      stats=dict(dmg=0.15)),
-    "goldtooth": dict(name="Gold Tooth", rarity="boss", desc="+1% damage per 10 gold (max +60%)"),
+    "bluepaint": dict(name="Blue Face Paint", rarity="boss", desc="Bullets always chill, +8% dmg",
+                      stats=dict(dmg=0.08)),
+    "goldtooth": dict(name="Gold Tooth", rarity="boss", desc="+1% damage per 20 gold (max +25%)"),
     "blossom": dict(name="Blossom", rarity="boss", desc="TO MAKE THINGS EVEN. +1 dash, longer floaty dashes",
                     stats=dict(dash=1), icon="Celestial/Portrait"),
-    "deck": dict(name="Dealer's Deck", rarity="boss", desc="+15% crit. Crits chain to a nearby foe",
-                 stats=dict(crit=0.15)),
+    "deck": dict(name="Dealer's Deck", rarity="boss", desc="+10% crit. Crits chain to a nearby foe",
+                 stats=dict(crit=0.10)),
 }
 
 ACTIVES = {
@@ -197,15 +197,15 @@ ACTIVES = {
 # --------------------------------------------------------------------------- synergies
 # Two items that work together: holding both turns this on (stats are added; the others are checked where they act)
 SYNERGIES = [
-    dict(id="sugar_rush", name="Sugar Rush", items=("energy", "caffeine"), desc="+15% fire rate",
-         stats=dict(firerate=0.15)),
+    dict(id="sugar_rush", name="Sugar Rush", items=("energy", "caffeine"), desc="+8% fire rate",
+         stats=dict(firerate=0.08)),
     dict(id="track_star", name="Track Star", items=("sneakers", "trampoline"), desc="+8% speed, +1 dash",
          stats=dict(speed=0.08, dash=1)),
     dict(id="bedtime", name="Bedtime Story", items=("teddy", "pillow"), desc="+8% block, +0.5 HP/s regen",
          stats=dict(block=0.08, regen=0.5)),
     dict(id="olympiad", name="Math Olympiad", items=("calculator", "goldcalc"),
-         desc="+15% damage, +25% crit damage", stats=dict(dmg=0.15, critdmg=0.25)),
-    dict(id="prefect", name="Prefect", items=("glasses", "badge"), desc="+8% crit chance", stats=dict(crit=0.08)),
+         desc="+8% damage, +15% crit damage", stats=dict(dmg=0.08, critdmg=0.15)),
+    dict(id="prefect", name="Prefect", items=("glasses", "badge"), desc="+5% crit chance", stats=dict(crit=0.05)),
     dict(id="layers", name="Layered Up", items=("hoodie", "hallpass"), desc="+20 shield", stats=dict(shield=20)),
     dict(id="copy_that", name="Copy That", items=("copier", "mustache"), desc="+1 projectile", stats=dict(proj=1)),
     dict(id="ricochet", name="Ricochet Lab", items=("bouncy", "pencil"), desc="+1 bounce, +1 pierce",
@@ -216,7 +216,7 @@ SYNERGIES = [
     dict(id="wildfire", name="Wildfire", items=("lighter", "volcano"), desc="Your explosions set enemies on fire"),
     dict(id="snack_time", name="Snack Time", items=("cinnamon", "juicebox"), desc="Healing orbs heal twice as much"),
     dict(id="interest", name="Compound Interest", items=("piggy", "goldtooth"),
-         desc="Gold Tooth goes up to +90% damage"),
+         desc="Gold Tooth goes up to +40% damage"),
 ]
 SYN_BY_ID = {s["id"]: s for s in SYNERGIES}
 
@@ -246,12 +246,12 @@ BOONS = {
     "inf_attack": dict(god="inferno", slot="attack", name="Hellfire Rounds", v=6,
                        desc="Hits burn for {v} dmg/s"),
     "inf_dash": dict(god="inferno", slot="dash", name="Scorched Path", v=30, desc="Dash leaves fire ({v} dmg/s)"),
-    "inf_fury": dict(god="inferno", slot="passive", name="Fury", v=10, desc="+{v}% damage"),
+    "inf_fury": dict(god="inferno", slot="passive", name="Fury", v=5, desc="+{v}% damage"),
     "inf_combust": dict(god="inferno", slot="passive", name="Combustion", v=30,
                         desc="Burning foes explode for {v} on death"),
-    "inf_special": dict(god="inferno", slot="special", name="Infernal Special", v=35,
+    "inf_special": dict(god="inferno", slot="special", name="Infernal Special", v=25,
                         desc="Special: +{v}% damage, burns"),
-    "fr_attack": dict(god="frost", slot="attack", name="Frostbite Rounds", v=15,
+    "fr_attack": dict(god="frost", slot="attack", name="Frostbite Rounds", v=10,
                       desc="Hits chill; +{v}% dmg vs chilled"),
     "fr_dash": dict(god="frost", slot="dash", name="Cold Snap", v=25, desc="Dash: frost nova for {v} dmg"),
     "fr_perma": dict(god="frost", slot="passive", name="Permafrost", v=8, desc="Enemy bullets {v}% slower"),
@@ -259,7 +259,7 @@ BOONS = {
                        desc="Chilled foes burst into {v} icicles"),
     "fr_ward": dict(god="frost", slot="passive", name="Glacial Ward", v=20, desc="+{v} max HP"),
     "gr_attack": dict(god="grace", slot="attack", name="Blessed Rounds", v=8, desc="{v}% chance on hit: heal 2"),
-    "gr_regen": dict(god="grace", slot="passive", name="Sanctuary", v=0.6, desc="+{v} HP regen/s"),
+    "gr_regen": dict(god="grace", slot="passive", name="Sanctuary", v=0.4, desc="+{v} HP regen/s"),
     "gr_dash": dict(god="grace", slot="dash", name="Halo Dash", v=6, desc="Dash grants {v} barrier"),
     "gr_mercy": dict(god="grace", slot="passive", name="Mercy", v=6, desc="Heal {v}% HP on room clear"),
     "gr_defy": dict(god="grace", slot="passive", name="Second Wind", v=30,
@@ -270,18 +270,18 @@ BOONS = {
     "md_interest": dict(god="midas", slot="passive", name="Compound Interest", v=5,
                         desc="Gain {v}% of your gold per room"),
     "md_bribe": dict(god="midas", slot="passive", name="Bribery", v=12, desc="Prices -{v}%"),
-    "md_jackpot": dict(god="midas", slot="passive", name="Jackpot", v=6, desc="+{v}% crit chance"),
-    "bw_attack": dict(god="bulwark", slot="attack", name="Shield Rounds", v=10,
+    "md_jackpot": dict(god="midas", slot="passive", name="Jackpot", v=4, desc="+{v}% crit chance"),
+    "bw_attack": dict(god="bulwark", slot="attack", name="Shield Rounds", v=5,
                       desc="+1 pierce, knockback, +{v}% dmg"),
     "bw_dash": dict(god="bulwark", slot="dash", name="Iron Dash", v=90, desc="Dash erases bullets ({v}px)"),
-    "bw_plate": dict(god="bulwark", slot="passive", name="Plate Armor", v=8, desc="Take {v}% less damage"),
+    "bw_plate": dict(god="bulwark", slot="passive", name="Plate Armor", v=5, desc="Take {v}% less damage"),
     "bw_thorns": dict(god="bulwark", slot="passive", name="Thorns", v=8, desc="When hit, fire {v} bullets"),
-    "bw_fortify": dict(god="bulwark", slot="passive", name="Fortify", v=20, desc="+{v} max shield"),
+    "bw_fortify": dict(god="bulwark", slot="passive", name="Fortify", v=15, desc="+{v} max shield"),
     "ch_attack": dict(god="chaos", slot="attack", name="Wild Rounds", v=20, desc="{v}% chance: hits split in 3"),
     "ch_dash": dict(god="chaos", slot="dash", name="Prank Dash", v=45, desc="Dash leaves exploding decoy ({v})"),
-    "ch_cards": dict(god="chaos", slot="passive", name="Card Trick", v=5, desc="+1 projectile, +{v}% fire rate"),
+    "ch_cards": dict(god="chaos", slot="passive", name="Card Trick", v=4, desc="+1 projectile, +{v}% fire rate"),
     "ch_luck": dict(god="chaos", slot="passive", name="Lucky Break", v=10, desc="+1 luck, +{v}% gold"),
-    "ch_mayhem": dict(god="chaos", slot="passive", name="Mayhem", v=12, desc="+{v}% fire rate"),
+    "ch_mayhem": dict(god="chaos", slot="passive", name="Mayhem", v=7, desc="+{v}% fire rate"),
 }
 
 # --------------------------------------------------------------------------- enemies
@@ -417,6 +417,12 @@ BOSSES = {
     "golden": dict(name="Golden Arnoud", sprite="Random shit/Golden Arnoud", hp=2800, height=170,
                    attacks=["coin_shower", "gold_bars", "midas_touch", "jackpot"], move="hover", subtitle="the gilded",
                    item="goldtooth", speed=90, final=True),
+    "mikamaid": dict(name="Mika Maid", sprite="Random shit/Mika Maid", hp=2300, height=142, dmg=16,
+                     attacks=["tea_service", "feather_duster", "mop_sweep", "nya_pounce", "serving_trays"],
+                     move="sweep", subtitle="tea is served", item="essheart", speed=130),
+    "vanmeow": dict(name="David van Meow", sprite="Random shit/David van Meow", hp=1650, height=112, dmg=15,
+                    attacks=["yarn_ball", "zoomies", "hairball", "laser_dot", "scratch"], move="prowl",
+                    subtitle="nine lives", item="suit", speed=140),
     "dealer": dict(name="Blackjack Dealer", sprite="Random shit/Blackjack Dealer", hp=1400, height=140,
                    attacks=["cards", "hit_or_stand", "roulette", "bust"], move="blink", subtitle="the house always wins", item="deck", speed=110),
 }
@@ -431,11 +437,11 @@ FLOORS = [
     dict(name="David's Domain", music="floor1", rooms=11, floor=(44, 56, 66), floor2=(50, 63, 74), wall=(60, 80, 110),
          enemies=["davides", "esvandavid", "sonion", "catboy", "zwarte", "dmario", "jason", "triplet", "skibidi",
                   "yuhaned", "princess", "gentleman"],
-         bosses=["ginkel", "shalileh", "blaas"]),
+         bosses=["ginkel", "shalileh", "blaas", "vanmeow"]),
     dict(name="Streur Storm", music="floor2", rooms=13, floor=(62, 44, 52), floor2=(70, 50, 58), wall=(120, 70, 90),
          enemies=["streur", "backpack", "bluestreur", "cinnamon", "elven", "greenstreur", "sack", "lighthouse",
                   "pinkstreur", "ripped", "trash", "whitestreur", "zwarte"],
-         bosses=["maikel", "arnoud"]),
+         bosses=["maikel", "arnoud", "mikamaid"]),
     # Floor 4: Vault guards end subs 1-2 (VAULT_GUARDS), Golden Arnoud ends sub 3.
     dict(name="The Golden Vault", style="vault", music="floor3", rooms=15, floor=(70, 60, 36), floor2=(78, 67, 40), wall=(150, 120, 50),
          enemies=["trash", "lighthouse", "esvandavid", "catboy", "zwarte", "elven", "bluestreur", "backpack",
@@ -452,11 +458,11 @@ FLOORS = [
     dict(name="The Ball Room", style="ballroom", music="ballroom", rooms=16, floor=(222, 210, 186),
          floor2=(34, 28, 30), wall=(64, 30, 18), hard_hp=1.1, hard_dmg=1.3, elite_bonus=0.08,
          enemies=["drummer", "ballet", "harp", "keyboard", "bass", "mozart", "pianist", "trumpet"],
-         bosses=["golden", "dealer", "blaas", "arnoud"]),
+         bosses=["golden", "dealer", "blaas", "arnoud", "mikamaid"]),
 ]
 
 SUBFLOORS = 3  # every floor has 3 subfloors, each ending in a boss
-VAULT_GUARDS = ["arnoud", "maikel", "blaas", "shalileh", "ginkel", "marcel"]  # Golden Vault subs 1-2
+VAULT_GUARDS = ["arnoud", "maikel", "blaas", "shalileh", "ginkel", "marcel", "vanmeow", "mikamaid"]  # Golden Vault subs 1-2
 
 ELITES = {
     "blazing": dict(name="Blazing", color=(255, 90, 40)),
@@ -490,6 +496,9 @@ META_UPGRADES = [
     dict(id="headstart", branch="FORTUNE", req="wallet", name="Head Start", desc="Start with a random item at rank 2", costs=[30, 80]),
 ]
 
+
+# Picking an upgrade you already have adds less every time: level 2 adds 60% of a fresh pick, level 3 36%, ...
+BOON_REPEAT = 0.6
 
 # Upgrades nerfed again: every upgrade's value is 20% lower (counts and sizes stay whole numbers; the dash
 # bullet-eraser's radius is left alone). The upgrade cards read these numbers, so they show what you get.

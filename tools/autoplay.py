@@ -145,6 +145,10 @@ class Bot:
             self.waypoint_hit = False
             self.room_time = 0.0
             self.tried = set()
+            self.seen_clear = False
+        if w.room.cleared and not getattr(self, "seen_clear", False):  # loot time counts from the clear
+            self.seen_clear = True
+            self.room_time = 0.0
         self.room_time += dt
         pressed = set()
         enemies = [e for e in w.enemies if e.active and not e.dead and e.spawn_t <= 0]
