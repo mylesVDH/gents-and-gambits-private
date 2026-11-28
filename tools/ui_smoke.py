@@ -3,6 +3,7 @@
     python tools/ui_smoke.py [screenshot_dir]
 """
 import os
+os.environ.setdefault("GG_NO_UPNP", "1")  # tests never open ports on the router
 import sys
 import tempfile
 

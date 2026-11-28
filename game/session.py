@@ -1,4 +1,5 @@
 """A play session (solo / host / client): roster, chat, voice relay and network message routing."""
+import os
 import re
 import struct
 import pygame
@@ -61,7 +62,10 @@ class Session:
     def hosting(cls, app, port):
         host = Host(port)  # may raise OSError (port busy)
         s = cls(app, "host", host=host)
-        s.chat.system(f"Hosting on port {port}. Friends join with your IP address.")
+        s.chat.system(f"Hosting on port {port}. Friends join with the address at the top.")
+        if not os.environ.get("GG_NO_UPNP"):  # friends in other houses: open the port on the router (game/upnp.py)
+            from .upnp import PortOpener
+            s.ports = PortOpener(port)
         return s
 
     @classmethod
@@ -147,6 +151,8 @@ class Session:
         return out
 
     def close(self):
+        if getattr(self, "ports", None) is not None:
+            self.ports.close()
         if self.host:
             self.host.close()
         if self.client:

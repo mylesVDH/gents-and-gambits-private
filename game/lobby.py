@@ -587,6 +587,9 @@ class JoinScene(MenuScene):
         for kind, pid, m in s.poll():
             if kind == "closed":
                 self.status = s.error or "Could not connect"
+                if "timed out" in self.status:  # almost always: another house, and the address/port can't be reached
+                    self.status += (". From another house use the INTERNET address in the host's lobby (their "
+                                    "router must open the port; the game tries this itself).")
                 s.close()
                 self.session = None
                 return
@@ -813,9 +816,14 @@ class LobbyScene(MenuScene):
         s.voice_tick(dt)
 
     # --------------------------------------------------------------- draw
-    def copy_address(self):
+    def copy_address(self, which="lan"):
+        """Copies the same-Wi-Fi address, or the internet one (friends in other houses) when the port is open."""
         s = self.session
-        txt = f"{(local_ips() or ['127.0.0.1'])[0]}:{s.host.port}"
+        ports = getattr(s, "ports", None)
+        if which == "internet" and ports is not None and ports.state == "open" and ports.public_ip:
+            txt = f"{ports.public_ip}:{s.host.port}"
+        else:
+            txt = f"{(local_ips() or ['127.0.0.1'])[0]}:{s.host.port}"
         try:
             pygame.scrap.put_text(txt)
             self.say("Address copied")
@@ -916,9 +924,24 @@ class LobbyScene(MenuScene):
         hx = 160 + T.display(36).size("LOBBY" if s.mode != "solo" else "PLAY SOLO")[0] + 18
         if s.mode == "host":
             ip = (local_ips() or ["127.0.0.1"])[0]
-            r = T.text(surf, T.body(14), "Hosting · ", (hx, 48), T.MUTED, "midleft")
-            r = T.text(surf, T.body(14, True), f"{ip}:{s.host.port}", (r.right, 48), T.TEXT, "midleft")
-            self.ui.button(surf, pygame.Rect(r.right + 12, 33, 64, 30), "COPY", self.copy_address, size=17)
+            ports = getattr(s, "ports", None)
+            r = T.text(surf, T.body(13), "Same Wi-Fi ", (hx, 40), T.MUTED, "midleft")
+            r = T.text(surf, T.body(13, True), f"{ip}:{s.host.port}", (r.right, 40), T.TEXT, "midleft")
+            r2 = T.text(surf, T.body(13), "Internet ", (hx, 58), T.MUTED, "midleft")
+            if ports is not None and ports.public_ip and ports.state == "open":
+                r2 = T.text(surf, T.body(13, True), f"{ports.public_ip}:{s.host.port}", (r2.right, 58), T.GREEN,
+                            "midleft")
+            else:
+                r2 = T.text(surf, T.body(13), {"working": "opening...", None: "-"}.get(
+                    ports.state if ports else None, "not reachable (see below)"), (r2.right, 58), T.ORANGE, "midleft")
+            bx = max(r.right, r2.right) + 12  # a COPY button for each address
+            self.ui.button(surf, pygame.Rect(bx, 31, 58, 19), "COPY", lambda: self.copy_address("lan"), size=13)
+            self.ui.button(surf, pygame.Rect(bx, 50, 58, 19), "COPY", lambda: self.copy_address("internet"), size=13,
+                           enabled=ports is not None and ports.state == "open" and bool(ports.public_ip))
+            if ports is not None and ports.status():
+                f = T.body(12)
+                T.text(surf, f, T.fit(f, ports.status(), W - 64), (32, 80), T.GREEN if ports.state == "open"
+                       else (T.MUTED if ports.state == "working" else T.ORANGE))
         elif s.mode == "client":
             T.text(surf, T.body(14), "Connected to the host", (hx, 48), T.MUTED, "midleft")
         else:

@@ -1,6 +1,9 @@
 """Update log shown on the main menu (newest first). Add an entry at the top for every release."""
 
 UPDATES = [
+    dict(version="0.10.2", date="2026-11-28", title="Play Together",
+         notes=["Co-op over the internet: hosting now opens the game's port on your router by itself (UPnP) and the lobby shows your internet address for friends in other houses (and the same-Wi-Fi address); the port closes again when you stop hosting",
+                "If your router can't open it, the lobby says what to do instead (forward TCP port 47474, or use a VPN like Radmin VPN or Tailscale); a join that times out explains which address to use"]),
     dict(version="0.10.1", date="2026-11-28", title="Public",
          notes=["The game's page is public: download the exe from github.com/mylesVDH/gents-and-gambits, and it updates itself without a GitHub login",
                 "The public download is the public edition: The Celestial, the Void's creatures, their sounds and two songs are drawn, synthesized and composed by the game itself",

@@ -8,6 +8,7 @@
 import argparse
 import math
 import os
+os.environ.setdefault("GG_NO_UPNP", "1")  # tests never open ports on the router
 import random
 import sys
 import tempfile
