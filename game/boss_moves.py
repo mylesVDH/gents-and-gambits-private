@@ -557,15 +557,15 @@ def hire(self, run):
 # ======================================================================= GOLDEN ARNOUD - Midas
 def gold_bars(self, run):
     for w in range(2):
-        for i in range(self.n(6)):
+        for i in range(self.n(4)):  # (was 6 bars a volley, 0.7 s warning)
             if random.random() < 0.5:
                 y = random.uniform(ROOM.top + 30, ROOM.bottom - 30)
-                beam(run, (ROOM.left, y), 0.0, ROOM.w, 34, self.dmg, 0.35, 0.7, GOLD)
+                beam(run, (ROOM.left, y), 0.0, ROOM.w, 30, self.dmg, 0.35, 0.85, GOLD)
             else:
                 x = random.uniform(ROOM.left + 30, ROOM.right - 30)
-                beam(run, (x, ROOM.top), math.pi / 2, ROOM.h, 34, self.dmg, 0.35, 0.7, GOLD)
-            yield 0.22
-        yield 0.6
+                beam(run, (x, ROOM.top), math.pi / 2, ROOM.h, 30, self.dmg, 0.35, 0.85, GOLD)
+            yield 0.26
+        yield 0.7
 
 
 def midas_touch(self, run):
@@ -576,7 +576,7 @@ def midas_touch(self, run):
     self.state = "idle"
     n = 0
     for bl in list(run.bullets):
-        if bl.owner == "player" and bl.alive and bl.pos.distance_to(self.pos) < 450 and n < 40:
+        if bl.owner == "player" and bl.alive and bl.pos.distance_to(self.pos) < 450 and n < 24:
             bl.alive = False
             n += 1
             p = run.target_player(bl.pos)
@@ -584,7 +584,7 @@ def midas_touch(self, run):
                 a = math.atan2(p.pos.y - bl.pos.y, p.pos.x - bl.pos.x)
                 self.shoot_from(bl.pos, a, 300, size=8, color=GOLD, kind="coin")
     run.fx.text(self.pos - V(0, 120), "MIDAS TOUCH", GOLD, 34, 1.2)
-    self.ring(self.n(20), 220, 0, color=GOLD, kind="coin")
+    self.ring(self.n(14), 210, 0, color=GOLD, kind="coin")
     run.sound.play("coin", pos=self.pos)
     yield 0.8
 
@@ -599,7 +599,7 @@ def jackpot(self, run):
     if syms == ("7", "7", "7"):
         picks = ["coin_shower", "coin_shower", "gold_bars"]
     old = self.rage
-    self.rage = old * 1.4
+    self.rage = old * 1.15  # (was 1.4)
     for a in random.sample(picks, 2):
         yield from getattr(self, "atk_" + a)(run)
     self.rage = old

@@ -49,6 +49,8 @@ class FX:
         self.rings.clear()
 
     def burst(self, pos, color, n=10, speed=220, life=0.5, size=4, grav=0.0):
+        if self.muted:  # happening in another player's room
+            return
         if self.record is not None:
             self.record.append(("b", int(pos[0]), int(pos[1]), list(color), n, int(speed), round(life, 2), size))
         if len(self.particles) > 900:
@@ -61,6 +63,8 @@ class FX:
                                            random.uniform(0.6, 1.2) * size, grav=grav))
 
     def trail(self, pos, color, size=3, life=0.25):
+        if self.muted:  # happening in another player's room
+            return
         if self.record is not None and len(self.record) < 400:
             self.record.append(("t", int(pos[0]), int(pos[1]), list(color), size, round(life, 2)))
         if len(self.particles) < 900:
@@ -68,11 +72,15 @@ class FX:
                                            life, color, size, drag=1.0))
 
     def ring(self, pos, radius, color, life=0.35):
+        if self.muted:  # happening in another player's room
+            return
         if self.record is not None:
             self.record.append(("r", int(pos[0]), int(pos[1]), int(radius), list(color), round(life, 2)))
         self.rings.append([pygame.Vector2(pos), 4.0, radius, life, life, color])
 
     def text(self, pos, text, color=(255, 255, 255), size=22, life=0.8, dmg=False):
+        if self.muted:  # happening in another player's room
+            return
         if self.record is not None:
             self.record.append(("x", int(pos[0]), int(pos[1]), str(text), list(color), size, round(life, 2), dmg))
         if dmg and not self.numbers_enabled:
@@ -81,13 +89,15 @@ class FX:
             p = pygame.Vector2(pos) + (random.uniform(-10, 10), random.uniform(-6, 6))
             self.texts.append(FloatText(p, text, color, size, life))
 
+    muted = False
+
     def add_shake(self, amount, player=False):
         """player=True: caused by your own explosions / heavy shots, a small nudge that never builds up (a build full
         of bombs used to keep the screen at full shake). Anything else: a stronger shake replaces a weaker one
         instead of adding to it, so many hits in a row don't stack into an earthquake."""
         if self.record is not None:
             self.record.append(("s", round(amount, 1), 1) if player else ("s", round(amount, 1)))
-        if not self.shake_enabled:
+        if not self.shake_enabled or self.muted:
             return
         if player:
             if self.shake < PLAYER_SHAKE_MAX:

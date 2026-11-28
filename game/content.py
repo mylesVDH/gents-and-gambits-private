@@ -372,7 +372,7 @@ BOSSES = {
     "arnoud": dict(name="Arnoud van Breukelen", sprite="Everyoen/Arnoud van Breukelen", hp=2500, height=150,
                    attacks=["board_meeting", "memo_storm", "executive_order", "hire"], move="hover", subtitle="the director", item="goldtooth",
                    speed=95),
-    "golden": dict(name="Golden Arnoud", sprite="Random shit/Golden Arnoud", hp=3500, height=170,
+    "golden": dict(name="Golden Arnoud", sprite="Random shit/Golden Arnoud", hp=2800, height=170,
                    attacks=["coin_shower", "gold_bars", "midas_touch", "jackpot"], move="hover", subtitle="the gilded",
                    item="goldtooth", speed=90, final=True),
     "dealer": dict(name="Blackjack Dealer", sprite="Random shit/Blackjack Dealer", hp=1400, height=140,

@@ -58,9 +58,10 @@ def common_snapshot(run, events):
     for p in run.players:
         flags = ((p.inv > 0) * 1 | (p.dash_t > 0) * 2 | (p.facing < 0) * 4 | (p.flash > 0) * 8 | p.downed * 16 |
                  (p.sick_t > 0) * 32 | (p.bubble_t > 0) * 64 | bool(p.boon_choice) * 128 | p.dead * 256)
+        pr = run.room_of(p) if hasattr(run, "room_of") else run.room
         pl.append([p.pid, p.name, p.char["id"], r(p.pos.x), r(p.pos.y), r(p.vel.x), r(p.vel.y), round(p.hp, 1),
                    p.max_hp, flags, r(p.aim * 100), p.weapon.id, r(p.walk_t * 100), r(p.revive_t * 100),
-                   r(p.dash_dir.x * 100), r(p.dash_dir.y * 100), r(p.inv * 100)])
+                   r(p.dash_dir.x * 100), r(p.dash_dir.y * 100), r(p.inv * 100), [pr.gx, pr.gy]])
     en = []
     for e in run.enemies:
         if e.dead:
@@ -98,6 +99,16 @@ def common_snapshot(run, events):
             "bn": run.banner_data, "fd": round(run.fade, 2), "ev": events, "st": run.stats,
             "ov": run.over, "ff": run.final.to_net() if run.final is not None else None,
             "fs": [run.floor_idx, run.loop, len(run.rooms), run.sub], "sb": run.sub}
+
+
+def room_snapshot(run, common, room):
+    """The snapshot for a client who walked into another room alone: that room's things, nothing of the fight-free
+    group room's effects."""
+    snap = dict(common)
+    snap.update(rm=[room.gx, room.gy], en=[], bu=[], hz=[], bm=[], al=[], mk=[], hl=[], zp=[], ev=[],
+                pk=[[k.kind, int(k.pos.x), int(k.pos.y), k.value, round(k.t, 2)] for k in room.pickups],
+                it=[_interactable(i) for i in room.interactables if i.alive])
+    return snap
 
 
 def me_snapshot(p):
@@ -212,6 +223,11 @@ class ClientWorld(World):
         self.fx.numbers_enabled = app.meta.settings.get("damage_numbers", True)
 
     # ---------------------------------------------------------------- floor
+
+    def here(self, p):
+        """Players in another room (co-op, split up) aren't drawn in yours."""
+        rk = getattr(p, "room_key", None)
+        return rk is None or self.room is None or rk == (self.room.gx, self.room.gy)
     def apply_floor(self, m):
         self.floor_idx = m["fl"]
         self.loop = m["lp"]
@@ -267,13 +283,14 @@ class ClientWorld(World):
         # players
         seen = set()
         for row in s["pl"]:
-            (pid, name, cid, x, y, vx, vy, hp, mhp, flags, aim, wid, walk, rev, ddx, ddy, inv) = row
+            (pid, name, cid, x, y, vx, vy, hp, mhp, flags, aim, wid, walk, rev, ddx, ddy, inv, *rest) = row
             seen.add(pid)
             v = self.pviews.get(pid)
             if v is None:
                 v = self.pviews[pid] = PlayerView(pid)
                 v.pos = V(x, y)
             v.name = name
+            v.room_key = tuple(rest[0]) if rest else None  # co-op: which room this player is in
             v.set_char(cid)
             v.target = V(x, y)
             v.net_vel = V(vx, vy)

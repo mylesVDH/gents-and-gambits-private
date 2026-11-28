@@ -169,6 +169,7 @@ class Player:
         self.hits_taken = 0
         self.boon_choice = None
         self.toasts = []
+        self.room = None  # co-op: the room this player walked into alone (None: the group's room)
         self.item_toast = None
         self.screen_flash = None
         self.god = False

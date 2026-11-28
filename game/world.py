@@ -74,7 +74,16 @@ class World:
         return None
 
     def alive_players(self):
-        return [p for p in self.players if not p.dead and not p.downed]
+        """Alive players in the room being simulated (co-op: players who walked into another room alone are
+        handled in their own room)."""
+        return [p for p in self.players if not p.dead and not p.downed and self.here(p)]
+
+    def here(self, p):
+        """Is this player in the room being simulated / drawn?"""
+        return True
+
+    def visible_players(self):
+        return [p for p in self.players if self.here(p)]
 
     def nearest_player(self, pos):
         best, bd = None, 1e9
@@ -286,7 +295,7 @@ class World:
         cam = self.__dict__.setdefault("cam", V())
         me = self.player
         if me is None or getattr(me, "dead", False):
-            alive = [p for p in self.players if not getattr(p, "dead", False)]
+            alive = [p for p in self.visible_players() if not getattr(p, "dead", False)]
             me = alive[0] if alive else me
         tgt = V(me.pos) if me is not None else V(ROOM.center)
         maxx = max(0, ROOM_OUTER.right - VIEW.right)
@@ -341,7 +350,7 @@ class World:
             drawables.append((e.pos.y, 1, e))
         for a in self.allies:
             drawables.append((a.pos.y, 2, a))
-        for p in self.players:
+        for p in self.visible_players():
             if not p.dead:
                 drawables.append((p.pos.y, 3, p))
         drawables.sort(key=lambda d: (d[0], d[1]))
@@ -351,7 +360,7 @@ class World:
             else:
                 obj.draw(surf, off, self.assets)
         if self.multiplayer:
-            for p in self.players:
+            for p in self.visible_players():
                 if not p.dead:
                     p.draw_tag(surf, off, self.assets, p.pid in speaking)
         for hl in self.heal_lines:

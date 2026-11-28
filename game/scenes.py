@@ -5,7 +5,7 @@ import pygame
 from .settings import W, H, TEXT, TEXT_DIM, GOLD, ROOM, RARITY_COL, VIEW_INNER
 from .util import draw_text, V
 from .ui import draw_hud, draw_boon_choice, draw_pause, draw_map_screen, draw_team, draw_mic, panel
-from .netsync import common_snapshot, me_snapshot, floor_msg, ClientWorld
+from .netsync import common_snapshot, room_snapshot, me_snapshot, floor_msg, ClientWorld
 from . import content as C
 
 SNAP_RATE = 1 / 20
@@ -277,7 +277,8 @@ class GameScene(PlayScene):
             p = run.player_by_id(pid)
             if p is None:
                 continue
-            snap = dict(common)
+            prm = run.room_of(p)
+            snap = dict(common) if prm is run.room else room_snapshot(run, common, prm)
             snap["me"] = me_snapshot(p)
             host.send(pid, snap)
 

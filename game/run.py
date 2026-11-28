@@ -20,14 +20,14 @@ BOSS_RATE = 0.04      # a boss takes at most ~4% of its max HP per second at ful
 BOSS_OVERFLOW = 0.15  # ... and only 15% of anything beyond that (The Celestial is exempt)
 FINAL_RATE = 0.022    # Ali's final: slower still, so every one of his five phases gets played
 # Multiplayer scaling, per player beyond the first (2 players = 1x these, 8 players = 7x):
-COOP = dict(hp=0.40,        # enemy HP
-            boss_hp=0.70,   # boss HP (The Celestial and Ali's final too)
-            dmg=0.08,       # enemy and boss damage
-            count=0.50,     # how many enemies a room sends
+COOP = dict(hp=0.30,        # enemy HP                                   (was 0.40)
+            boss_hp=0.55,   # boss HP (The Celestial and Ali's final too) (was 0.70)
+            dmg=0.04,       # enemy and boss damage                       (was 0.08)
+            count=0.40,     # how many enemies a room sends               (was 0.50)
             cap=2,          # how many can be alive at once
-            tempo=0.05,     # enemies move, aim and attack faster (at most +35%)
-            elite=0.03)     # chance that an enemy is an elite
-TEMPO_MAX = 1.35
+            tempo=0.03,     # enemies move, aim and attack faster          (was 0.05; at most +20%)
+            elite=0.02)     # chance that an enemy is an elite             (was 0.03)
+TEMPO_MAX = 1.2
 
 
 def coop_scaling(players):
@@ -234,6 +234,10 @@ class Run(World):
         arena = Room(99, 99, "final")  # Ali's arena keeps one screen
         from .settings import set_room_size
         set_room_size(arena.size)
+        self.main_room = arena
+        for p in self.players:
+            p.room = None
+        self._split = False
         arena.cleared = False
         arena.started = True
         arena.visited = True
@@ -305,9 +309,95 @@ class Run(World):
         self.timers = []
         self.fx.clear()
 
+    # ---------------------------------------------------------------- co-op: splitting up between rooms
+    def here(self, p):
+        if not getattr(self, "_split", False):
+            return True
+        return self.room_of(p) is self.room
+
+    def room_of(self, p):
+        return p.room or getattr(self, "main_room", None) or self.room
+
+    def regroup(self, room=None):
+        """Everyone together again (in `room`, default the group's room)."""
+        room = room or self.room
+        if room is not self.room:
+            self.room = room
+            from .settings import set_room_size
+            set_room_size(getattr(room, "size", None))
+            self.clear_transients()
+        self.main_room = room
+        for p in self.players:
+            p.room = None
+        self._split = False
+
+    def update_split(self):
+        rooms = {id(self.room_of(p)) for p in self.players if p.alive}
+        self._split = len(rooms) > 1
+        if not self._split:
+            only = next((self.room_of(p) for p in self.players if p.alive), self.room)
+            self.regroup(only)
+
+    class _InRoom:
+        def __init__(self, run, room):
+            self.run, self.room = run, room
+
+        def __enter__(self):
+            run = self.run
+            self.old = run.room
+            if self.room is not self.old:
+                from .settings import set_room_size
+                run.room = self.room
+                set_room_size(getattr(self.room, "size", None))
+                run.fx.muted = True
+
+        def __exit__(self, *a):
+            run = self.run
+            if self.room is not self.old:
+                from .settings import set_room_size
+                run.room = self.old
+                set_room_size(getattr(self.old, "size", None))
+                run.fx.muted = False
+
+    def in_room(self, room):
+        """Simulate one player's room for a moment (their walls, pickups, shops), then back to the group's."""
+        return Run._InRoom(self, room)
+
+    def move_alone(self, p, from_room, d, target):
+        """Co-op: one player walks into a calm room by themselves."""
+        if p.pid == self.local_pid and p.alive:
+            # the room the host sees follows the host; the others stay where they are
+            for q in self.players:
+                if q is not p and q.room is None:
+                    q.room = from_room
+            p.room = None
+            self.room = self.main_room = target
+            from .settings import set_room_size
+            set_room_size(getattr(target, "size", None))
+            self.clear_transients()
+            self.fade = 0.25
+        else:
+            p.room = None if target is self.main_room else target
+        with self.in_room(target):
+            entry = OPP[d]
+            pos = {"N": V(ROOM.centerx, ROOM.top + 50), "S": V(ROOM.centerx, ROOM.bottom - 50),
+                   "W": V(ROOM.left + 50, ROOM.centery), "E": V(ROOM.right - 50, ROOM.centery)}[entry]
+            p.pos, p.vel, p.dash_t = V(pos), V(), 0
+            if not target.visited:
+                target.visited = True
+                if not hasattr(target, "group_claims"):
+                    target.group_claims = {}
+                self.populate(target)
+        self.sound.play("door", 0.2)
+        self.update_split()
+
     def enter_room(self, room, came_from):
         self.clear_transients()
         self.room = room
+        self.main_room = room  # everyone comes along
+        for p in self.players:
+            p.room = None
+        self._split = False
         from .settings import set_room_size
         set_room_size(getattr(room, "size", None))
         if not hasattr(room, "group_claims"):
@@ -1146,7 +1236,14 @@ class Run(World):
                 self.timers.append(t)
 
         for p in self.players:
-            p.update(dt, self, inputs.get(p.pid, EMPTY_INPUT))
+            inp = inputs.get(p.pid, EMPTY_INPUT)
+            room = self.room_of(p)
+            if room is self.room:
+                p.update(dt, self, inp)
+            else:  # alone in a calm room: walk, dash, use things; no shooting or abilities there
+                inp = dict(inp, fire=False, pressed=set(inp.get("pressed", ())) - {"special", "active", "blank"})
+                with self.in_room(room):
+                    p.update(dt, self, inp)
         from .void_enemies import operator_update, scrapmaw_update, enemy_test_update
         operator_update(self, dt, inputs)
         scrapmaw_update(self, dt)
@@ -1157,27 +1254,34 @@ class Run(World):
             self.final.update(dt, inputs)
             if self.over:
                 return
-        if not self.alive_players():
+        if not any(not p.dead and not p.downed for p in self.players):
             self.over = "dead"
             return
 
-        # interaction (each player acts on what is nearest to them)
-        for p in self.alive_players():
+        # interaction (each player acts on what is nearest to them, in their own room)
+        for p in [q for q in self.players if not q.dead and not q.downed]:
             if p.boon_choice:
                 continue
-            pressed = inputs.get(p.pid, EMPTY_INPUT).get("pressed", ())
-            if "interact" in pressed:
-                it = self.nearest_interactable(p)
-                if it is not None:
-                    it.interact(self, p)
-            for it in self.room.interactables:
-                if isinstance(it, BoonOrb) and it.alive and p.pid not in it.claimed and \
-                        it.pos.distance_to(p.pos) < it.radius + p.radius:
-                    it.interact(self, p)
-        for it in self.room.interactables:
-            if it.alive:
-                it.update(dt, self)
-        self.room.interactables = [i for i in self.room.interactables if i.alive]
+            with self.in_room(self.room_of(p)):
+                pressed = inputs.get(p.pid, EMPTY_INPUT).get("pressed", ())
+                if "interact" in pressed:
+                    it = self.nearest_interactable(p)
+                    if it is not None:
+                        it.interact(self, p)
+                for it in self.room.interactables:
+                    if isinstance(it, BoonOrb) and it.alive and p.pid not in it.claimed and \
+                            it.pos.distance_to(p.pos) < it.radius + p.radius:
+                        it.interact(self, p)
+        for room in self.occupied_rooms():
+            with self.in_room(room):
+                for it in room.interactables:
+                    if it.alive:
+                        it.update(dt, self)
+                room.interactables = [i for i in room.interactables if i.alive]
+                if room is not self.room:  # pickups in rooms away from the group
+                    for pk in room.pickups:
+                        pk.update(dt, self)
+                    room.pickups = [pk for pk in room.pickups if pk.alive]
 
         # revives
         for p in self.players:
@@ -1250,8 +1354,7 @@ class Run(World):
             z[1] -= dt
         self.zaps = [z for z in self.zaps if z[1] > 0]
 
-        if room.cleared:
-            self.check_doors()
+        self.check_doors()
 
         self.fx.update(dt)
         if self.banner_data:
@@ -1313,34 +1416,73 @@ class Run(World):
                         b.alive = False
                         break
 
+    def occupied_rooms(self):
+        """The group's room first, then any room a player walked into alone."""
+        out = [self.room]
+        for p in self.players:
+            rm = self.room_of(p)
+            if rm not in out and not p.dead:
+                out.append(rm)
+        return out
+
     def check_doors(self):
-        for p in self.alive_players():
-            r = p.radius + 3
-            for d, target in self.room.doors.items():
-                if d == "N":
-                    inside = abs(p.pos.x - ROOM.centerx) < 45 and p.pos.y - r <= ROOM.top + 1
-                elif d == "S":
-                    inside = abs(p.pos.x - ROOM.centerx) < 45 and p.pos.y + r >= ROOM.bottom - 1
-                elif d == "W":
-                    inside = abs(p.pos.y - ROOM.centery) < 45 and p.pos.x - r <= ROOM.left + 1
+        """Doors of every room a player is in. Calm rooms (cleared, shops, treasure...) you may walk into alone in
+        co-op; a room with enemies only opens when every living player is in the same room."""
+        everyone = [p for p in self.players if not p.dead and not p.downed]
+        for p in everyone:
+            room = self.room_of(p)
+            if not room.cleared:
+                continue
+            with self.in_room(room):
+                d = self.door_touched(p, room)
+            if d is None:
+                continue
+            target = self.rooms.get(tuple(room.doors[d]))
+            if target is None:
+                continue
+            if d in room.locked:
+                if p.keys > 0:
+                    p.keys -= 1
+                    room.locked.discard(d)
+                    target.locked.discard(OPP[d])
+                    self.toast(f"{p.name} unlocked the door", (230, 230, 240))
+                    self.sound.play("pickup")
                 else:
-                    inside = abs(p.pos.y - ROOM.centery) < 45 and p.pos.x + r >= ROOM.right - 1
-                if not inside:
+                    if not p.toasts or p.toasts[-1][0] != "Locked - needs a key":
+                        self.toast("Locked - needs a key", (255, 150, 150), p)
                     continue
-                if d in self.room.locked:
-                    if p.keys > 0:
-                        p.keys -= 1
-                        self.room.locked.discard(d)
-                        self.rooms[target].locked.discard(OPP[d])
-                        self.toast(f"{p.name} unlocked the door", (230, 230, 240))
-                        self.sound.play("pickup")
-                    else:
-                        if not p.toasts or p.toasts[-1][0] != "Locked - needs a key":
-                            self.toast("Locked - needs a key", (255, 150, 150), p)
-                        continue
+            hostile = not target.cleared and target.kind in ("combat", "boss", "challenge")
+            if not self.multiplayer or hostile:
+                here = [q for q in everyone if self.room_of(q) is room]
+                if len(here) < len(everyone):  # a fight: everyone goes in together
+                    msg = f"Everyone has to be here to go in ({len(here)}/{len(everyone)})"
+                    if not p.toasts or p.toasts[-1][0] != msg:
+                        self.toast(msg, (255, 200, 120), p)
+                    with self.in_room(room):
+                        p.pos += (V(ROOM.center) - p.pos).normalize() * 14  # step back from the door
+                    continue
                 if any(q.downed for q in self.players) and self.multiplayer:
                     if not p.toasts or p.toasts[-1][0] != "Revive your teammates first!":
                         self.toast("Revive your teammates first!", (255, 150, 150), p)
                     continue
+                if room is not self.room:
+                    self.regroup(room)
                 self.change_room(d)
                 return
+            self.move_alone(p, room, d, target)
+            return
+
+    def door_touched(self, p, room):
+        r = p.radius + 3
+        for d in room.doors:
+            if d == "N":
+                inside = abs(p.pos.x - ROOM.centerx) < 45 and p.pos.y - r <= ROOM.top + 1
+            elif d == "S":
+                inside = abs(p.pos.x - ROOM.centerx) < 45 and p.pos.y + r >= ROOM.bottom - 1
+            elif d == "W":
+                inside = abs(p.pos.y - ROOM.centery) < 45 and p.pos.x - r <= ROOM.left + 1
+            else:
+                inside = abs(p.pos.y - ROOM.centery) < 45 and p.pos.x + r >= ROOM.right - 1
+            if inside:
+                return d
+        return None
