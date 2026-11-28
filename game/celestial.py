@@ -974,14 +974,18 @@ class CelestialEngine(AliEngine):
         yield from self.cease_on(tg)
 
     def a_MEMORY(self, reps=4):
-        """IN VAIN. (memory slicers) - FALL + a cutter centred on the target, four times. Each cutter hits
-        harmlessly and its slash stays in the arena; then every stored slash is fired off and all land at once."""
+        """IN VAIN. (memory slicers) - the full FALL, then a cutter centred on the target, four times. Each cutter
+        hits harmlessly and its slash stays in the arena; then every stored slash is fired off and all land at once."""
         held = []
         for r in range(reps):
             tg = self.tgt_pt()
             if tg is None:
                 break
-            self.spawn(self.fall_on(tg, final=False, count=1))
+            # the full FALL first (three beams at you, then the spread); the cutter spins in as the spread lands
+            self.spawn(self.fall_on(tg, final=True, count=3))
+            yield 2.3
+            if self.tgt_pt() is None:
+                break
             x, y = tg["x"], tg["y"]
             rot = random.choice([-7.5, 7.5])
             base = random.uniform(0, math.pi)
@@ -991,7 +995,7 @@ class CelestialEngine(AliEngine):
             yield 1.1
             self.snd("Cutter_Impact", 0.05)  # it "hits" but deals no damage...
             held.append([self.ray_px(x, y, o["a"], 26, 99.0, 0.34, "p", q=1, held=1) for o in spin])  # ...and stays
-            yield 0.35
+            yield 0.9  # a breath before the next round
         if not held:
             return
         step, tail = 0.16, 0.35
