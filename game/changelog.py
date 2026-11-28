@@ -17,6 +17,7 @@ UPDATES = [
                 "Cheat menu: enemy tester (pick any enemy, fight it alone in a sealed room)",
                 "New screens: Play Solo, Join Game, Settings, Enemy Index, Trophies",
                 "Essence upgrades are now a tree (Power / Survival / Fortune)",
+                "The index has Enemies (per floor), Upgrades and Floors tabs",
                 "Essence upgrades are half as strong (dash, Defiance, blanks and Head Start need rank 2)",
                 "DEATH IN BLOOM charges and fires for as long as its sounds; Celestial 15% quieter"]),
     dict(version="0.6", date="2026-11-28", title="Celestial rework",

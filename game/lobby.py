@@ -6,6 +6,7 @@ import pygame
 from .settings import W, H, TITLE, TEXT, TEXT_DIM, GOLD, UI_EDGE
 from .util import draw_text, wrap_text, V
 from .widgets import UI, TextInput, panel, ACCENT
+from .entities import draw_item_icon
 from . import theme as T
 from .changelog import UPDATES
 from .net import local_ips, DEFAULT_PORT, MAX_PLAYERS
@@ -1109,6 +1110,8 @@ class LobbyScene(MenuScene):
                 m.see(f"boss:{b}")
             m.see("boss:ali_final")
             m.see("boss:celestial")
+            m.see("event:operator")
+            m.see("event:scrapmaw")
 
         def all_ach():
             for aid, *_ in ACHIEVEMENTS:
@@ -1345,9 +1348,19 @@ AI_DESC = {"chaser": "Runs straight at you.", "brute": "Slow tank that charges a
 
 
 class IndexScene(MenuScene):
+    """The index: ENEMIES (sub-tabs per floor, bosses, events), UPGRADES (items, actives, god upgrades), FLOORS."""
+    EVENTS = [("event:operator", "Operator", "Void/Operator_Idle",
+               "Appears at the left of your screen on The Void. Let go of every key for a moment before its "
+               "time runs out, or it kills you."),
+              ("event:scrapmaw", "Scrapmaw", "Void/Scrapmaw",
+               "A horn and an orange beam mark its path; the train blitzes through (lethal), then fires a row of "
+               "lasers.")]
+
     def __init__(self, app, back):
         super().__init__(app)
         self.back = back
+        self.tab = "enemies"
+        self.sub = "all"
         self.sel = None
         self.page = 0
 
@@ -1360,119 +1373,231 @@ class IndexScene(MenuScene):
             return
         super().handle(e)
 
-    def entries(self):
-        out = []
-        for b, d in C.BOSSES.items():
-            out.append((f"boss:{b}", d["name"], d["sprite"], "BOSS", d))
-        out.append(("boss:celestial", "THE CELESTIAL", "Celestial/Portrait", "VOID BOSS", None))
-        out.append(("boss:ali_final", "ALI SHALILEH - ENRAGED", "Final/Ali Enraged", "FINAL BOSS", None))
-        for fi, f in enumerate(C.FLOORS):
-            for eid in f["enemies"]:
-                key = f"enemy:{eid}"
-                if not any(o[0] == key for o in out):
-                    d = C.ENEMIES[eid]
-                    out.append((key, d["name"], d["sprite"], f"F{fi + 1}", d))
+    def set_tab(self, tab):
+        self.tab, self.page, self.sel = tab, 0, None
+        self.sub = {"enemies": "all", "upgrades": "items", "floors": "0"}[tab]
+
+    def set_sub(self, sub):
+        self.sub, self.page = sub, 0
+
+    # ------------------------------------------------------------------ data
+    @staticmethod
+    def floor_bosses(fi):
+        f = C.FLOORS[fi]
+        if f.get("style") == "void":
+            return ["celestial"]
+        if fi == len(C.FLOORS) - 1:
+            return list(C.VAULT_GUARDS) + ["golden", "ali_final"]
+        return list(f["bosses"])
+
+    def boss_entry(self, b):
+        if b == "celestial":
+            return ("boss:celestial", "The Celestial", "Celestial/Portrait", "BOSS", None)
+        if b == "ali_final":
+            return ("boss:ali_final", "Ali Shalileh - Enraged", "Final/Ali Enraged", "BOSS", None)
+        d = C.BOSSES[b]
+        return (f"boss:{b}", d["name"], d["sprite"], "BOSS", d)
+
+    def enemy_entries(self, sub):
+        out, seen = [], set()
+
+        def add(ent):
+            if ent[0] not in seen:
+                seen.add(ent[0])
+                out.append(ent)
+        if sub in ("all", "bosses"):
+            for b in C.BOSSES:
+                add(self.boss_entry(b))
+            add(self.boss_entry("celestial"))
+            add(self.boss_entry("ali_final"))
+        if sub in ("all", "events"):
+            for key, name, sprite, desc in self.EVENTS:
+                add((key, name, sprite, "EVENT", desc))
+        if sub == "all":
+            for f in C.FLOORS:
+                for eid in f["enemies"]:
+                    add((f"enemy:{eid}", C.ENEMIES[eid]["name"], C.ENEMIES[eid]["sprite"], "ENEMY", C.ENEMIES[eid]))
+        elif sub.isdigit():
+            fi = int(sub)
+            for b in self.floor_bosses(fi):
+                add(self.boss_entry(b))
+            if C.FLOORS[fi].get("style") == "void":
+                for key, name, sprite, desc in self.EVENTS:
+                    add((key, name, sprite, "EVENT", desc))
+            for eid in C.FLOORS[fi]["enemies"]:
+                add((f"enemy:{eid}", C.ENEMIES[eid]["name"], C.ENEMIES[eid]["sprite"], "ENEMY", C.ENEMIES[eid]))
         return out
 
+    def upgrade_entries(self, sub):
+        if sub == "items":
+            return [(f"item:{k}", d["name"], k, d["rarity"].upper(), d) for k, d in C.ITEMS.items()]
+        if sub == "actives":
+            return [(f"active:{k}", d["name"], k, "ACTIVE", d) for k, d in C.ACTIVES.items()]
+        return [(f"boon:{k}", d["name"], d["god"], C.GODS[d["god"]]["name"].upper(), d) for k, d in C.BOONS.items()]
+
+    # ------------------------------------------------------------------ draw
     def draw(self, surf):
         self.bg.draw(surf)
         self.ui.begin()
+        m = self.app.meta
+        top_bar(self, surf, "INDEX", lambda: self.app.set_scene(self.back))
+        x = W - 32
+        for key, label in (("floors", "FLOORS"), ("upgrades", "UPGRADES"), ("enemies", "ENEMIES")):
+            w = 120
+            x -= w
+            self.ui.button(surf, pygame.Rect(x, 30, w, 38), label, lambda k=key: self.set_tab(k),
+                           selected=self.tab == key, size=19)
+            x -= 6
+        if self.tab == "enemies":
+            subs = [("all", "ALL")] + [(str(i), f"F{i + 1} {f['name'].replace('The ', '')}")
+                                        for i, f in enumerate(C.FLOORS)] + [("bosses", "BOSSES"), ("events", "EVENTS")]
+        elif self.tab == "upgrades":
+            subs = [("items", f"ITEMS · {len(C.ITEMS)}"), ("actives", f"ACTIVES · {len(C.ACTIVES)}"),
+                    ("boons", f"GOD UPGRADES · {len(C.BOONS)}")]
+        else:
+            subs = []
+        sx = 32
+        for key, label in subs:
+            on = self.sub == key
+            r = T.caps(surf, label, (sx, 92), T.GOLD if on else T.MUTED, 12, 0.1)
+            if on:
+                pygame.draw.line(surf, T.GOLD, (r.x, r.bottom + 3), (r.right, r.bottom + 3), 2)
+            self.ui.regions.append((r.inflate(12, 14), lambda k=key: self.set_sub(k)))
+            sx = r.right + 22
+        top = 122 if subs else 96
+        grid = pygame.Rect(32, top, W - 64 - 400 - 20, H - top - 24)
+        detail = pygame.Rect(grid.right + 20, top, 400, H - top - 24)
+        if self.tab == "floors":
+            self.draw_floors(surf, grid, detail)
+            return
+        ents = self.enemy_entries(self.sub) if self.tab == "enemies" else self.upgrade_entries(self.sub)
+        if self.tab == "enemies":
+            found = sum(1 for e in ents if e[0] in m.bestiary)
+            T.text(surf, T.body(13), f"Encountered {found} / {len(ents)}", (W - 32, 92), T.MUTED, "topright")
+        self.draw_grid(surf, grid, ents)
+        self.draw_detail(surf, detail, next((e for e in ents if e[0] == self.sel), None))
+
+    def draw_grid(self, surf, grid, ents):
         a = self.app.assets
         m = self.app.meta
-        ents = self.entries()
-        found = sum(1 for e in ents if e[0] in m.bestiary)
-        top_bar(self, surf, "ENEMY INDEX", lambda: self.app.set_scene(self.back),
-                f"Encountered {found} / {len(ents)}")
-        filt = getattr(self, "filt", "all")
-        x = W - 32
-        for key, label in (("boss", "BOSSES"), ("enemy", "ENEMIES"), ("all", "ALL")):
-            w = 110 if key != "all" else 70
-            x -= w
-            self.ui.button(surf, pygame.Rect(x, 30, w, 38), label, lambda k=key: setattr(self, "filt", k),
-                           selected=filt == key, size=18)
-            x -= 6
-        shown = [e for e in ents if filt == "all" or (filt == "boss") == ("BOSS" in e[3])]
-        grid = pygame.Rect(32, 96, W - 64 - 400 - 20, H - 96 - 24)
         T.box(surf, grid)
-        cols, gap = 6, 10
+        cols, gap, ch = 6, 10, 112
         cw = (grid.width - 32 - gap * (cols - 1)) // cols
-        ch = 112
-        rows_vis = (grid.height - 32) // (ch + gap)
-        max_page = max(0, (len(shown) + cols - 1) // cols - rows_vis)
+        rows_vis = max(1, (grid.height - 32) // (ch + gap))
+        max_page = max(0, (len(ents) + cols - 1) // cols - rows_vis)
         self.page = max(0, min(self.page, max_page))
         mouse = self.ui.mouse()
-        for i, (key, name, sprite, tag, d) in enumerate(shown):
+        for i, (key, name, sprite, tag, d) in enumerate(ents):
             row = i // cols - self.page
             if row < 0 or row >= rows_vis:
                 continue
             c = pygame.Rect(grid.x + 16 + (i % cols) * (cw + gap), grid.y + 16 + row * (ch + gap), cw, ch)
-            seen = key in m.bestiary
-            boss = "BOSS" in tag
             on = self.sel == key
-            T.box(surf, c, T.GOLD_DIM if on else T.BG,
-                  T.GOLD if on else ((90, 33, 72) if boss else (T.LINE_HI if c.collidepoint(mouse) else T.LINE)), 2)
-            pygame.draw.circle(surf, T.LINE if seen else (20, 15, 28), (c.centerx, c.y + 40), 28)
-            if seen:
-                surf.blit(T.portrait(a, sprite, 52, circle=True), (c.centerx - 26, c.y + 14))
+            if self.tab == "enemies":
+                seen = key in m.bestiary
+                boss = tag in ("BOSS", "EVENT")
+                T.box(surf, c, T.GOLD_DIM if on else T.BG,
+                      T.GOLD if on else ((90, 33, 72) if boss else (T.LINE_HI if c.collidepoint(mouse) else T.LINE)), 2)
+                pygame.draw.circle(surf, T.LINE if seen else (20, 15, 28), (c.centerx, c.y + 40), 28)
+                if seen:
+                    surf.blit(T.portrait(a, sprite, 52, circle=True), (c.centerx - 26, c.y + 14))
+                else:
+                    T.text(surf, T.display(18), "?", (c.centerx, c.y + 40), (90, 78, 108), "center")
+                pygame.draw.circle(surf, T.PINK if boss else T.LINE_HI, (c.centerx, c.y + 40), 28, 2)
+                label = name if seen else "???"
+                col = T.TEXT_2 if seen else (90, 78, 108)
             else:
-                T.text(surf, T.display(18), "?", (c.centerx, c.y + 40), (90, 78, 108), "center")
-            pygame.draw.circle(surf, T.PINK if boss else T.LINE_HI, (c.centerx, c.y + 40), 28, 2)
-            label = name.title() if seen else "???"
-            T.text(surf, T.body(12), T.fit(T.body(12), label, cw - 10), (c.centerx, c.bottom - 22),
-                   T.TEXT_2 if seen else (90, 78, 108), "center")
+                T.box(surf, c, T.GOLD_DIM if on else T.BG, T.GOLD if on else (T.LINE_HI if c.collidepoint(mouse)
+                                                                              else T.LINE), 2)
+                if self.sub == "boons":
+                    g = C.GODS[sprite]
+                    ic = pygame.Rect(c.centerx - 24, c.y + 14, 48, 48)
+                    T.box(surf, ic, tuple(v // 5 for v in g["color"]), g["color"], 2)
+                    surf.blit(T.portrait(a, g["sprite"], 44), ic.inflate(-4, -4).topleft)
+                else:
+                    draw_item_icon(surf, a, sprite, (c.centerx, c.y + 40), 46)
+                label, col = name, T.TEXT_2
+            T.text(surf, T.body(12), T.fit(T.body(12), label, cw - 10), (c.centerx, c.bottom - 22), col, "center")
             self.ui.regions.append((c, lambda k=key: setattr(self, "sel", k)))
         if max_page:
             T.text(surf, T.body(12, True), "scroll for more", (grid.right - 14, grid.bottom - 8), T.MUTED,
                    "bottomright")
-        dr = pygame.Rect(grid.right + 20, 96, 400, H - 96 - 24)
-        ent = next((e for e in ents if e[0] == self.sel), None)
-        boss = ent is not None and "BOSS" in ent[3]
-        T.box(surf, dr, T.SURF, T.PINK if boss else T.GOLD, 2)
+
+    def draw_detail(self, surf, dr, ent):
+        a = self.app.assets
+        m = self.app.meta
         if ent is None:
-            T.text(surf, T.body(16), "Pick an enemy or boss.", dr.center, T.MUTED, "center")
+            T.box(surf, dr)
+            T.text(surf, T.body(16), "Pick something to read about it.", dr.center, T.MUTED, "center")
             return
         key, name, sprite, tag, d = ent
-        seen = key in m.bestiary
+        enemy_tab = self.tab == "enemies"
+        seen = (key in m.bestiary) if enemy_tab else True
+        accent = T.PINK if tag in ("BOSS", "EVENT") else T.GOLD
+        T.box(surf, dr, T.SURF, accent, 2)
         por = pygame.Rect(dr.x + 22, dr.y + 22, 96, 96)
-        T.box(surf, por, T.SURF_HI, T.PINK if boss else T.GOLD, 2)
-        if seen:
-            surf.blit(T.portrait(a, sprite, 92), por.inflate(-4, -4).topleft)
-        else:
-            T.text(surf, T.display(30), "?", por.center, (90, 78, 108), "center")
-        T.caps(surf, "BOSS" if boss else "ENEMY", (por.right + 16, por.y + 8), T.PINK if boss else T.GOLD, 12)
-        T.text(surf, T.display(24), T.fit(T.display(24), name.title() if seen else "???", dr.right - por.right - 38),
-               (por.right + 16, por.y + 30), T.TEXT)
-        T.text(surf, T.body(14), tag if seen else "Not encountered yet", (por.right + 16, por.y + 64), T.MUTED)
-        kills = m.bestiary.get(key, {}).get("kills", 0)
-        if key.startswith("enemy:"):
-            stats = [("HP", str(int(d["hp"] * 1.5))), ("SPEED", str(d["speed"])), ("KILLED", str(kills))]
-            title, chips = "BEHAVIOUR", [AI_DESC.get(d["ai"], d["ai"])]
-        elif key == "boss:celestial":
-            stats = [("PHASES", "4"), ("FLOOR", "F4-3"), ("KILLED", str(kills))]
-            title, chips = "ATTACKS", ["FALL.", "CRUMBLE.", "FUTILE.", "BITTER.", "CEASE.", "IN VAIN.", "DEATH IN BLOOM."]
-        elif key == "boss:ali_final":
-            stats = [("PHASES", "5"), ("FLOOR", "F5 final"), ("KILLED", str(kills))]
-            title, chips = "NOTES", ["Owner of ALLES", "The Vault becomes his arena", "Everything has a price."]
-        else:
-            stats = [("HP", str(d["hp"])), ("APPROACH", d.get("move", "?")), ("KILLED", str(kills))]
-            title, chips = "ATTACKS", [x.replace("_", " ") for x in d["attacks"]]
+        T.box(surf, por, T.SURF_HI, accent, 2)
         if not seen:
-            stats = [("HP", "?"), ("-", "?"), ("KILLED", "0")]
-            title, chips = "HINT", ["Meet it in a run to fill in this page."]
-        cw3 = (dr.width - 44 - 16) // 3
+            T.text(surf, T.display(30), "?", por.center, (90, 78, 108), "center")
+        elif enemy_tab:
+            surf.blit(T.portrait(a, sprite, 92), por.inflate(-4, -4).topleft)
+        elif self.sub == "boons":
+            surf.blit(T.portrait(a, C.GODS[sprite]["sprite"], 92), por.inflate(-4, -4).topleft)
+        else:
+            draw_item_icon(surf, a, sprite, por.center, 80)
+        T.caps(surf, tag, (por.right + 16, por.y + 8), accent, 12)
+        T.text(surf, T.display(22), T.fit(T.display(22), name if seen else "???", dr.right - por.right - 38),
+               (por.right + 16, por.y + 30), T.TEXT)
+        y = por.bottom + 22
+        lines, stats, chips, chip_title = [], [], [], ""
+        if enemy_tab:
+            kills = m.bestiary.get(key, {}).get("kills", 0)
+            floors = [f"F{i + 1}" for i, f in enumerate(C.FLOORS) if key.split(":")[1] in f["enemies"]
+                      or key.split(":")[1] in self.floor_bosses(i)]
+            where = ", ".join(floors) if floors else ("The Void" if tag == "EVENT" else "-")
+            if not seen:
+                lines = ["Not encountered yet.", "Meet it in a run to fill in this page."]
+                stats = [("FOUND ON", where)]
+            elif tag == "EVENT":
+                lines = T.wrap(T.body(14), d, dr.width - 44)
+                stats = [("FOUND ON", where), ("KILLABLE", "no")]
+            elif key == "boss:celestial":
+                stats = [("PHASES", "4"), ("FOUND ON", "F4-3"), ("KILLED", str(kills))]
+                chip_title, chips = "ATTACKS", ["FALL.", "CRUMBLE.", "FUTILE.", "BITTER.", "CEASE.", "IN VAIN.",
+                                                "DEATH IN BLOOM."]
+            elif key == "boss:ali_final":
+                stats = [("PHASES", "5"), ("FOUND ON", "F5 final"), ("KILLED", str(kills))]
+                lines = ["The owner of ALLES, at the heart of the Vault.", "Everything has a price."]
+            elif key.startswith("boss:"):
+                stats = [("HP", str(d["hp"])), ("APPROACH", d.get("move", "?")), ("FOUND ON", where)]
+                chip_title, chips = "ATTACKS", [x.replace("_", " ") for x in d["attacks"]]
+                lines = [f"Killed: {kills}"]
+            else:
+                stats = [("HP", str(int(d["hp"] * 1.5))), ("SPEED", str(d["speed"])), ("FOUND ON", where)]
+                lines = T.wrap(T.body(14), AI_DESC.get(d["ai"], d["ai"]), dr.width - 44) + [f"Killed: {kills}"]
+        elif self.sub == "boons":
+            g = C.GODS[d["god"]]
+            stats = [("GOD", g["name"]), ("SLOT", d["slot"]), ("BASE", f"{d['v']:g}")]
+            lines = T.wrap(T.body(15), d["desc"].format(v=f"{d['v']:g}"), dr.width - 44) + \
+                ["", "Rarity multiplies the value: Rare x1.5, Epic x2, Heroic x2.6."]
+        else:
+            stats = [("RARITY", d["rarity"]), ("COOLDOWN", f"{d['cd']:g} s")] if self.sub == "actives" else \
+                [("RARITY", d["rarity"])]
+            lines = T.wrap(T.body(15), d["desc"], dr.width - 44)
+        cw3 = (dr.width - 44 - 8 * (len(stats) - 1)) // max(1, len(stats))
         for i, (k, v) in enumerate(stats):
-            b = pygame.Rect(dr.x + 22 + i * (cw3 + 8), por.bottom + 22, cw3, 56)
+            b = pygame.Rect(dr.x + 22 + i * (cw3 + 8), y, cw3, 56)
             pygame.draw.rect(surf, T.BG, b)
             T.text(surf, T.body(11), k, (b.x + 10, b.y + 7), T.MUTED)
-            T.text(surf, T.display(18), T.fit(T.display(18), v, cw3 - 16), (b.x + 10, b.y + 24), T.TEXT)
-        y = por.bottom + 100
-        T.caps(surf, title, (dr.x + 22, y), T.MUTED, 12)
-        y += 26
-        if len(chips) == 1:
-            for ln in T.wrap(T.body(14), chips[0], dr.width - 44)[:5]:
-                T.text(surf, T.body(14), ln, (dr.x + 22, y), T.TEXT_2)
-                y += 20
-        else:
+            T.text(surf, T.display(17), T.fit(T.display(17), str(v), cw3 - 16), (b.x + 10, b.y + 25), T.TEXT)
+        y += 76 if stats else 0
+        for ln in lines:
+            T.text(surf, T.body(14), ln, (dr.x + 22, y), T.TEXT_2)
+            y += 20
+        if chips:
+            y += 8
+            T.caps(surf, chip_title, (dr.x + 22, y), T.MUTED, 12)
+            y += 24
             x = dr.x + 22
             for c in chips:
                 w = T.body(13).size(c)[0] + 20
@@ -1482,8 +1607,63 @@ class IndexScene(MenuScene):
                 T.box(surf, chip, T.BG, T.LINE_HI, 1)
                 T.text(surf, T.body(13), c, chip.center, T.TEXT, "center")
                 x += w + 6
-        where = "Fought at the end of a subfloor." if boss else "Appears in combat rooms."
-        T.text(surf, T.body(13), where if seen else "", (dr.x + 22, dr.bottom - 30), T.MUTED)
+
+    def draw_floors(self, surf, grid, dr):
+        a = self.app.assets
+        T.box(surf, grid)
+        rh = (grid.height - 32 - 4 * 10) // 5
+        mouse = self.ui.mouse()
+        for i, f in enumerate(C.FLOORS):
+            r = pygame.Rect(grid.x + 16, grid.y + 16 + i * (rh + 10), grid.width - 32, rh)
+            on = self.sub == str(i)
+            fill = tuple(min(255, c) for c in f.get("floor", (30, 24, 40)))
+            T.box(surf, r, T.GOLD_DIM if on else T.BG, T.GOLD if on else (T.LINE_HI if r.collidepoint(mouse)
+                                                                          else T.LINE), 2)
+            pygame.draw.rect(surf, fill, (r.x + 2, r.y + 2, 10, r.height - 4))
+            T.text(surf, T.display(20), f"F{i + 1}  {f['name']}", (r.x + 26, r.y + 12), T.TEXT)
+            bosses = [self.boss_entry(b)[1] for b in self.floor_bosses(i)]
+            T.text(surf, T.body(13), T.fit(T.body(13), "Bosses: " + ", ".join(bosses), r.width - 300),
+                   (r.x + 26, r.y + 42), T.MUTED)
+            x = r.right - 16
+            for eid in list(f["enemies"])[:7]:
+                x -= 34
+                surf.blit(T.portrait(a, C.ENEMIES[eid]["sprite"], 30, circle=True), (x, r.centery - 15))
+            self.ui.regions.append((r, lambda k=str(i): self.set_sub(k)))
+        fi = int(self.sub) if self.sub.isdigit() else 0
+        f = C.FLOORS[fi]
+        T.box(surf, dr, T.SURF, T.GOLD, 2)
+        T.caps(surf, f"FLOOR {fi + 1}", (dr.x + 22, dr.y + 22), T.GOLD, 12)
+        T.text(surf, T.display(28), f["name"], (dr.x + 22, dr.y + 42), T.TEXT)
+        stats = [("SUBFLOORS", str(C.SUBFLOORS)), ("ENEMY TYPES", str(len(f["enemies"]))),
+                 ("BOSSES", str(len(self.floor_bosses(fi))))]
+        cw3 = (dr.width - 44 - 16) // 3
+        for i, (k, v) in enumerate(stats):
+            b = pygame.Rect(dr.x + 22 + i * (cw3 + 8), dr.y + 92, cw3, 56)
+            pygame.draw.rect(surf, T.BG, b)
+            T.text(surf, T.body(11), k, (b.x + 10, b.y + 7), T.MUTED)
+            T.text(surf, T.display(18), v, (b.x + 10, b.y + 25), T.TEXT)
+        notes = {
+            "void": ["Subfloors 1-2 end in a pylon survival room; sub 3 is The Celestial.",
+                     "Enemies from NULLSCAPE: most kill on touch or in their blast.",
+                     "Operator and Scrapmaw show up during fights. Voidbound variants are rare."],
+        }.get(f.get("style"), ["A boss ends every subfloor."] + (["Ali Shalileh waits at the heart of the Vault."]
+                                                                  if fi == len(C.FLOORS) - 1 else []))
+        y = dr.y + 168
+        for n in notes:
+            for ln in T.wrap(T.body(14), n, dr.width - 44):
+                T.text(surf, T.body(14), ln, (dr.x + 22, y), T.TEXT_2)
+                y += 20
+            y += 6
+        T.caps(surf, "ENEMIES", (dr.x + 22, y + 6), T.MUTED, 12)
+        y += 30
+        x = dr.x + 22
+        for eid in f["enemies"]:
+            if x + 40 > dr.right - 22:
+                x, y = dr.x + 22, y + 44
+            surf.blit(T.portrait(a, C.ENEMIES[eid]["sprite"], 36, circle=True), (x, y))
+            x += 42
+        self.ui.button(surf, pygame.Rect(dr.x + 22, dr.bottom - 64, dr.width - 44, 44), "SEE THIS FLOOR'S ENEMIES",
+                       lambda k=str(fi): (self.set_tab("enemies"), self.set_sub(k)), size=19)
 
 
 class AchievementsScene(MenuScene):

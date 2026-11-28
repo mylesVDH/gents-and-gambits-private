@@ -542,6 +542,7 @@ def operator_update(run, dt, inputs):
             if p.op_cd <= 0:
                 p.op_state, p.op_t, p.op_still = "watch", 0.0, 0.0
                 run.sound.play("void/Operator_Spawn", 0.2)
+                run.emit("seen", None, key="event:operator")
         elif p.op_state == "watch":
             inp = inputs.get(p.pid) or {}
             mv = inp.get("move")
@@ -797,6 +798,7 @@ def scrapmaw_update(run, dt):
     run.room.interactables.append(Scrapmaw(through, [a.x, a.y, b.x, b.y], p.pid))
     run.sound.play("void/Scrapmaw_Portal", 0.2)
     run.sound.play("void/Scrapmaw_Spawn", 0.2)
+    run.emit("seen", None, key="event:scrapmaw")
 
 
 # =============================================================================== Voidbound ICBM
