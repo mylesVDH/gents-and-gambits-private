@@ -4,6 +4,7 @@ import re
 import struct
 import pygame
 from .net import Host, Client, PROTOCOL, MAX_PLAYERS, T_JSON, T_VOICE
+from .updater import VERSION
 from .widgets import Chat
 from . import content as C
 
@@ -71,7 +72,7 @@ class Session:
     @classmethod
     def joining(cls, app, address, port):
         m = app.meta
-        hello = dict(name=clean_name(m.settings.get("name")), char=m.last_char, upgrades=dict(m.upgrades))
+        hello = dict(name=clean_name(m.settings.get("name")), char=m.last_char, upgrades=dict(m.upgrades), ver=VERSION)
         return cls(app, "client", client=Client(address, port, hello))
 
     @property
@@ -210,6 +211,11 @@ class Session:
                     self.voice.receive(m)
                     continue
                 t = m.get("t")
+                if t == "welcome" and m.get("ver") != VERSION:  # an older host that doesn't check versions
+                    self.error = (f"Version mismatch: the host has {('v' + m['ver']) if m.get('ver') else 'an older version'}"
+                                  f", you have v{VERSION}. Both need the same version.")
+                    out.append(("closed", None, None))
+                    continue
                 if t == "welcome":
                     self.local_pid = int(m.get("pid", 1))
                     self.voice.pid = self.local_pid
@@ -225,7 +231,7 @@ class Session:
                     else:
                         self.chat.add(clean_name(m.get("name")), str(m.get("text", ""))[:120], self.color(pid))
                 elif t == "reject":
-                    self.error = str(m.get("reason", "Rejected by host"))[:120]
+                    self.error = str(m.get("reason", "Rejected by host"))[:300]
                     out.append(("closed", None, None))
                 elif t == "bye":
                     self.error = "The host closed the game."
@@ -238,8 +244,12 @@ class Session:
         return out
 
     def _on_hello(self, conn, m):
-        if m.get("proto") != PROTOCOL:
-            self.host.reject(conn, "Version mismatch - update your game")
+        # same game version only: mismatched versions read each other's data wrong (glitches, crashes)
+        if m.get("proto") != PROTOCOL or m.get("ver") != VERSION:
+            theirs = m.get("ver") or "an older version"
+            self.host.reject(conn, f"Version mismatch: the host has v{VERSION}, you have "
+                                   f"{'v' + theirs if m.get('ver') else theirs}. Update the game "
+                                   f"(Settings > Game > Updates) so you both have the same version.")
             return
         if self.in_game:
             self.host.reject(conn, "Game already in progress - wait for the lobby")
@@ -258,7 +268,7 @@ class Session:
             n += 1
         char = m.get("char") if m.get("char") in CHAR_IDS else C.CHARACTERS[0]["id"]
         self.players[pid] = dict(pid=pid, name=name, char=char, ready=False, upgrades=clean_upgrades(m.get("upgrades")))
-        conn.send({"t": "welcome", "pid": pid, "lobby": self.lobby_state()})
+        conn.send({"t": "welcome", "pid": pid, "lobby": self.lobby_state(), "ver": VERSION})
         for line in self.chat.lines[-12:]:
             conn.send({"t": "chat", "name": line[0], "text": line[1], "pid": -1 if not line[0] else 0})
         self.chat.system(f"{name} joined.")

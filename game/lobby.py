@@ -615,7 +615,10 @@ class JoinScene(MenuScene):
                        size=28)
         if self.status:
             bad = self.session is None and not self.status.startswith("Connecting")
-            T.text(surf, T.body(16), self.status, (L.x + 268, L.y + 260), T.RED if bad else T.GOLD, "midleft")
+            lines = T.wrap(T.body(16), self.status, L.right - (L.x + 268) - 28)[:4]  # long reasons wrap
+            for i, ln in enumerate(lines):
+                T.text(surf, T.body(16), ln, (L.x + 268, L.y + 260 + (i - (len(lines) - 1) / 2) * 22),
+                       T.RED if bad else T.GOLD, "midleft")
         T.caps(surf, "RECENT", (L.x + 28, L.bottom - 82), T.MUTED, 13)
         x = L.x + 28
         for h in self.app.meta.settings.get("recent_hosts", [])[:4]:
