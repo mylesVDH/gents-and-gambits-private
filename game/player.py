@@ -303,6 +303,8 @@ class Player:
 
         if self.stats["regen"] > 0:
             self.heal(self.stats["regen"] * dt, run, quiet=True)
+        # heal-on-hit budget: on-hit healing can give at most 1% max HP per second (banks up to 3%)
+        self.leech = min(self.max_hp * 0.03, getattr(self, "leech", 0.0) + self.max_hp * 0.01 * dt)
         if self.shield_hp < self.stats["shield"] and self.since_hit > 5.0:  # was 3.5 s and 50%/s
             self.shield_hp = min(self.stats["shield"], self.shield_hp + self.stats["shield"] * 0.2 * dt)
         if self.barrier > 0:
@@ -710,11 +712,19 @@ class Player:
         img = gun_image_at(w.id, length, ang)
         grip = V(x, y - 12) + vec_from_angle(self.aim, 16 - kick)
         surf.blit(img, img.get_rect(center=grip + vec_from_angle(ang, length * 0.25)))
+        if kick > 4.2:  # just fired: a muzzle flash in the weapon's colour
+            tip = grip + vec_from_angle(ang, length * 0.78)
+            col = w.d.get("color", (255, 220, 120))
+            r = 4 + (kick - 4.2) * 2.2
+            pygame.draw.circle(surf, col, tip, r + 2)
+            pygame.draw.circle(surf, (255, 250, 220), tip, max(2, r - 1))
 
     def draw_tag(self, surf, off, assets, speaking=False):
         x, y = self.pos.x + off[0], self.pos.y + off[1]
         f = assets.font(20, True)
-        r = draw_text(surf, f, self.name, (x, y - self.height - 4), self.color, "midbottom")
+        from .i18n import verbatim
+        with verbatim():  # a player's name is drawn as they typed it
+            r = draw_text(surf, f, self.name, (x, y - self.height - 4), self.color, "midbottom")
         if speaking:
             cx, cy = r.right + 10, r.centery
             pygame.draw.circle(surf, (120, 255, 140), (cx, cy), 6)

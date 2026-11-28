@@ -1,6 +1,18 @@
 """Update log shown on the main menu (newest first). Add an entry at the top for every release."""
 
 UPDATES = [
+    dict(version="0.9", date="2026-11-28", title="Guns & Languages",
+         notes=["Gun models: every weapon is drawn as its own gun, in your hand (with recoil, a muzzle flash and a reload tilt), on pedestals and in the lobby",
+                "Language: English or Simplified Chinese (Settings > Game > Language)",
+                "Ali Shalileh's final fight remastered: new attacks (cards, coin rain, toccata, roulette, invoices, waltz, all-in), attacks that stand out from the ballroom, 20 damage per hit",
+                "The Celestial: light three beacons each phase before she can be hurt; IN VAIN, BITTER, CEASE, SILENCE, FUTILE, SUPER CUTTER and DEATH IN BLOOM reworked",
+                "Every regular boss: three phases with a phase break, a name card and wind-up before each attack, and a second attack alongside in later phases",
+                "Normal enemies reworked into bullet-hell patterns",
+                "Rooms come in more shapes and sizes, with pits and themed obstacles; enemies keep arriving instead of coming in waves",
+                "Locked doors redrawn: planks, chains and a padlock that glows when you carry a key",
+                "Cheat menu redesigned, with a CHEATS button in the lobby, boss and enemy pictures, and attack tests with Targeted and Stacking toggles",
+                "Balance: healing from hits (Juice Box, Hall Monitor Badge, Gilded attack) gives at most 1% max HP per second",
+                "Myles van der Ham is now Myles van de Slop"]),
     dict(version="0.8", date="2026-11-28", title="The Ball Room",
          notes=["New final floor 6: The Ball Room, the hardest floor, with Ali's final encounter",
                 "A new Bach-style piece plays there (Ali's favourite)",

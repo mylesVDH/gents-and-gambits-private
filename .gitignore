@@ -4,3 +4,4 @@ save.json
 save.json.tmp
 save.json.fresh
 assets/cache/
+tools/i18n_missing.json

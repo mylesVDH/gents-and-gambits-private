@@ -920,13 +920,21 @@ class Run(World):
         cap[0] = 0.0
         return dmg
 
+    def leech_heal(self, p, amt):
+        """Healing from hitting things (Juice Box, Hall Monitor Badge, Gilded attack): capped per second so fast
+        guns can't out-heal everything."""
+        amt = min(amt, getattr(p, "leech", 0.0))
+        if amt > 0:
+            p.leech -= amt
+            p.heal(amt, self, quiet=True)
+
     def on_hit_procs(self, e, dmg, crit, proc, bullet, p):
         it = p.stacks
         luck = p.stats["luck"]
         if it.get("juicebox") and proc >= 0.5 and random.random() < 0.3:
-            p.heal(it["juicebox"], self, quiet=True)
+            self.leech_heal(p, it["juicebox"])
         if p.slots["attack"] == "gr_attack" and roll(p.boon("gr_attack") / 100 * proc, luck):
-            p.heal(2, self, quiet=True)
+            self.leech_heal(p, 2)
         if p.slots["attack"] == "md_attack" and roll(p.boon("md_attack") / 100 * proc, luck):
             self.room.pickups.append(self.make_pickup(e.pos, "coin", 1))
         if it.get("icepack") and roll(0.15 * it["icepack"] * proc, luck):
@@ -953,7 +961,7 @@ class Run(World):
                 self.bullets.append(b)
         if crit:
             if it.get("badge"):
-                p.heal(3 * it["badge"], self, quiet=True)
+                self.leech_heal(p, 3 * it["badge"])
             if it.get("caffeine"):
                 p.caffeine_stacks = min(int(3 * it["caffeine"]), p.caffeine_stacks + 1)
                 p.caffeine_t = 3.0

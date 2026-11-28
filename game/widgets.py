@@ -368,7 +368,12 @@ class TextInput:
         f = T.body(max(12, int(size * 0.62)))
         txt = self.text or placeholder
         col = T.TEXT if self.text else T.FAINT
-        img = f.render(txt, True, col)
+        from .i18n import verbatim
+        if self.text:
+            with verbatim():  # typed text is shown exactly as typed
+                img = f.render(txt, True, col)
+        else:
+            img = f.render(txt, True, col)
         clip = rect.inflate(-16, 0)
         x = clip.x
         if img.get_width() > clip.width:
@@ -377,7 +382,8 @@ class TextInput:
         surf.set_clip(clip)
         surf.blit(img, (x, rect.centery - img.get_height() // 2))
         if self.active and int(time.time() * 2) % 2 == 0:
-            cx = x + (f.size(self.text)[0] if self.text else 0) + 2
+            with verbatim():
+                cx = x + (f.size(self.text)[0] if self.text else 0) + 2
             pygame.draw.line(surf, T.TEXT, (cx, rect.y + 8), (cx, rect.bottom - 8), 2)
         surf.set_clip(prev)
 
