@@ -3,7 +3,7 @@ import math
 import random
 from collections import deque
 import pygame
-from .settings import ROOM, ROOM_OUTER, WALL, DOOR_W
+from .settings import BASE_ROOM, set_room_size, ROOM, ROOM_OUTER, WALL, DOOR_W
 
 DIRS = {"N": (0, -1), "S": (0, 1), "W": (-1, 0), "E": (1, 0)}
 OPP = {"N": "S", "S": "N", "W": "E", "E": "W"}
@@ -27,6 +27,7 @@ class Room:
         self.walls = []         # the part of obstacles that shapes the room (drawn as wall)
         self.pits = []          # holes: block walking (players, ground enemies), not bullets
         self.shape = "normal"
+        self.size = BASE_ROOM   # outer size in px; deeper floors have bigger rooms
         self.cleared = kind not in ("combat", "boss")
         self.visited = False
         self.started = False
@@ -343,7 +344,8 @@ def build_room(r, shaped=True, pits=True):
     r.shape, r.walls, r.obstacles, r.pits = "normal", [], random_layout(), []
 
 
-def generate_floor(n_rooms, floor_index):
+def generate_floor(n_rooms, floor_index, size=None, boss_size=None):
+    """size: every room's size on this floor (boss_size for its boss room); geometry is built at that size."""
     for _attempt in range(300):
         cells = {(0, 0)}
         order = [(0, 0)]
@@ -407,15 +409,21 @@ def generate_floor(n_rooms, floor_index):
                 r.doors[dname] = nc
                 if rooms[nc].kind == "treasure" and floor_index >= 1:
                     r.locked.add(dname)
-    # rewards + obstacles
+    # sizes
+    for r in rooms.values():
+        r.size = tuple(boss_size or size or BASE_ROOM) if r.kind == "boss" else tuple(size or BASE_ROOM)
+    # rewards + obstacles (built at the room's own size)
     names, weights = zip(*REWARD_WEIGHTS)
     combat = [r for r in rooms.values() if r.kind == "combat"]
     for r in combat:
         r.reward = random.choices(names, weights)[0]
+        set_room_size(r.size)
         build_room(r)
     for r in rooms.values():
         if r.kind == "challenge":
+            set_room_size(r.size)
             build_room(r)
+    set_room_size(rooms[(0, 0)].size)
     boons = [r for r in combat if r.reward == "boon"]
     for r in combat:
         if len(boons) >= 1:  # at least one upgrade room per subfloor (used to be two)

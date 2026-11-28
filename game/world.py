@@ -2,7 +2,7 @@
 import math
 import random
 import pygame
-from .settings import ROOM, ROOM_OUTER, W, H, GOLD
+from .settings import VIEW, VIEW_INNER, world_size, ROOM, ROOM_OUTER, W, H, GOLD
 from .util import V, draw_text
 from .dungeon import door_rect
 from .entities import Pedestal
@@ -135,7 +135,7 @@ class World:
             from . import ballroomart
             room.bg = ballroomart.room_bg(self, room)
             return room.bg
-        s = pygame.Surface((W, H))
+        s = pygame.Surface(world_size())
         s.fill((12, 10, 18))
         wall = fd["wall"]
         pygame.draw.rect(s, wall, ROOM_OUTER, border_radius=10)
@@ -281,11 +281,31 @@ class World:
         pygame.draw.circle(surf, col, (x, y), icon_r)
         draw_text(surf, self.assets.font(24, True), ch, (x, y), (20, 20, 20), "center", shadow=False)
 
+    def update_camera(self):
+        """The camera follows your player (a teammate while you're dead) inside rooms bigger than the screen."""
+        cam = self.__dict__.setdefault("cam", V())
+        me = self.player
+        if me is None or getattr(me, "dead", False):
+            alive = [p for p in self.players if not getattr(p, "dead", False)]
+            me = alive[0] if alive else me
+        tgt = V(me.pos) if me is not None else V(ROOM.center)
+        maxx = max(0, ROOM_OUTER.right - VIEW.right)
+        maxy = max(0, ROOM_OUTER.bottom - VIEW.bottom)
+        want = V(max(0, min(maxx, tgt.x - VIEW.centerx)), max(0, min(maxy, tgt.y - VIEW.centery)))
+        if getattr(self, "_cam_room", None) is not self.room:  # a new room: no swoop across it
+            self._cam_room = self.room
+            cam.update(want)
+        else:
+            cam += (want - cam) * 0.18
+        return cam
+
     def draw_world(self, surf, speaking=()):
         f = self.final or self.final_view
         if f is not None and not f.owns_room(self.room):
             f = None
-        off = self.fx.offset()
+        sx, sy = self.fx.offset()
+        cam = self.update_camera()
+        off = (sx - round(cam.x), sy - round(cam.y))  # world -> screen: the shake and the camera
         if f is not None:
             f.draw_arena(self, surf, off)
         else:
@@ -362,10 +382,10 @@ class World:
             txt = it.prompt(self, me)
             if txt:
                 f = self.assets.font(24, True)
-                pos = (it.pos.x, it.pos.y - 92)
+                pos = (it.pos.x + off[0], it.pos.y - 92 + off[1])  # world -> screen
                 img = f.render(txt, True, (255, 255, 255))
                 box = img.get_rect(center=pos).inflate(18, 10)
-                box.clamp_ip(ROOM)
+                box.clamp_ip(VIEW_INNER)
                 pygame.draw.rect(surf, (15, 12, 22), box, border_radius=6)
                 pygame.draw.rect(surf, (150, 130, 200), box, 2, border_radius=6)
                 surf.blit(img, img.get_rect(center=box.center))
@@ -373,6 +393,6 @@ class World:
                     f2 = self.assets.font(21)
                     img2 = f2.render(it.desc(), True, (210, 205, 225))
                     box2 = img2.get_rect(midtop=(box.centerx, box.bottom + 2)).inflate(12, 6)
-                    box2.clamp_ip(ROOM)
+                    box2.clamp_ip(VIEW_INNER)
                     pygame.draw.rect(surf, (15, 12, 22), box2, border_radius=6)
                     surf.blit(img2, img2.get_rect(center=box2.center))

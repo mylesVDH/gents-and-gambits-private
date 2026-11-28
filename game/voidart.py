@@ -7,7 +7,7 @@ edges, glitch text, and animated background lightning. (No gifts - deliberately 
 import math
 import random
 import pygame
-from .settings import W, H, ROOM, ROOM_OUTER
+from .settings import world_size, W, H, ROOM, ROOM_OUTER
 
 # NULLSCAPE palette colours (wiki: Palettes)
 PALETTES = {
@@ -38,23 +38,24 @@ def _mix(c, k, base=(0, 0, 0)):
 def room_bg(world, room):
     col = palette_for(room, world.floor_idx)
     rng = random.Random(room.gx * 7919 + room.gy * 104729 + world.floor_idx * 977)
-    s = pygame.Surface((W, H))
+    WW, WH = world_size()  # the whole room (rooms grow past the screen on deeper floors)
+    s = pygame.Surface((WW, WH))
     s.fill((4, 1, 8))
     # deep-space gradient + far stars
-    glow = pygame.Surface((W, H), pygame.SRCALPHA)
+    glow = pygame.Surface((WW, WH), pygame.SRCALPHA)
     for i in range(18, 0, -1):
-        pygame.draw.circle(glow, (*_mix(col, 0.25), 7), (W // 2, H // 2), i * 46)
+        pygame.draw.circle(glow, (*_mix(col, 0.25), 7), ROOM.center, i * 46)
     s.blit(glow, (0, 0))
-    for _ in range(240):
-        x, y = rng.randrange(W), rng.randrange(H)
+    for _ in range(int(240 * WW * WH / (W * H))):
+        x, y = rng.randrange(WW), rng.randrange(WH)
         c = rng.randint(60, 200)
         s.fill((c, c, min(255, c + 30)), (x, y, 1 if rng.random() < 0.8 else 2, 1))
     # distant floating islands / debris beyond the walls
     for _ in range(26):
         w = rng.randint(14, 46)
-        x, y = rng.randrange(W), rng.choice([rng.randrange(0, ROOM_OUTER.top + 30),
-                                             rng.randrange(ROOM_OUTER.bottom - 30, H),
-                                             rng.randrange(H)])
+        x, y = rng.randrange(WW), rng.choice([rng.randrange(0, ROOM_OUTER.top + 30),
+                                              rng.randrange(ROOM_OUTER.bottom - 30, WH),
+                                              rng.randrange(WH)])
         r = pygame.Rect(x, y, w, w // 2)
         if r.colliderect(ROOM.inflate(-10, -10)):
             continue

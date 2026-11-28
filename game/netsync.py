@@ -31,7 +31,7 @@ def floor_msg(run):
         rooms.append([gx, gy, r.kind, r.reward, r.god, {d: list(t) for d, t in r.doors.items()},
                       "".join(sorted(r.locked)), [[o.x, o.y, o.w, o.h] for o in r.obstacles],
                       [[o.x, o.y, o.w, o.h] for o in getattr(r, "walls", [])],
-                      [[o.x, o.y, o.w, o.h] for o in getattr(r, "pits", [])]])
+                      [[o.x, o.y, o.w, o.h] for o in getattr(r, "pits", [])], list(getattr(r, "size", ()))])
     return {"t": "floor", "fl": run.floor_idx, "lp": run.loop, "sb": run.sub, "rooms": rooms}
 
 
@@ -227,6 +227,8 @@ class ClientWorld(World):
             if len(row) > 9:
                 r.walls = [pygame.Rect(*o) for o in row[8]]
                 r.pits = [pygame.Rect(*o) for o in row[9]]
+            if len(row) > 10 and row[10]:
+                r.size = tuple(row[10])
             self.rooms[(gx, gy)] = r
         self.room = self.rooms.get((0, 0)) or next(iter(self.rooms.values()))
         self.floor_sig = [self.floor_idx, self.loop, len(self.rooms), self.sub]
@@ -257,6 +259,8 @@ class ClientWorld(World):
         room_changed = new_room is not self.room
         if room_changed:
             self.room = new_room
+            from .settings import set_room_size
+            set_room_size(getattr(new_room, "size", None))
             self.fx.clear()
         self.banner_data = s.get("bn")
         self.fade = max(self.fade, s.get("fd", 0))

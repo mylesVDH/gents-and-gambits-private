@@ -182,7 +182,11 @@ class Run(World):
     def start_floor(self):
         # bigger floors: about 1.6x the rooms they used to have
         n_rooms = max(9, self.floor_def["rooms"]) + self.sub + self.loop + max(0, len(self.players) - 2) // 2
-        self.rooms = generate_floor(n_rooms, self.floor_idx)
+        from .settings import room_size_for, BASE_ROOM
+        size = room_size_for(self.floor_idx)
+        # The Celestial's arena (and the Void's pylon rooms) keep one screen: her fight is laid out for it
+        boss_size = BASE_ROOM if self.floor_def.get("style") == "void" else size
+        self.rooms = generate_floor(n_rooms, self.floor_idx, size, boss_size)
         if self.sub == 0 or not self.boss_order:
             pool = list(self.floor_def["bosses"])
             random.shuffle(pool)
@@ -193,6 +197,8 @@ class Run(World):
             if r.reward == "boon":
                 r.god = random.choice(gods)
         self.room = self.rooms[(0, 0)]
+        from .settings import set_room_size
+        set_room_size(self.room.size)
         for p in self.players:
             p.blanks = max(p.blanks, p.blanks_per_floor)
             if p.downed:
@@ -225,7 +231,9 @@ class Run(World):
         self.clear_transients()
         self.banner_data = None
         self.fade = 0.6
-        arena = Room(99, 99, "final")
+        arena = Room(99, 99, "final")  # Ali's arena keeps one screen
+        from .settings import set_room_size
+        set_room_size(arena.size)
         arena.cleared = False
         arena.started = True
         arena.visited = True
@@ -300,6 +308,8 @@ class Run(World):
     def enter_room(self, room, came_from):
         self.clear_transients()
         self.room = room
+        from .settings import set_room_size
+        set_room_size(getattr(room, "size", None))
         if not hasattr(room, "group_claims"):
             room.group_claims = {}
         first = not room.visited

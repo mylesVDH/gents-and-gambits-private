@@ -294,27 +294,30 @@ def pipe_warp(self, run):
 
 
 def ground_pound(self, run):
+    """David Mario jumps at you: he follows you for the first 40% of the jump, then the landing spot is fixed (the red
+    circle shows exactly what the landing hits) and you have 0.6 s to get out."""
+    from .enemies import BOSS_LAND_R
     self.state = "air"
     self.contact = False
     self.jump_from = V(self.pos)
     self.jump_to = V(self.tpos())
     for i in range(40):
-        if i < 28:
+        if i < 16:
             self.jump_to = V(self.tpos())
         self.st = min(0.27, (i + 1) / 40 * 0.55)
         yield 0.025
     self.pos = V(self.jump_to)
     self.state = "idle"
     self.contact = True
-    run.fx.add_shake(14)
-    run.fx.ring(self.pos, 170, (255, 255, 255), 0.4)
+    run.fx.add_shake(12)
+    run.fx.ring(self.pos, BOSS_LAND_R, (255, 255, 255), 0.4)
     for p in run.alive_players():
-        if self.pos.distance_to(p.pos) < 170:
+        if self.pos.distance_to(p.pos) < BOSS_LAND_R + p.radius * 0.5:
             p.hurt(self.dmg, run)
-    self.ring(self.n(20), 230, random.uniform(0, 1))
+    self.ring(self.n(14), 220, random.uniform(0, 1))
     base = random.uniform(0, TAU)
     for i in range(4):
-        beam(run, self.pos, base + TAU * i / 4, 900, 16, self.dmg, 0.3, 0.4, (255, 160, 80))
+        beam(run, self.pos, base + TAU * i / 4, 900, 16, self.dmg, 0.3, 0.55, (255, 160, 80))
     run.sound.play("explode", pos=self.pos)
     yield 0.8
 

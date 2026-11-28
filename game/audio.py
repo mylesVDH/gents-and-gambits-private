@@ -164,6 +164,7 @@ SFX = {
     "leave": [dict(wave="tri", f0=784, f1=784, vol=0.18, d=4), dict(wave="tri", f0=523, f1=523, vol=0.18, d=4,
                                                                     delay=0.08)],
 }
+CEL_VOID_VOL = 0.35  # The Celestial's and the Void's sounds (was 0.6, 1.0 before that)
 SFX_DUR = {"item": 0.6, "boss": 1.4, "explode": 0.6, "downed": 0.9, "revive": 0.7, "achievement": 0.9,
            "portal": 1.0, "blank": 0.6, "slots": 0.4, "br_organ": 0.9, "br_ding": 0.9, "br_chime": 0.7,
            "br_creak": 0.8, "hurt": 0.3, "kill": 0.25, "door": 0.35, "br_crash": 0.8, "br_trumpet": 0.5,
@@ -517,16 +518,16 @@ class Audio:
                 else:
                     snd = pygame.mixer.Sound(path)
                 if name.startswith("cel/"):
-                    snd.set_volume(0.6)  # The Celestial's sounds sit 40% below the rest of the mix
+                    snd.set_volume(CEL_VOID_VOL)  # The Celestial's sounds sit well below the rest of the mix
                 elif name.startswith("void/"):
-                    snd.set_volume(0.6)  # the Void enemies' and events' sounds sit 40% below the rest
+                    snd.set_volume(CEL_VOID_VOL)  # so do the Void enemies' and events' sounds
                 self.sounds[name] = [snd]
             except (pygame.error, FileNotFoundError):
                 if name.startswith(("cel/", "void/")):
                     try:
                         layers, dur = standins.sound_layers(name)
                         snd = pygame.mixer.Sound(buffer=to_pcm(synth(layers, dur)))
-                        snd.set_volume(0.6)
+                        snd.set_volume(CEL_VOID_VOL)
                         self.sounds[name] = [snd]
                     except pygame.error:
                         pass

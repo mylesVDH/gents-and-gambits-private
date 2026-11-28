@@ -1,7 +1,7 @@
 """HUD, minimap, upgrade picker, pause and the M map/upgrades screen (void-arcade theme, see theme.py)."""
 import math
 import pygame
-from .settings import W, H, ROOM, ROOM_OUTER, BOON_RARITY, RARITY_COL
+from .settings import W, H, ROOM, ROOM_OUTER, BOON_RARITY, RARITY_COL, VIEW_INNER
 from .util import draw_text
 from .entities import draw_item_icon
 from . import content as C
@@ -603,7 +603,7 @@ def draw_team(surf, run, speaking=(), pings=None):
     if not run.multiplayer:
         return
     a = run.assets
-    x, y = ROOM.left + 8, ROOM.top + 8
+    x, y = VIEW_INNER.left + 8, VIEW_INNER.top + 8
     for q in run.players:
         if q.pid == run.local_pid:
             continue
@@ -633,7 +633,7 @@ def draw_mic(surf, assets, voice):
     """Own voice state, bottom centre."""
     if voice is None or voice.settings.get("voice_mode") == "off":
         return
-    x, y = ROOM.centerx, H - 22
+    x, y = VIEW_INNER.centerx, H - 22
     col = T.GREEN if voice.speaking else T.FAINT
     pygame.draw.rect(surf, col, (x - 5, y - 12, 10, 16), border_radius=5)
     pygame.draw.arc(surf, col, (x - 10, y - 8, 20, 18), 3.3, 6.1, 2)

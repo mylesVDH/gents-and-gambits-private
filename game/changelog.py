@@ -1,6 +1,12 @@
 """Update log shown on the main menu (newest first). Add an entry at the top for every release."""
 
 UPDATES = [
+    dict(version="0.11", date="2026-11-28", title="Bigger Rooms",
+         notes=["Rooms grow the deeper you go: 10% bigger each floor, up to 1.5x on floor 6, past the edges of the screen; the camera follows you (Ali's final and The Celestial keep their arenas)",
+                "Screen shake no longer gets out of hand: your own explosions only nudge the screen, and shakes don't stack up",
+                "The TAB / M screen shows your stats (max HP, damage, fire rate, crit and the rest), with (max) at a cap",
+                "The Void's creatures and The Celestial are quieter",
+                "David Mario's GROUND POUND is fairer: he stops following you early in the jump, the landing hits a smaller area and the red circle shows exactly that area"]),
     dict(version="0.10.3", date="2026-11-28", title="Softer Bosses",
          notes=["Regular bosses are 20% easier: 20% less HP and 20% less damage (Ali's final and The Celestial are unchanged)",
                 "If the game hits an error it no longer just closes: it writes crash.log (in %APPDATA%\\GentsAndGambits), skips the bad moment and keeps going; only if it keeps failing it shows a screen with the way back to the menu"]),

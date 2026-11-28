@@ -22,6 +22,30 @@ SAVE_PATH = os.path.join(DATA_DIR, "save.json")
 WALL = 36
 ROOM_OUTER = pygame.Rect(24, 76, 1232, 636)
 ROOM = ROOM_OUTER.inflate(-2 * WALL, -2 * WALL)
+# Rooms grow the deeper you go (bigger than the screen; the camera scrolls). ROOM / ROOM_OUTER are resized IN PLACE
+# for the current room, so every module that imported them sees the new size. VIEW is where the room shows on the
+# screen (never changes).
+VIEW = ROOM_OUTER.copy()
+VIEW_INNER = ROOM.copy()
+BASE_ROOM = ROOM_OUTER.size
+ROOM_GROWTH = 0.1  # each floor down: rooms 10% bigger in both directions (floor 6: 1.5x)
+
+
+def room_size_for(floor_idx):
+    k = 1 + ROOM_GROWTH * max(0, min(5, floor_idx))
+    return (int(BASE_ROOM[0] * k) // 2 * 2, int(BASE_ROOM[1] * k) // 2 * 2)
+
+
+def set_room_size(size=None):
+    """Make ROOM / ROOM_OUTER the size of the current room (None: one screen)."""
+    w, h = size or BASE_ROOM
+    ROOM_OUTER.size = (int(w), int(h))
+    ROOM.update(ROOM_OUTER.inflate(-2 * WALL, -2 * WALL))
+
+
+def world_size():
+    """The size of a surface that holds the whole current room (at least the screen)."""
+    return max(W, ROOM_OUTER.right + VIEW.left), max(H, ROOM_OUTER.bottom + (H - VIEW.bottom))
 DOOR_W = 110
 
 # Colours

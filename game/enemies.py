@@ -11,6 +11,7 @@ E_BULLET = (255, 60, 110)
 
 
 TEMPO_EXEMPT = ("boss:celestial", "boss:ali_final")
+BOSS_LAND_R = 135  # Mario's and David Mario's jumps hit this far from where they land (the red circle)
 BOSS_EASE = 0.8  # regular bosses: HP and damage x0.8
 
 # ---------------------------------------------------------------- resistance
@@ -583,9 +584,15 @@ class Enemy:
         if self.state == "windup" and self.ai in ("charger", "brute", "lunger", "pinball", "slasher", "zoomies"):
             end = self.pos + vec_from_angle(self.lock_ang, 220)
             pygame.draw.line(surf, (255, 200, 80), (x, y), (end.x + off[0], end.y + off[1]), 3)
-        if self.state == "air":
-            pygame.draw.circle(surf, (255, 80, 80), (int(self.jump_to.x + off[0]), int(self.jump_to.y + off[1])),
-                               int(self.radius), 2)
+        if self.state == "air":  # where it lands; a boss's circle is exactly what its landing hits
+            r = BOSS_LAND_R if self.boss else int(self.radius)
+            c = (int(self.jump_to.x + off[0]), int(self.jump_to.y + off[1]))
+            if self.boss:
+                k = max(0.0, min(1.0, self.st / 0.27))
+                g = pygame.Surface((r * 2 + 4, r * 2 + 4), pygame.SRCALPHA)
+                pygame.draw.circle(g, (255, 60, 60, 30 + int(60 * k)), (r + 2, r + 2), r)
+                surf.blit(g, (c[0] - r - 2, c[1] - r - 2))
+            pygame.draw.circle(surf, (255, 80, 80), c, r, 2)
         # hp bar
         if not self.boss and (self.hp < self.max_hp or self.elite_shield < self.max_elite_shield):
             w = max(30, int(self.radius * 2))
@@ -824,9 +831,9 @@ class Boss(Enemy):
             self.state = "idle"
             self.contact = True
             run.fx.add_shake(10)
-            run.fx.ring(self.pos, 140, (255, 255, 255), 0.35)
+            run.fx.ring(self.pos, BOSS_LAND_R, (255, 255, 255), 0.35)
             for p in run.alive_players():
-                if self.pos.distance_to(p.pos) < 140:
+                if self.pos.distance_to(p.pos) < BOSS_LAND_R + p.radius * 0.5:
                     p.hurt(self.dmg, run)
             self.ring(self.n(16), 220, random.uniform(0, 1))
             run.sound.play("explode")

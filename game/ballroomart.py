@@ -8,7 +8,7 @@ encounter.
 import math
 import random
 import pygame
-from .settings import W, H, ROOM, ROOM_OUTER
+from .settings import world_size, W, H, ROOM, ROOM_OUTER
 
 GOLD = (200, 160, 70)
 GOLD_LIGHT = (240, 206, 120)
@@ -25,17 +25,19 @@ def _curtains(s, rng):
     """Deep red velvet folds outside the walls."""
     s.fill(VELVET_DARK)
     x = 0
-    while x < W:
+    SW, SH = s.get_size()
+    while x < SW:
         w = rng.randint(26, 44)
         for i in range(w):
             k = math.sin(i / w * math.pi)  # a fold: dark - light - dark
             c = tuple(int(VELVET_DARK[j] + (VELVET[j] - VELVET_DARK[j]) * k) for j in range(3))
-            pygame.draw.line(s, c, (x + i, 0), (x + i, H))
+            pygame.draw.line(s, c, (x + i, 0), (x + i, SH))
         x += w
     # gold fringe along the top and bottom of the curtains
-    for y in (6, H - 8):
-        pygame.draw.line(s, GOLD_DARK, (0, y), (W, y), 3)
-        for fx in range(0, W, 10):
+    SW, SH = s.get_size()
+    for y in (6, SH - 8):
+        pygame.draw.line(s, GOLD_DARK, (0, y), (SW, y), 3)
+        for fx in range(0, SW, 10):
             pygame.draw.line(s, GOLD, (fx, y), (fx + 2, y + 7), 2)
 
 
@@ -119,7 +121,7 @@ def _rosette(s, center, r, inscription=None, font=None):
 
 def _chandelier_light(s, spots, strength=1.0):
     """Warm pools of chandelier light on the floor."""
-    glow = pygame.Surface((W, H), pygame.SRCALPHA)
+    glow = pygame.Surface(s.get_size(), pygame.SRCALPHA)
     for (x, y) in spots:
         for i in range(14, 0, -1):
             pygame.draw.circle(glow, (255, 214, 140, int(7 * strength)), (int(x), int(y)), i * 16)
@@ -156,7 +158,7 @@ def _balustrade(s, o):
 
 def room_bg(world, room):
     rng = random.Random(room.gx * 7919 + room.gy * 104729 + world.floor_idx * 977)
-    s = pygame.Surface((W, H))
+    s = pygame.Surface(world_size())  # the whole room (rooms grow past the screen on deeper floors)
     _curtains(s, rng)
     _walls(s, rng)
     _marble(s, rng, ROOM)
@@ -214,8 +216,8 @@ class BallroomFX:
 
     def draw(self, world, surf, off):
         self.t += 1 / 60
-        if self._glow is None:
-            g = pygame.Surface((W, H), pygame.SRCALPHA)
+        if self._glow is None or self._glow.get_size() != world_size():
+            g = pygame.Surface(world_size(), pygame.SRCALPHA)
             for (x, y) in [(ROOM.left + ROOM.width * f, ROOM.top + ROOM.height * gg)
                            for f, gg in ((0.25, 0.3), (0.75, 0.3), (0.5, 0.72))]:
                 for i in range(8, 0, -1):

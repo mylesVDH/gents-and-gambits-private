@@ -53,7 +53,9 @@ def host(port, boss, players, seconds):
     while time.time() - t1 < seconds and not isinstance(app.scene, ResultScene):
         app.step(1 / 60, [])
         time.sleep(1 / 200)  # real time passes, like on a real computer
-    print(f"HOST done: boss={boss} t={run.time:.0f}s bosses={run.stats['bosses']} players={len(hs.players)}")
+    from game.settings import ROOM_OUTER
+    print(f"HOST done: boss={boss} t={run.time:.0f}s bosses={run.stats['bosses']} players={len(hs.players)} "
+          f"room {tuple(ROOM_OUTER.size)}")
     time.sleep(2)
     hs.close()
 
@@ -71,9 +73,13 @@ def client(port, seconds):
     app.set_scene(LobbyScene(app, cs))
     cs.set_ready(True)
     t1 = time.time()
+    max_room = (0, 0)
+    from game.settings import ROOM_OUTER
     try:
         while time.time() - t1 < seconds + 60:
             app.step(1 / 60, [])
+            if isinstance(app.scene, ClientGameScene):
+                max_room = max(max_room, tuple(ROOM_OUTER.size))
             if isinstance(app.scene, ClientGameScene) and app.scene.autopilot is None:
                 app.scene.autopilot = A.Bot()
             if cs.client.state in ("failed", "closed") and time.time() - t1 > 5:
@@ -83,7 +89,9 @@ def client(port, seconds):
         traceback.print_exc()
         print("CLIENT CRASH", os.environ.get("GG_PUBLIC", ""))
         return
-    print(f"CLIENT ok ({'public' if os.environ.get('GG_PUBLIC') else 'full'}): scene={type(app.scene).__name__}")
+    from game.settings import ROOM_OUTER
+    print(f"CLIENT ok ({'public' if os.environ.get('GG_PUBLIC') else 'full'}): scene={type(app.scene).__name__} "
+          f"max room seen {max_room}")
 
 
 if role == "host":

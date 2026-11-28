@@ -2,7 +2,7 @@
 import math
 import random
 import pygame
-from .settings import W, H, TEXT, TEXT_DIM, GOLD, ROOM, RARITY_COL
+from .settings import W, H, TEXT, TEXT_DIM, GOLD, ROOM, RARITY_COL, VIEW_INNER
 from .util import draw_text, V
 from .ui import draw_hud, draw_boon_choice, draw_pause, draw_map_screen, draw_team, draw_mic, panel
 from .netsync import common_snapshot, me_snapshot, floor_msg, ClientWorld
@@ -150,7 +150,9 @@ class PlayScene(Scene):
         fire = pygame.mouse.get_pressed()[0] and not self.session.chat.typing and not self.paused and not self.show_map
         if keys and (keys[pygame.K_SPACE] or keys[pygame.K_z]) and "dash" in self.pressed:
             self.pressed.add("strike")
-        inp = dict(move=mv, aim=V(pygame.mouse.get_pos()), fire=fire, pressed=set(self.pressed), focus=focus)
+        cam = getattr(self.world, "cam", None)  # the mouse is on the screen; aim at the world point under it
+        aim = V(pygame.mouse.get_pos()) + (cam if cam is not None else V())
+        inp = dict(move=mv, aim=aim, fire=fire, pressed=set(self.pressed), focus=focus)
         if self.autopilot:
             inp = self.autopilot(self.world, inp)
         return inp
@@ -163,7 +165,7 @@ class PlayScene(Scene):
         draw_team(surf, w, speaking, s.pings())
         if s.online:
             draw_mic(surf, self.app.assets, s.voice)
-        s.chat.draw(surf, self.app.assets, pygame.Rect(ROOM.left + 6, 300, 440, 230))
+        s.chat.draw(surf, self.app.assets, pygame.Rect(VIEW_INNER.left + 6, 300, 440, 230))
         mouse = pygame.mouse.get_pos()
         # the system cursor is hidden in play (the crosshair stands in for it) but shown over menus / the map /
         # upgrade choice / chat, where no crosshair is drawn
