@@ -102,7 +102,7 @@ class Weapon:
         heavy = d["dmg"] >= 50
         run.sound.play("shoot_heavy" if heavy else "shoot", 0.05, p.pos)
         if heavy:
-            run.fx.add_shake(4)
+            run.fx.add_shake(4, player=True)
         if self.mag_left <= 0:
             self.start_reload(p, run)
         return True

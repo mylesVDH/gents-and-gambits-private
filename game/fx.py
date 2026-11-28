@@ -4,6 +4,10 @@ import random
 import pygame
 
 
+
+SHAKE_MAX = 16.0         # px
+PLAYER_SHAKE_MAX = 3.0   # px: the most your own effects can shake the screen
+
 class Particle:
     __slots__ = ("pos", "vel", "life", "max_life", "color", "size", "drag", "grav")
 
@@ -77,11 +81,19 @@ class FX:
             p = pygame.Vector2(pos) + (random.uniform(-10, 10), random.uniform(-6, 6))
             self.texts.append(FloatText(p, text, color, size, life))
 
-    def add_shake(self, amount):
+    def add_shake(self, amount, player=False):
+        """player=True: caused by your own explosions / heavy shots, a small nudge that never builds up (a build full
+        of bombs used to keep the screen at full shake). Anything else: a stronger shake replaces a weaker one
+        instead of adding to it, so many hits in a row don't stack into an earthquake."""
         if self.record is not None:
-            self.record.append(("s", round(amount, 1)))
-        if self.shake_enabled:
-            self.shake = min(18.0, self.shake + amount)
+            self.record.append(("s", round(amount, 1), 1) if player else ("s", round(amount, 1)))
+        if not self.shake_enabled:
+            return
+        if player:
+            if self.shake < PLAYER_SHAKE_MAX:
+                self.shake = min(PLAYER_SHAKE_MAX, max(self.shake, amount * 0.4))
+            return
+        self.shake = min(SHAKE_MAX, max(self.shake, amount) + 0.2 * min(self.shake, amount))
 
     def replay(self, ev):
         """Client side: re-create an effect recorded by the host."""
@@ -95,7 +107,7 @@ class FX:
         elif k == "x":
             self.text((ev[1], ev[2]), ev[3], tuple(ev[4]), ev[5], ev[6], ev[7])
         elif k == "s":
-            self.add_shake(ev[1])
+            self.add_shake(ev[1], player=len(ev) > 2 and bool(ev[2]))
 
     def offset(self):
         if self.shake <= 0.2:

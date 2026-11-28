@@ -865,7 +865,7 @@ class Run(World):
     def explode(self, pos, radius, dmg, side, color, crit=False, burn=0, src=None):
         self.fx.ring(pos, radius, color, 0.35)
         self.fx.burst(pos, color, 18, radius * 3, 0.4, 5)
-        self.fx.add_shake(min(10, radius / 20))
+        self.fx.add_shake(min(10, radius / 20), player=side == "player")
         self.sound.play("explode", 0.06, pos)
         if side == "player":
             for e in list(self.enemies):

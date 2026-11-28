@@ -369,7 +369,16 @@ def draw_map_screen(surf, run, mouse=(0, 0), scroll=0):
         T.caps(L, title, (x0, y), T.MUTED, 12, 0.14)
         return y + 22
 
-    y = section(12, "ABILITIES")
+    y = section(12, "STATS")
+    sl = [("Max HP", f"{int(p.max_hp)}")] + stat_lines(p)
+    colw = (view.width - 2 * x0 - 12) // 2
+    for i, (k, v) in enumerate(sl):
+        cx = x0 + (i % 2) * (colw + 12)
+        cy = y + (i // 2) * 21
+        T.text(L, T.body(13), k, (cx, cy), T.MUTED)
+        T.text(L, T.body(13, True), v, (cx + colw, cy), T.GOLD if "(max)" in v else T.TEXT, "topright")
+    y += ((len(sl) + 1) // 2) * 21 + 14
+    y = section(y, "ABILITIES")
     sp = C.SPECIALS[p.special]
     y = row(y, lambda r: T.text(L, T.display(13), "RMB", r.center, T.ORANGE, "center"), sp["name"],
             f"Special · {sp['cd']:g} s cooldown", T.ORANGE)
@@ -637,6 +646,28 @@ def draw_mic(surf, assets, voice):
     T.text(surf, T.body(13), hint, (x + 16, y - 2), col, "midleft")
 
 
+def stat_lines(p):
+    """The player's stats as (label, value) pairs, "(max)" on the ones at their cap (pause and TAB screens)."""
+    from .player import STAT_CAPS, DAMAGE_CAP
+    s = p.stats
+    try:
+        dmg = p.damage_mult()
+    except Exception:  # a co-op client's view of a player
+        dmg = s.get("dmg", 1.0)
+
+    def mx(k, txt):
+        cap = DAMAGE_CAP if k == "dmg" else STAT_CAPS.get(k)
+        val = dmg if k == "dmg" else s.get(k, 0)
+        return txt + " (max)" if cap is not None and val >= cap - 1e-6 else txt
+    return [("Damage", mx("dmg", f"x{dmg:.2f}")), ("Fire rate", mx("firerate", f"x{s['firerate']:.2f}")),
+            ("Crit", mx("crit", f"{s['crit'] * 100:.0f}%")), ("Move speed", mx("speed", f"x{s['speed']:.2f}")),
+            ("Luck", mx("luck", f"{s['luck']}")),
+            ("Armor", f"{s['armor'] * 100:.0f}%" + (" (max)" if s["armor"] >= 0.5 else "")),
+            ("Regen", mx("regen", f"{s['regen']:.1f}/s")), ("Projectiles", mx("proj", f"+{s['proj']}")),
+            ("Pierce", mx("pierce", f"+{s['pierce']}")), ("Bounce", mx("bounce", f"+{s['bounce']}")),
+            ("Dashes", mx("dash", f"{s['dash']}"))]
+
+
 def draw_pause(surf, run, mouse):
     a = run.assets
     p = run.player
@@ -645,20 +676,7 @@ def draw_pause(surf, run, mouse):
     sr = pygame.Rect(40, 120, 360, 520)
     T.box(surf, sr)
     T.caps(surf, "STATS", (sr.x + 18, sr.y + 14), T.MUTED, 13)
-    s = p.stats
-    from .player import STAT_CAPS, DAMAGE_CAP
-
-    def mx(k, txt):
-        cap = DAMAGE_CAP if k == "dmg" else STAT_CAPS.get(k)
-        val = p.damage_mult() if k == "dmg" else s.get(k, 0)
-        return txt + " (max)" if cap is not None and val >= cap - 1e-6 else txt
-    lines = [("Character", p.char["name"]), ("Damage", mx("dmg", f"x{p.damage_mult():.2f}")),
-             ("Fire rate", mx("firerate", f"x{s['firerate']:.2f}")), ("Crit", mx("crit", f"{s['crit'] * 100:.0f}%")),
-             ("Move speed", mx("speed", f"x{s['speed']:.2f}")), ("Luck", mx("luck", f"{s['luck']}")),
-             ("Armor", f"{s['armor'] * 100:.0f}%" + (" (max)" if s["armor"] >= 0.5 else "")),
-             ("Regen", mx("regen", f"{s['regen']:.1f}/s")), ("Projectiles", mx("proj", f"+{s['proj']}")),
-             ("Pierce", mx("pierce", f"+{s['pierce']}")), ("Bounce", mx("bounce", f"+{s['bounce']}")),
-             ("Dashes", mx("dash", f"{s['dash']}")),
+    lines = [("Character", p.char["name"])] + stat_lines(p) + [
              ("Kills", str(run.stats["kills"])), ("Rooms", str(run.stats["rooms"])),
              ("Difficulty", f"{run.coef:.2f}")]
     for i, (k, v) in enumerate(lines):
