@@ -621,13 +621,14 @@ class CelestialEngine(AliEngine):
         if self.tgt_pt() is None:
             self.main = None
 
-    def teleport(self):
+    def teleport(self, to=None):
+        """Blink to `to` (or a random spot near the top of the arena)."""
         b = self.boss
         if b is None:
             return
         self.snd("Celestial_TP", 0.3)
         self.run.fx.burst(b.pos, PINK, 30, 300)
-        b.home = V(random.uniform(ROOM.left + 220, ROOM.right - 220), random.uniform(ROOM.top + 110, ROOM.top + 200))
+        b.home = V(to) if to is not None else             V(random.uniform(ROOM.left + 220, ROOM.right - 220), random.uniform(ROOM.top + 110, ROOM.top + 200))
         b.pos = V(b.home)
         self.run.fx.burst(b.pos, PINK, 30, 300)
         self.snd(random.choice(["Celestial_Chirp1", "Celestial_Chirp2", "Celestial_Chirp3", "Celestial_Chirp4"]), 0.3)
@@ -900,6 +901,7 @@ class CelestialEngine(AliEngine):
         """DEATH IN BLOOM. - charges for as long as its charge sound, then a massive beam that chases the target
         for as long as its firing sound."""
         tg = self.tgt_pt()
+        self.teleport(ROOM.center)  # she blooms from the middle of the arena
         self.play("FinalSwing", 0.6, then="Idle")
         self.snd("Death_in_Bloom_Charge", 0.2)
         bx, by = self.bpos()
@@ -917,6 +919,7 @@ class CelestialEngine(AliEngine):
             step = min(0.5, self.DIB_FIRE - t)
             yield step
             t += step
+        self.teleport()  # back up to her usual spot
         yield 0.3
 
     def a_DIB_CRUMBLE(self):
@@ -926,6 +929,7 @@ class CelestialEngine(AliEngine):
         """360 DEATH IN BLOOM. - the beam sweeps around her (two full turns over the firing sound); daggers & fall +
         crumbles + a short FUTILE; CEASE after."""
         tg = self.tgt_pt()
+        self.teleport(ROOM.center)  # she blooms from the middle of the arena
         self.snd("Death_in_Bloom_Charge", 0.2)
         bx, by = self.bpos()
         rot = random.choice([-1, 1]) * 2 * TAU / self.DIB_FIRE
@@ -944,6 +948,7 @@ class CelestialEngine(AliEngine):
             step = min(0.5, self.DIB_FIRE - t)
             yield step
             t += step
+        self.teleport()  # back up to her usual spot
         yield from self.cease_on(tg)
 
     def a_MEMORY(self, reps=4):
