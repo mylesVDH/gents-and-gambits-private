@@ -1,5 +1,6 @@
 {
 "  -  Loop {0}": "  -  轮回 {0}",
+" (full)": "（完整版）",
 " (max)": "（上限）",
 " (source)": "（源代码）",
 " (you)": " (你)",
@@ -1175,6 +1176,7 @@
 "Vault guards end subfloors {0}-{1}; Golden Arnoud ends subfloor {2}.": "第 {0}-{1} 小层由金库守卫收尾；第 {2} 小层由黄金 Arnoud 收尾。",
 "Version mismatch - update your game": "版本不匹配 - 请更新游戏",
 "Version {0}": "版本 {0}",
+"Version {0} (full)": "版本 {0}（完整版）",
 "Version {0} (source)": "版本 {0}（源代码）",
 "Version {0} is the newest.": "版本 {0} 已是最新。",
 "Victory": "胜利",

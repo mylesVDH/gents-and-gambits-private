@@ -11,6 +11,7 @@ art (assets/sprites/Void, assets/sprites/Celestial) and sounds (assets/sounds), 
 The exe keeps its save and music cache in %APPDATA%/GentsAndGambits (it takes over a save.json lying next to it on
 its first launch). assets/raw (source pictures) and assets/cache (music made on first launch) are left out.
 """
+import json
 import os
 import shutil
 import subprocess
@@ -23,8 +24,19 @@ NAME = "GentsAndGambits"
 PRIVATE = ("assets/sprites/Void", "assets/sprites/Celestial", "assets/sounds", "assets/music")
 
 
+def write_edition(public):
+    """build/edition.json, bundled as assets/edition.json: tells the exe which edition it is and where it updates."""
+    sys.path.insert(0, ROOT)
+    from game.updater import PUBLIC_REPO, PRIVATE_REPO
+    path = os.path.join(ROOT, "build", "edition.json")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump({"edition": "public" if public else "full", "repo": PUBLIC_REPO if public else PRIVATE_REPO}, f)
+    return path
+
+
 def data(public=True):
-    out = [("game/lang", "assets/lang"), ("assets/icon.png", "assets")]
+    out = [("game/lang", "assets/lang"), ("assets/icon.png", "assets"), (write_edition(public), "assets")]
     sprites = os.path.join(ROOT, "assets", "sprites")
     for name in sorted(os.listdir(sprites)):
         rel = f"assets/sprites/{name}"

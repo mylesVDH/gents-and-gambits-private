@@ -2,7 +2,9 @@
 
 Always the PUBLIC build: it leaves out what is not ours to publish and uses stand-ins (tools/build_exe.py).
 
-    python tools/release.py              build + self-test the exe, update the page, publish the release
+    python tools/release.py              build + self-test the PUBLIC exe, update the page, publish the release
+    python tools/release.py --full       the FULL exe (every file) as a release on the private repo
+                                         (mylesVDH/gents-and-gambits-private, which also holds the source)
     python tools/release.py --no-build   reuse dist/GentsAndGambits.exe
     python tools/release.py --dry-run    only write build/page/README.md, CHANGELOG.md and the release notes
 
@@ -20,7 +22,10 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 from game.changelog import UPDATES  # noqa: E402
-from game.updater import REPO, EXE_NAME  # noqa: E402
+from game.updater import PUBLIC_REPO, PRIVATE_REPO, EXE_NAME  # noqa: E402
+
+FULL = "--full" in sys.argv
+REPO = PRIVATE_REPO if FULL else PUBLIC_REPO
 
 PAGE_DIR = os.path.join(ROOT, "build", "page")
 
@@ -37,6 +42,11 @@ def notes_md(up):
 
 
 def release_notes(up):
+    if FULL:
+        return (f"## {up['title']} (full edition)\n\n{notes_md(up)}\n\n"
+                f"**Full edition, private: every original file included. Don't share this exe outside the repo.**\n"
+                f"It updates itself from this repo when the computer has a GitHub login (the GitHub CLI `gh`); "
+                f"otherwise download new versions here.\n")
     return (f"## {up['title']}\n\n{notes_md(up)}\n\n"
             f"**Download `{EXE_NAME}` below.** Windows may warn that it is from an unknown publisher: "
             f"*More info* -> *Run anyway*. Already playing? The game updates itself (Settings > Game > Updates).\n")
@@ -112,8 +122,8 @@ def main():
     if "--no-build" not in sys.argv:
         sys.path.insert(0, os.path.join(ROOT, "tools"))
         import build_exe
-        exe = build_exe.build(public=True)
-        if not build_exe.check_public(exe):
+        exe = build_exe.build(public=not FULL)
+        if not FULL and not build_exe.check_public(exe):
             raise SystemExit("the exe contains left-out files: not publishing")
         if not build_exe.selftest(exe):
             raise SystemExit("the exe failed its self-test: not publishing")
@@ -121,11 +131,19 @@ def main():
         raise SystemExit(f"no {exe}")
     # the repo (private) and its page
     if gh("repo", "view", REPO, check=False).returncode != 0:
+        if FULL:
+            raise SystemExit(f"{REPO} doesn't exist: create it and push the source first")
         gh("repo", "create", REPO, "--public", "--description",
            "Gents & Gambits: download the game (exe) and read the changelog")
         print(f"created {REPO}")
-    put_file("README.md", files["README.md"], f"Page for {tag}")
-    put_file("CHANGELOG.md", files["CHANGELOG.md"], f"Changelog for {tag}")
+    if FULL:
+        # the private repo is the source tree (its own README); make sure the version is pushed there
+        if gh("api", f"repos/{REPO}/branches", check=False).returncode != 0:
+            raise SystemExit(f"can't read {REPO}")
+        print(f"full edition release on {REPO} (private)")
+    else:
+        put_file("README.md", files["README.md"], f"Page for {tag}")
+        put_file("CHANGELOG.md", files["CHANGELOG.md"], f"Changelog for {tag}")
     # the release with the exe
     notes = os.path.join(PAGE_DIR, "release_notes.md")
     if gh("release", "view", tag, "--repo", REPO, check=False).returncode == 0:

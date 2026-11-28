@@ -1661,11 +1661,11 @@ class SettingsScene(MenuScene):
 
     def draw_updates(self, surf, r):
         """Settings > Game: the version, CHECK FOR UPDATES and the auto-updater switch."""
-        from .updater import UPDATER, open_page, VERSION, FROZEN
+        from .updater import UPDATER, open_page, VERSION, EDITION
         st = self.app.meta.settings
         T.caps(surf, "UPDATES", (r.x, r.y), T.MUTED, 13)
-        T.text(surf, T.body(14), f"Version {VERSION}" + ("" if FROZEN else " (source)"), (r.right, r.y), T.FAINT,
-               "topright")
+        T.text(surf, T.body(14), f"Version {VERSION}" + {"source": " (source)", "full": " (full)"}.get(EDITION, ""),
+               (r.right, r.y), T.FAINT, "topright")
         for i, ln in enumerate(T.wrap(T.body(14), UPDATER.status(), r.width)[:2]):
             T.text(surf, T.body(14), ln, (r.x, r.y + 26 + i * 20), T.TEXT_2)
         b = pygame.Rect(r.x, r.y + 72, 250, 44)

@@ -16,10 +16,24 @@ import threading
 import urllib.error
 import urllib.request
 
-from .settings import FROZEN
+from .settings import FROZEN, ROOT
 from .changelog import UPDATES
 
-REPO = "mylesVDH/gents-and-gambits"
+PUBLIC_REPO = "mylesVDH/gents-and-gambits"
+PRIVATE_REPO = "mylesVDH/gents-and-gambits-private"  # source + every file; the full edition's releases
+
+
+def _edition():
+    """Which build this is: the exe carries assets/edition.json (public: the public page; full: the private repo)."""
+    try:
+        with open(os.path.join(ROOT, "assets", "edition.json"), encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+EDITION = _edition().get("edition", "public" if FROZEN else "source")
+REPO = _edition().get("repo", PUBLIC_REPO)
 PAGE = f"https://github.com/{REPO}/releases/latest"
 API = f"https://api.github.com/repos/{REPO}/releases/latest"
 EXE_NAME = "GentsAndGambits.exe"
