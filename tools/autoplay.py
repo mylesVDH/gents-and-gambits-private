@@ -393,6 +393,16 @@ def coop(n_players, minutes, god, shots, opts=None, label="coop"):
     return True
 
 
+class _As:
+    """The run seen from another local player (for the bots of players 2..n)."""
+
+    def __init__(self, run, player):
+        self._run, self.player = run, player
+
+    def __getattr__(self, k):
+        return getattr(self._run, k)
+
+
 def bosses(n_players):
     ok = True
     for bid in list(C.BOSSES) + ["celestial", "ali_final"]:
@@ -410,6 +420,11 @@ def bosses(n_players):
         others = {i: Bot() for i in range(1, n_players)}
         t_beat = None
         for f in range(3600 * (15 if bid in ("ali_final", "golden") else 6)):
+            for pid, ob in others.items():  # the other players fight too (each with its own bot)
+                q = next((pl for pl in run.players if pl.pid == pid), None)
+                if q is not None:
+                    s.inputs[pid] = ob(_As(run, q), dict(move=V(), aim=V(q.pos), fire=False, pressed=set(),
+                                                         focus=False))
             try:
                 app.step(1 / 60, [])
             except Exception:

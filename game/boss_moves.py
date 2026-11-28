@@ -126,51 +126,57 @@ def beam(run, origin, ang, length, width, dmg, life, tele, color=(255, 60, 90), 
 
 # ======================================================================= MARCEL VAN GINKEL - the bulldozer
 def bulldoze(self, run):
-    for _ in range(self.n(3)):
+    for _ in range(self.n(4)):
         self.vel = V()
         self.state = "windup"
-        for _ in range(7):
-            self.lock_ang = self.aim(0.3, 780)
-            yield 0.08
+        for _ in range(6):
+            self.lock_ang = self.aim(0.35, 900)
+            yield 0.07
         self.state = "charge"
         t = 0
         while t < 1.0:
-            self.vel = vec_from_angle(self.lock_ang, 790)
+            self.vel = vec_from_angle(self.lock_ang, 900)
             if t > 0.1 and near_wall(self):
                 break
             t += 0.02
             yield 0.02
         self.vel = V()
         self.state = "idle"
-        run.fx.add_shake(11)
+        run.fx.add_shake(13)
         run.sound.play("explode", pos=self.pos)
-        self.ring(self.n(12), 200, random.uniform(0, 1))
-        for _ in range(4):  # debris rains down near the impact
-            self.lob_at(self.pos + vec_from_angle(random.uniform(0, TAU), random.uniform(120, 260)), 0.7, 9, split=4,
+        off = random.uniform(0, 1)
+        self.ring(self.n(16), 210, off)
+        for _ in range(6):  # debris rains down near the impact
+            self.lob_at(self.pos + vec_from_angle(random.uniform(0, TAU), random.uniform(120, 300)), 0.7, 9, split=5,
                         color=(130, 100, 70))
-        yield 0.45
+        yield 0.12
+        self.ring(self.n(16), 150, off + TAU / self.n(16) / 2)  # the second ring fills the gaps of the first
+        yield 0.35
 
 
 def quake(self, run):
-    for k in range(self.n(3)):
+    for k in range(self.n(4)):
         self.vel = V()
         self.state = "windup"
-        yield 0.35
+        yield 0.3
         self.state = "idle"
         base = random.uniform(0, TAU)
-        for i in range(6):
-            beam(run, self.pos, base + TAU * i / 6, 900, 18, self.dmg, 0.3, 0.55, (210, 150, 80))
-        run.fx.add_shake(7)
-        run.fx.ring(self.pos, 120, (210, 150, 80), 0.35)
-        yield 0.95
+        for i in range(8):
+            beam(run, self.pos, base + TAU * i / 8, 950, 20, self.dmg, 0.3, 0.55, (210, 150, 80))
+        run.fx.add_shake(8)
+        run.fx.ring(self.pos, 140, (210, 150, 80), 0.35)
+        yield 0.45
+        for i in range(8):  # the aftershock: the cracks in between
+            beam(run, self.pos, base + TAU * (i + 0.5) / 8, 950, 20, self.dmg, 0.3, 0.55, (230, 120, 60))
+        yield 0.75
 
 
 def desk_toss(self, run):
-    for i in range(self.n(4)):
+    for i in range(self.n(6)):
         p = random.choice(targets(run))
-        self.lob_at(p.pos + p.vel * 0.6, 0.9, 18, split=8, color=(120, 84, 58))
+        self.lob_at(p.pos + p.vel * 0.6, 0.85, 18, split=10, color=(120, 84, 58))
         run.sound.play("shoot_heavy", 0.1, self.pos)
-        yield 0.35
+        yield 0.28
 
 
 def roar(self, run):
@@ -183,15 +189,45 @@ def roar(self, run):
             bl.alive = False
     for p in run.alive_players():
         d = p.pos - self.pos
-        if 0 < d.length() < 380:
-            p.vel += d.normalize() * 900
-    run.fx.ring(self.pos, 380, (255, 200, 140), 0.5)
-    run.fx.add_shake(14)
+        if 0 < d.length() < 420:
+            p.vel += d.normalize() * 950
+    run.fx.ring(self.pos, 420, (255, 200, 140), 0.5)
+    run.fx.add_shake(16)
     run.sound.play("boss", pos=self.pos)
-    self.ring(self.n(24), 140)
+    self.ring(self.n(30), 140)
     yield 0.3
-    self.ring(self.n(12), 240, 0.13)
+    self.ring(self.n(18), 240, 0.13)
+    yield 0.3
+    self.ring(self.n(12), 300, 0.31)
     yield 0.4
+
+
+def rampage(self, run):
+    """Marcel loses it: he charges and ricochets off the walls, a shockwave at every hit, aiming each leg at you."""
+    self.vel = V()
+    self.state = "windup"
+    for _ in range(8):
+        self.lock_ang = self.aim(0.2, 950)
+        yield 0.07
+    for k in range(self.n(3) + 1):
+        self.state = "charge"
+        t = 0
+        while t < 1.4:
+            self.vel = vec_from_angle(self.lock_ang, 950)
+            if t > 0.08 and near_wall(self):
+                break
+            t += 0.02
+            yield 0.02
+        self.vel = V()
+        self.state = "windup"
+        run.fx.add_shake(10)
+        run.sound.play("explode", pos=self.pos)
+        self.ring(self.n(10), 190, random.uniform(0, 1))
+        for _ in range(5):  # a short look at where the next leg goes
+            self.lock_ang = self.aim(0.2, 950)
+            yield 0.06
+    self.state = "idle"
+    yield 0.5
 
 
 # ======================================================================= MARIO - the jumping one
@@ -613,11 +649,11 @@ def attack_name(atk):
 
 NAMES = {"midas_touch": "MIDAS TOUCH", "hit_or_stand": "HIT OR STAND", "david_wall": "THE DAVID WALL"}
 # attacks that don't move the boss: in phase 3 one of these can run alongside another attack
-MOVING = {"bulldoze", "stomp_chain", "shell_kick", "pipe_warp", "ground_pound", "swap_dash", "midas_touch",
+MOVING = {"bulldoze", "rampage", "stomp_chain", "shell_kick", "pipe_warp", "ground_pound", "swap_dash", "midas_touch",
           "roar", "clone_army", "hire", "quake", "spiral_arms", "summon_students", "tie_whip"}
 
 
-ATTACKS = dict(bulldoze=bulldoze, quake=quake, desk_toss=desk_toss, roar=roar, stomp_chain=stomp_chain,
+ATTACKS = dict(bulldoze=bulldoze, quake=quake, desk_toss=desk_toss, roar=roar, rampage=rampage, stomp_chain=stomp_chain,
                fireball_bounce=fireball_bounce, coin_rain=coin_rain, shell_kick=shell_kick, pipe_warp=pipe_warp,
                ground_pound=ground_pound, clone_army=clone_army, spiral_arms=spiral_arms, swap_dash=swap_dash,
                david_wall=david_wall, briefcase=briefcase, stock_crash=stock_crash, contract=contract,

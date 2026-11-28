@@ -10,6 +10,8 @@ from . import content as C
 E_BULLET = (255, 60, 110)
 
 
+TEMPO_EXEMPT = ("boss:celestial", "boss:ali_final")
+
 # ---------------------------------------------------------------- resistance
 # Every enemy and boss blocks a share of each hit (RES %). On top of that a boss never loses more than a few percent
 # of its max HP to a single hit, so no build one-shots a boss; damage past that only counts HIT_OVERFLOW.
@@ -210,7 +212,10 @@ class Enemy:
             self.stun_t -= dt
             self.vel *= 0.8
         else:
-            self.think(dt * slow, run)
+            # co-op tempo: enemies and regular bosses act faster with more players (not The Celestial or Ali's
+            # final: their attack timings are choreographed)
+            tempo = run.coop_tempo() if hasattr(run, "coop_tempo") and self.key not in TEMPO_EXEMPT else 1.0
+            self.think(dt * slow * tempo, run)
             self.elite_update(dt, run)
             self.route_around(run)
         self.pos += (self.vel * slow + self.knock) * dt
@@ -607,7 +612,7 @@ class Boss(Enemy):
                                          speed=bd["speed"], dmg=14, height=bd["height"], cost=0, gold=0)
         super().__init__(run, "_boss_" + bid, pos)
         self.hp = self.max_hp = bd["hp"] * run.hp_mult() * (1 + 0.25 * run.loop) * run.coop_boss_scale()
-        self.dmg = 14 * run.dmg_mult()
+        self.dmg = bd.get("dmg", 14) * run.dmg_mult()
         self.radius = bd["height"] * 0.32
         self.spawn_t = 1.2
         self.attacks = list(bd["attacks"])

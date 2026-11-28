@@ -18,8 +18,14 @@ REVIVE_TIME = 2.5
 
 
 def stack_value(n):
-    """What n copies of an item are worth: 1 -> 1, 2 -> 1.75, 3 -> 2.31, 5 -> 3.05, 7 -> 3.47 (max 4)."""
-    return 4 * (1 - 0.75 ** max(0, n))
+    """What n copies of an item are worth: 1 -> 1, 2 -> 1.67, 3 -> 2.11, 5 -> 2.6, 7 -> 2.83 (never more than 3)."""
+    return 3 * (1 - (2 / 3) ** max(0, n))
+
+
+# 3. hard caps: no build goes past these (the pause screen shows "max")
+STAT_CAPS = dict(dmg=2.5, firerate=1.9, crit=0.5, critdmg=2.0, speed=1.45, block=0.3, regen=3.0, shield=60, proj=3,
+                 pierce=3, bounce=3, luck=3, dash=3, homing=1.0)
+DAMAGE_CAP = 2.8  # damage_mult() with gold-based bonuses on top
 
 class Weapon:
     def __init__(self, wid, starter=False):
@@ -199,6 +205,8 @@ class Player:
         if self.slots.get("attack") == "bw_attack":
             s["pierce"] += 1
         s["armor"] = min(0.5, s["armor"])  # was 0.75
+        for k, cap in STAT_CAPS.items():
+            s[k] = min(cap, s[k])
         for k in ("dash", "pierce", "bounce", "proj", "luck"):  # whole numbers
             s[k] = int(s[k] + 1e-6)
         old_max = getattr(self, "max_hp", s["max_hp"])
@@ -219,7 +227,7 @@ class Player:
             m += min(0.6, self.gold / 1000)
         if self.slots.get("attack") == "md_attack":
             m += self.gold / 2500
-        return m
+        return min(DAMAGE_CAP, m)
 
     def speed(self):
         sp = 290 * self.stats["speed"]

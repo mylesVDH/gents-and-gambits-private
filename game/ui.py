@@ -646,11 +646,19 @@ def draw_pause(surf, run, mouse):
     T.box(surf, sr)
     T.caps(surf, "STATS", (sr.x + 18, sr.y + 14), T.MUTED, 13)
     s = p.stats
-    lines = [("Character", p.char["name"]), ("Damage", f"x{p.damage_mult():.2f}"),
-             ("Fire rate", f"x{s['firerate']:.2f}"), ("Crit", f"{s['crit'] * 100:.0f}%"),
-             ("Move speed", f"x{s['speed']:.2f}"), ("Luck", f"{s['luck']}"), ("Armor", f"{s['armor'] * 100:.0f}%"),
-             ("Regen", f"{s['regen']:.1f}/s"), ("Projectiles", f"+{s['proj']}"), ("Pierce", f"+{s['pierce']}"),
-             ("Bounce", f"+{s['bounce']}"), ("Dashes", f"{s['dash']}"),
+    from .player import STAT_CAPS, DAMAGE_CAP
+
+    def mx(k, txt):
+        cap = DAMAGE_CAP if k == "dmg" else STAT_CAPS.get(k)
+        val = p.damage_mult() if k == "dmg" else s.get(k, 0)
+        return txt + " (max)" if cap is not None and val >= cap - 1e-6 else txt
+    lines = [("Character", p.char["name"]), ("Damage", mx("dmg", f"x{p.damage_mult():.2f}")),
+             ("Fire rate", mx("firerate", f"x{s['firerate']:.2f}")), ("Crit", mx("crit", f"{s['crit'] * 100:.0f}%")),
+             ("Move speed", mx("speed", f"x{s['speed']:.2f}")), ("Luck", mx("luck", f"{s['luck']}")),
+             ("Armor", f"{s['armor'] * 100:.0f}%" + (" (max)" if s["armor"] >= 0.5 else "")),
+             ("Regen", mx("regen", f"{s['regen']:.1f}/s")), ("Projectiles", mx("proj", f"+{s['proj']}")),
+             ("Pierce", mx("pierce", f"+{s['pierce']}")), ("Bounce", mx("bounce", f"+{s['bounce']}")),
+             ("Dashes", mx("dash", f"{s['dash']}")),
              ("Kills", str(run.stats["kills"])), ("Rooms", str(run.stats["rooms"])),
              ("Difficulty", f"{run.coef:.2f}")]
     for i, (k, v) in enumerate(lines):

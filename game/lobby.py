@@ -1044,10 +1044,18 @@ class LobbyScene(MenuScene):
         s = self.session
         n = len(s.players)
         slots = MAX_PLAYERS if s.online else 1
-        T.caps(surf, f"SQUAD · {n} / {slots}", (r.x, r.y), T.MUTED, 14)
+        sq = T.caps(surf, f"SQUAD · {n} / {slots}", (r.x, r.y), T.MUTED, 14)
         if s.online:
             ready = sum(1 for p in s.players.values() if p["ready"])
-            T.text(surf, T.body(13), f"{ready} ready", (r.right, r.y + 2), T.MUTED, "topright")
+            rd = T.text(surf, T.body(13), f"{ready} ready", (r.right, r.y + 2), T.MUTED, "topright")
+            if n > 1:  # what co-op adds for this squad
+                from .run import coop_scaling
+                c = coop_scaling(n)
+                txt = (f"Co-op: enemies +{round((c['hp'] - 1) * 100)}% HP, +{round((c['dmg'] - 1) * 100)}% damage, "
+                       f"x{c['count']:g} as many, {round((c['tempo'] - 1) * 100)}% faster · "
+                       f"bosses +{round((c['boss_hp'] - 1) * 100)}% HP")
+                f = T.body(13)
+                T.text(surf, f, T.fit(f, txt, rd.x - sq.right - 40), (sq.right + 20, sq.centery), T.ORANGE, "midleft")
         pings = s.pings()
         speaking = s.voice.speaking_set(list(s.players)) if s.online else set()
         plist = [p for _, p in sorted(s.players.items())]

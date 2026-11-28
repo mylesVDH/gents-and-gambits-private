@@ -19,6 +19,25 @@ EMPTY_INPUT = dict(move=(0, 0), aim=(640, 360), fire=False, pressed=())
 BOSS_RATE = 0.04      # a boss takes at most ~4% of its max HP per second at full value ...
 BOSS_OVERFLOW = 0.15  # ... and only 15% of anything beyond that (The Celestial is exempt)
 FINAL_RATE = 0.022    # Ali's final: slower still, so every one of his five phases gets played
+# Multiplayer scaling, per player beyond the first (2 players = 1x these, 8 players = 7x):
+COOP = dict(hp=0.40,        # enemy HP
+            boss_hp=0.70,   # boss HP (The Celestial and Ali's final too)
+            dmg=0.08,       # enemy and boss damage
+            count=0.50,     # how many enemies a room sends
+            cap=2,          # how many can be alive at once
+            tempo=0.05,     # enemies move, aim and attack faster (at most +35%)
+            elite=0.03)     # chance that an enemy is an elite
+TEMPO_MAX = 1.35
+
+
+def coop_scaling(players):
+    """What co-op adds for this many players (shown in the lobby too)."""
+    n = max(0, players - 1)
+    return dict(hp=1 + COOP["hp"] * n, boss_hp=1 + COOP["boss_hp"] * n, dmg=1 + COOP["dmg"] * n,
+                count=1 + COOP["count"] * n, cap=COOP["cap"] * n, tempo=min(TEMPO_MAX, 1 + COOP["tempo"] * n),
+                elite=COOP["elite"] * n)
+
+
 OVERFLOW_RATE = 0.5   # the overflow can add at most half the rate again (a boss loses <= 6% HP/s, Ali <= 3.3%)
 
 class Run(World):
@@ -106,13 +125,20 @@ class Run(World):
         return self.coef ** 0.92 * self.floor_def.get("hard_hp", 1.0) * (C.HARDER["hp"] if harder else 1.0)
 
     def dmg_mult(self):
-        return (1 + (self.coef - 1) * 0.28) * self.floor_def.get("hard_dmg", 1.0) * C.HARDER["dmg"]
+        return ((1 + (self.coef - 1) * 0.28) * self.floor_def.get("hard_dmg", 1.0) * C.HARDER["dmg"] *
+                self.coop()["dmg"])
+
+    def coop(self):
+        return coop_scaling(len(self.players))
 
     def coop_hp_scale(self):
-        return 1 + 0.35 * (len(self.players) - 1)
+        return self.coop()["hp"]
 
     def coop_boss_scale(self):
-        return 1 + 0.6 * (len(self.players) - 1)
+        return self.coop()["boss_hp"]
+
+    def coop_tempo(self):
+        return self.coop()["tempo"]
 
     def enemy_bullet_speed(self):
         perma = max((p.boon("fr_perma") for p in self.players), default=0)
@@ -354,7 +380,7 @@ class Run(World):
 
     def wave_budget(self):
         b = (5 + self.floor_idx * 3 + self.coef * 2.6) * random.uniform(0.85, 1.15) * C.HARDER["budget"]
-        return b * (1 + 0.45 * (len(self.players) - 1))
+        return b * self.coop()["count"]
 
     def start_trickle(self, room, waves):
         """Enemies no longer come in waves: the room gets the budget of that many waves and spends it bit by bit,
@@ -365,7 +391,7 @@ class Run(World):
         room.waves_left = 1  # still spawning (code that ends a room's spawns sets this to 0)
 
     def alive_cap(self):
-        return 4 + self.floor_idx // 2 + 2 * (len(self.players) - 1) + (2 if self.room.kind == "challenge" else 0)
+        return 4 + self.floor_idx // 2 + self.coop()["cap"] + (2 if self.room.kind == "challenge" else 0)
 
     def update_trickle(self, dt, room, alive):
         room.trickle_t -= dt
@@ -391,7 +417,8 @@ class Run(World):
             budget = self.wave_budget() * budget_mult
         start_budget = budget
         pool = self.floor_def["enemies"]
-        elite_chance = min(0.5, 0.03 + (self.coef - 1) * 0.06 + self.floor_def.get("elite_bonus", 0.0))
+        elite_chance = min(0.5, 0.03 + (self.coef - 1) * 0.06 + self.floor_def.get("elite_bonus", 0.0) +
+                           self.coop()["elite"])
         if room.kind == "challenge":
             elite_chance = min(0.8, elite_chance + 0.35)
         n = 0

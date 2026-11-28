@@ -1,6 +1,10 @@
 """Update log shown on the main menu (newest first). Add an entry at the top for every release."""
 
 UPDATES = [
+    dict(version="0.10", date="2026-11-28", title="Harder Together",
+         notes=["Marcel van Ginkel buffed hard: 2600 HP (was 1600), hits for 20, faster; more and faster charges with a double shockwave, quakes with an aftershock, more desks, a bigger roar, and a new attack: RAMPAGE (he ricochets off the walls)",
+                "Upgrades nerfed again: upgrade values 20% lower, item copies stack to at most 3 copies' worth (was 4), and hard caps: damage x2.5, fire rate x1.9, crit 50%, move speed x1.45, +3 projectiles, pierce and bounce (the pause screen shows when you hit one)",
+                "Co-op scaling: for every extra player enemies get +40% HP and +8% damage, rooms send 50% more of them (2 more at once), they act 5% faster and are 3% more often elite; bosses get +70% HP. The lobby shows what your squad gets"]),
     dict(version="0.9", date="2026-11-28", title="Guns & Languages",
          notes=["The game is now an exe on its own GitHub page, with every version's changes; it checks for updates and updates itself (Settings > Game > Updates)",
                 "CHEATS asks for the code on a keypad that only shows the digit you typed last",

@@ -350,9 +350,9 @@ HARDER = dict(hp=1.4, dmg=1.4, budget=1.2)
 
 # --------------------------------------------------------------------------- bosses
 BOSSES = {
-    "marcel": dict(name="Marcel van Ginkel", sprite="Everyoen/Marcel van Ginkel", hp=1600, height=130,
-                   attacks=["bulldoze", "quake", "desk_toss", "roar"], move="chase", subtitle="the bulldozer", item="tie",
-                   speed=110),
+    "marcel": dict(name="Marcel van Ginkel", sprite="Everyoen/Marcel van Ginkel", hp=2600, height=136, dmg=20,
+                   attacks=["bulldoze", "quake", "desk_toss", "roar", "rampage"], move="chase", subtitle="the bulldozer",
+                   item="tie", speed=135),
     "mario": dict(name="Mario", sprite="Random shit/Mario", hp=620, height=110,
                   attacks=["stomp_chain", "fireball_bounce", "coin_rain"], move="hop", item="mustache", speed=120,
                   partner="davidmario"),
@@ -447,3 +447,13 @@ META_UPGRADES = [
     dict(id="favor", branch="POWER", req="might", name="Divine Favor", desc="+5% rarer upgrades", costs=[20, 45, 80]),
     dict(id="headstart", branch="FORTUNE", req="wallet", name="Head Start", desc="Start with a random item at rank 2", costs=[30, 80]),
 ]
+
+
+# Upgrades nerfed again: every upgrade's value is 20% lower (counts and sizes stay whole numbers; the dash
+# bullet-eraser's radius is left alone). The upgrade cards read these numbers, so they show what you get.
+UPGRADE_POWER = 0.8
+for _bid, _b in BOONS.items():
+    if _bid in ("bw_dash",):
+        continue
+    _v = _b["v"] * UPGRADE_POWER
+    _b["v"] = round(_v, 1) if isinstance(_b["v"], float) else max(1, int(round(_v)))
