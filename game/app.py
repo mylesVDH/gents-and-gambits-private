@@ -17,6 +17,11 @@ class App:
     def __init__(self, meta_path=None):
         pygame.init()
         pygame.display.set_caption(TITLE)
+        try:  # the window / taskbar icon (the exe's own icon is set when it is built)
+            pygame.display.set_icon(pygame.transform.smoothscale(
+                pygame.image.load(os.path.join(ROOT, "assets", "icon.png")), (64, 64)))
+        except (pygame.error, FileNotFoundError):
+            pass
         self.meta = Meta(meta_path) if meta_path else Meta()
         flags = pygame.SCALED | pygame.RESIZABLE
         if self.meta.settings.get("fullscreen"):

@@ -16,30 +16,15 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 NAME = "GentsAndGambits"
 # (source folder, folder inside the exe); game/lang goes to assets/lang: a game/ data folder would hide the code
 DATA = [("assets/sprites", "assets/sprites"), ("assets/sounds", "assets/sounds"), ("assets/music", "assets/music"),
-        ("game/lang", "assets/lang")]
+        ("game/lang", "assets/lang"), ("assets/icon.png", "assets")]
 
 
 def make_icon(path):
-    """The app icon: a gold G& on the game's violet black (drawn, no photos)."""
-    os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
-    import pygame
-    pygame.init()
-    s = pygame.Surface((256, 256), pygame.SRCALPHA)
-    pygame.draw.rect(s, (14, 10, 20), s.get_rect(), border_radius=44)
-    pygame.draw.rect(s, (255, 212, 90), s.get_rect().inflate(-14, -14), 8, border_radius=38)
-    font_path = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts", "bahnschrift.ttf")
-    f = pygame.font.Font(font_path if os.path.exists(font_path) else None, 150)
-    f.set_bold(True)
-    img = f.render("G&", True, (255, 212, 90))
-    s.blit(img, img.get_rect(center=(128, 134)))
-    png = path[:-4] + ".png"
-    pygame.image.save(s, png)
-    try:  # PIL writes .ico; PyInstaller can also convert a .png itself if Pillow is around
-        from PIL import Image
-        Image.open(png).save(path, sizes=[(256, 256), (64, 64), (48, 48), (32, 32), (16, 16)])
-        return path
-    except ImportError:
-        return png
+    """The exe's icon, from assets/icon.png (the G & G cover), in every size Windows asks for."""
+    from PIL import Image
+    Image.open(os.path.join(ROOT, "assets", "icon.png")).convert("RGBA").save(
+        path, sizes=[(256, 256), (128, 128), (64, 64), (48, 48), (32, 32), (24, 24), (16, 16)])
+    return path
 
 
 def build():
