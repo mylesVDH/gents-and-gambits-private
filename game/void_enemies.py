@@ -381,7 +381,8 @@ GUARD_CFG = {
                      move=["void/Patch5_Guardian_Move", "void/Patch5_Guardian_Move_2"],
                      warn="void/Guardian_Indicator", shoot=["void/Patch5_Guardian_Shoot"],
                      idle_anim="GuardianIdle", fire_anim="GuardianFire"),
-    "vbguardian": dict(count=4, count_x=4, speed=540, speed_x=660, speed_easy=300, idle=(1.0, 1.5),
+    "vbguardian": dict(count=4, count_x=4, speed=340, speed_x=420, speed_easy=250, idle=(1.0, 1.5),
+                       aim_err=0.22, lead=0.5, scatter=0.07, burst_at=(0.3, 0.6), reach=1100,
                        idle_x=(0.7, 1.0), prep=0.45, prep_x=0.35, gap=0.12, gap_x=0.09, size=14, color=VBG_PURPLE,
                        beams=4, move=["void/Patch5_VoidboundGuardianMove1", "void/Patch5_VoidboundGuardianMove2"],
                        warn="void/Patch5_VoidboundGuardian_Warning",
@@ -431,6 +432,8 @@ def ai_guardian(self, dt, run):
         self.vel = V()
         if self.st <= 0:
             self.state, self.st = "prep", cfg["prep_x"] if ex else cfg["prep"]
+            ae = cfg.get("aim_err", 0.0)
+            self.aim_err = random.uniform(-ae, ae)  # Voidbound: a sloppier aim, fixed for this volley
             self.guard_aim(run)
             run.sound.play(cfg["warn"], 0.1, self.pos)
     elif self.state == "prep":
@@ -446,24 +449,31 @@ def ai_guardian(self, dt, run):
             self.volley -= 1
             self.st = cfg["gap_x"] if ex else cfg["gap"]
             from .entities import Bullet
-            b = Bullet(V(self.pos), vec_from_angle(self.lock_ang, speed * run.enemy_bullet_speed()),
+            sc = cfg.get("scatter", 0.0)
+            ang = self.lock_ang + random.uniform(-sc, sc)
+            reach = cfg.get("reach", 1500)
+            b = Bullet(V(self.pos), vec_from_angle(ang, speed * run.enemy_bullet_speed()),
                        dmg(run, "vbguardian" if cfg["beams"] else "guardian"), "enemy",
-                       cfg["color"], cfg["size"], 1100 if cfg["beams"] else 1500)
+                       cfg["color"], cfg["size"], reach)
             run.bullets.append(b)
-            if cfg["beams"]:
-                self.shots.append(b)
+            if cfg["beams"]:  # it bursts 30-60% of the way along its travel (or earlier, if it hits something)
+                lo, hi = cfg["burst_at"]
+                self.shots.append((b, V(self.pos), reach * random.uniform(lo, hi)))
         if self.volley <= 0 and self.st <= 0:
             self.state, self.st = "idle", random.uniform(*(cfg["idle_x"] if ex else cfg["idle"]))
 
 
 def vbg_burst(self, run):
-    """Voidbound Guardian: each bullet that stops (wall, desk, player or end of range) bursts into a star of
-    telegraphed beams: 2 lines (+) on Easy, 4 (8-pointed star) normally, 6 on D Mode."""
+    """Voidbound Guardian: each bullet bursts 30-60% of the way along its travel (or where it hits a wall, desk
+    or player) into a star of telegraphed beams: 2 lines (+) on Easy, 4 (8-pointed star) normally, 6 on D Mode."""
     from .entities import Beam
     keep = []
-    for b in getattr(self, "shots", []):
+    for shot in getattr(self, "shots", []):
+        b, start, burst_d = shot
+        if b.alive and b.pos.distance_to(start) >= burst_d:
+            b.alive = False
         if b.alive:
-            keep.append(b)
+            keep.append(shot)
             continue
         diff = getattr(run, "difficulty", 1)
         lines = 2 if diff == 0 else (6 if extreme(run) else 4)
@@ -483,10 +493,11 @@ def guard_aim(self, run):
     p = run.target_player(self.pos)
     if p is None:
         return
-    sp = _gcfg(self, run)[2] * run.enemy_bullet_speed()
+    cfg, ex, sp = _gcfg(self, run)
+    sp *= run.enemy_bullet_speed()
     t = self.pos.distance_to(p.pos) / max(1.0, sp)
-    tgt = p.pos + p.vel * min(1.0, t)
-    self.lock_ang = math.atan2(tgt.y - self.pos.y, tgt.x - self.pos.x)
+    tgt = p.pos + p.vel * min(1.0, t) * cfg.get("lead", 1.0)
+    self.lock_ang = math.atan2(tgt.y - self.pos.y, tgt.x - self.pos.x) + getattr(self, "aim_err", 0.0)
     self.jump_to = self.pos + vec_from_angle(self.lock_ang, 700)
 
 
