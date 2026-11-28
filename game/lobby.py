@@ -1338,7 +1338,10 @@ AI_DESC = {"chaser": "Runs straight at you.", "brute": "Slow tank that charges a
            "baby": "Locks on (dashed line), then dashes straight at you. Touching it kills.",
            "icbm": "Its circle follows you, then it falls and explodes. Stay out of the blast.",
            "mart": "Floats slowly after you, kills on touch. Two Marts merge into a bigger, faster one.",
-           "guardian": "Dashes near you, then fires a volley along a shown path. Its bullets kill."}
+           "guardian": "Dashes near you, then fires a volley along a shown path. Its bullets kill.",
+           "vbaby": "Voidbound. Dashes more often and much farther; its line fades fast. Touching it kills.",
+           "vbicbm": "Voidbound. Lurks over you, then dives into a pattern of delayed blasts around you.",
+           "vbguardian": "Voidbound. Faster, bigger volleys whose bullets burst into beams where they stop."}
 
 
 class IndexScene(MenuScene):

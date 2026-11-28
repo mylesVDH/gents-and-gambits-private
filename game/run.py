@@ -345,7 +345,7 @@ class Run(World):
                        and alive_of.get(e, 0) < C.ENEMIES[e].get("cap", 99) * coop_cap]
             if not choices:
                 break
-            eid = random.choice(choices)
+            eid = random.choices(choices, weights=[C.ENEMIES[e].get("weight", 1.0) for e in choices])[0]
             cost = C.ENEMIES[eid]["cost"]
             elite = None
             alive_of[eid] = alive_of.get(eid, 0) + 1

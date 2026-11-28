@@ -13,6 +13,7 @@ UPDATES = [
                 "New Void enemies from NULLSCAPE: Baby, ICBM, Mart and Guardian (lethal on touch / in the blast)",
                 "Operator: on The Void a face appears at the left of your screen. Let go of everything or die",
                 "Scrapmaw: a train blitzes across Void rooms, then fires a row of lasers",
+                "Rare Voidbound variants: Voidbound Baby, Voidbound ICBM, Voidbound Guardian",
                 "Cheat menu: enemy tester (pick any enemy, fight it alone in a sealed room)",
                 "New screens: Play Solo, Join Game, Settings, Enemy Index, Trophies",
                 "Essence upgrades are now a tree (Power / Survival / Fortune)",

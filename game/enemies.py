@@ -172,7 +172,7 @@ class Enemy:
                         p.gold = max(0, p.gold - 3)
 
     def contact_enabled(self):
-        if self.ai in ("icbm", "guardian"):
+        if self.ai in _NO_CONTACT_AI:
             return False  # they only hurt through their blast / bullets
         return self.state != "air" and self.alpha > 120
 
@@ -797,6 +797,7 @@ for _name, _fn in _VE.AI.items():
 for _name, _fn in _VE.METHODS.items():
     setattr(Enemy, _name, _fn)
 _PHASE_AI = _VE.PHASE
+_NO_CONTACT_AI = _VE.NO_CONTACT
 
 from .boss_moves import ATTACKS as _ATTACKS  # noqa: E402
 for _name, _fn in _ATTACKS.items():
