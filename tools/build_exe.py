@@ -4,7 +4,7 @@
     python tools/build_exe.py --full     build with everything, for playing privately (never publish this one)
     python tools/build_exe.py --test     ... then start the exe for a few seconds to see that it runs
 
-The public exe leaves out what is not ours to publish (README, "Music note"): NULLSCAPE's Void creature and Celestial
+The public exe leaves out what is not ours to publish (third-party files, fine for private play only): NULLSCAPE's Void creature and Celestial
 art (assets/sprites/Void, assets/sprites/Celestial) and sounds (assets/sounds), and the two copyrighted songs
 (assets/music). The game draws and synthesizes stand-ins for them (game/standins.py) and composes its own music.
 

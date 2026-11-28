@@ -1,7 +1,7 @@
 """Stand-ins drawn in code for the art and sounds that are not ours to publish.
 
 The public build leaves out NULLSCAPE's Void creature and Celestial art and sounds and two copyrighted songs
-(see README, "Music note"). Every loader falls back to this module when a file is missing, so the public exe shows
+(third-party: fine to play privately, not ours to distribute). Every loader falls back to this module when a file is missing, so the public exe shows
 original drawings instead: the Void's creatures (Baby, ICBM, Mart, Guardian and their Voidbound forms, the Operator,
 Scrapmaw), The Celestial (a winged figure of light, with a frame set for every animation she plays), her portrait,
 sky and stars, and synthesized sounds named after what they are (charge, fire, impact, beam, talk...).
