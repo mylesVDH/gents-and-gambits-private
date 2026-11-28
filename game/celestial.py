@@ -962,17 +962,19 @@ class CelestialEngine(AliEngine):
             yield from self.fall_on(h, final=False, count=1)
 
     def bitter_on(self, h):
-        """BITTER. - + then * then snowflake formations around you, rotating before they fire."""
+        """BITTER. - + then * then snowflake formations around you. Like the cutters, each spins fast, slows down
+        and stops, then fires; they alternate direction, with a breather between them."""
+        spin = random.choice([-1, 1])
         for n in (4, 5, 6):
             x, y = self.lead(h, 0.25)
             base = random.uniform(0, math.pi)
-            rot = random.choice([-1.1, 1.1])
             for i in range(n):
-                self.ray_px(x, y, base + i * math.pi / n, 24, 1.0, 0.28, "p", rot=rot, fz=1)
+                self.ray_px(x, y, base + i * math.pi / n, 24, 1.1, 0.28, "p", rot=5.5 * spin, ease=1)
             self.snd("Bitter_Charge", 0.2)
-            yield 1.0
+            yield 1.1
             self.snd("Bitter_Shoot", 0.2)
-            yield 0.35
+            spin = -spin
+            yield 0.5
 
     def cease_on(self, h):
         """CEASE. - lines thrown across the path you are moving along + a circle on you; all fire at once."""
