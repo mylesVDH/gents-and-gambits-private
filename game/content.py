@@ -402,12 +402,12 @@ DIFF_LABELS = [(1.0, "CHILL", (120, 220, 140)), (1.6, "WARM", (190, 220, 100)), 
 
 # --------------------------------------------------------------------------- meta (the mirror)
 META_UPGRADES = [
-    dict(id="vitality", name="Vitality", desc="+5 max HP", costs=[10, 20, 35, 50, 70]),
-    dict(id="might", name="Might", desc="+3% damage", costs=[15, 30, 45, 65, 90]),
-    dict(id="swift", name="Swiftness", desc="+1 dash charge at rank 2", costs=[40, 90]),
-    dict(id="defiance", name="Defiance", desc="+1 Death Defiance at rank 2", costs=[50, 110]),
-    dict(id="wallet", name="Allowance", desc="+10 starting gold", costs=[10, 25, 45]),
-    dict(id="blanks", name="Panic Button", desc="+1 blank per floor at rank 2", costs=[25, 60]),
-    dict(id="favor", name="Divine Favor", desc="+5% rarer upgrades", costs=[20, 45, 80]),
-    dict(id="headstart", name="Head Start", desc="Start with a random item at rank 2", costs=[30, 80]),
+    dict(id="vitality", branch="SURVIVAL", name="Vitality", desc="+5 max HP", costs=[10, 20, 35, 50, 70]),
+    dict(id="might", branch="POWER", name="Might", desc="+3% damage", costs=[15, 30, 45, 65, 90]),
+    dict(id="swift", branch="SURVIVAL", req="vitality", name="Swiftness", desc="+1 dash charge at rank 2", costs=[40, 90]),
+    dict(id="defiance", branch="SURVIVAL", req="vitality", name="Defiance", desc="+1 Death Defiance at rank 2", costs=[50, 110]),
+    dict(id="wallet", branch="FORTUNE", name="Allowance", desc="+10 starting gold", costs=[10, 25, 45]),
+    dict(id="blanks", branch="FORTUNE", req="wallet", name="Panic Button", desc="+1 blank per floor at rank 2", costs=[25, 60]),
+    dict(id="favor", branch="POWER", req="might", name="Divine Favor", desc="+5% rarer upgrades", costs=[20, 45, 80]),
+    dict(id="headstart", branch="FORTUNE", req="wallet", name="Head Start", desc="Start with a random item at rank 2", costs=[30, 80]),
 ]

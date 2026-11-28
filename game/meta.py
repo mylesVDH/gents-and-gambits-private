@@ -6,6 +6,7 @@ from . import content as C
 
 DEFAULT_SETTINGS = dict(
     name="Player",
+    recent_hosts=[],
     master=0.8, music=0.55, sfx=0.8, voice=1.0,
     voice_mode="ptt",        # "open" | "ptt" | "off"
     ptt_key="v",
@@ -86,6 +87,9 @@ class Meta:
         return up["costs"][rank]
 
     def buy_upgrade(self, uid):
+        up = next((u for u in C.META_UPGRADES if u["id"] == uid), None)
+        if up is not None and up.get("req") and self.upgrades.get(up["req"], 0) < 1:
+            return False  # tree: needs rank 1 of the branch's first upgrade
         cost = self.upgrade_cost(uid)
         if cost is None or self.essence < cost:
             return False
