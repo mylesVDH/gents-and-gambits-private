@@ -933,6 +933,8 @@ class Run(World):
 
         for p in self.players:
             p.update(dt, self, inputs.get(p.pid, EMPTY_INPUT))
+        from .void_enemies import operator_update
+        operator_update(self, dt, inputs)
         if self.final is not None:
             self.final.update(dt, inputs)
             if self.over:

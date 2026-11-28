@@ -109,6 +109,7 @@ def me_snapshot(p):
                     for w in p.weapons],
         "toasts": p.toasts, "itoast": p.item_toast, "flash": p.screen_flash, "boon": p.boon_choice,
         "hs": p.hit_shield,
+        "op": [getattr(p, "op_state", ""), round(getattr(p, "op_t", 0.0), 2), bool(getattr(p, "op_move", False))],
     }
 
 
@@ -387,6 +388,7 @@ class ClientWorld(World):
         v.toasts, v.item_toast, v.screen_flash = me["toasts"], me["itoast"], me["flash"]
         v.boon_choice = me["boon"]
         v.hit_shield = me.get("hs", 0)
+        v.op_state, v.op_t, v.op_move = me.get("op", ["", 0.0, False])
 
     # --------------------------------------------------------------- update
     def update(self, dt, inp):

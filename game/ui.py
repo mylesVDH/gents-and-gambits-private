@@ -229,6 +229,8 @@ def draw_hud(surf, run):
         draw_minimap(surf, run, mm, small=True)
         T.key_badge(surf, (mm.right - 12, mm.bottom - 12), "M", T.GOLD, 18)
 
+    from .void_enemies import draw_operator
+    draw_operator(surf, p)
     top = _hp_block(surf, run, p)
     _abilities(surf, run, p, top)
     _weapon_block(surf, run, p)

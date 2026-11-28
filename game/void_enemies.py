@@ -1,4 +1,5 @@
-"""The Void's own enemies, modelled on NULLSCAPE (see the NULLSCAPE wiki pages for Baby, ICBM and Mart).
+"""The Void's own enemies, modelled on NULLSCAPE (see the NULLSCAPE wiki pages for Baby, ICBM, Mart,
+Guardian and Operator).
 
 All three kill on touch / in their blast, like in NULLSCAPE. Celestial shields, dash i-frames, invulnerability and
 Death Defiance still save you. Unlike NULLSCAPE they can be shot, since a room only clears when its enemies die.
@@ -341,8 +342,209 @@ def draw_mart(self, surf, off, assets):
         pygame.draw.circle(surf, (120, 200, 255), (int(x), int(y)), int(self.radius + 10), 2)  # kill range bubble
     _hp_bar(self, surf, x, r.top + size * 0.15)
 
+# =============================================================================== Guardian
+GUARD_PINK = (255, 90, 170)
 
-AI = {"baby": ai_baby, "icbm": ai_icbm, "mart": ai_mart}
-METHODS = {"baby_lock": baby_lock, "icbm_follow": icbm_follow, "icbm_blast": icbm_blast}
-DRAW = {"baby": draw_baby, "icbm": draw_icbm, "mart": draw_mart}
-PHASE = ("baby", "icbm", "mart")  # pass through desks and walls of debris
+
+def ai_guardian(self, dt, run):
+    """Guardian: every few seconds it dashes close to the nearest player (gear sound), shows a pink spark
+    (indicator sound), predicts where you will be and fires a volley along a shown path. Only its bullets kill;
+    walls stop them. D Mode: quicker, 4 faster bullets instead of 3."""
+    ex = extreme(run)
+    if not hasattr(self, "volley"):
+        self.volley = 0
+        self.jump_to = V(self.pos)
+        self.state, self.st = "idle", random.uniform(0.6, 1.6)
+    self.st -= dt
+    if self.state == "idle":
+        self.vel *= 0.9
+        if self.st <= 0:
+            p = run.target_player(self.pos)
+            if p is None:
+                self.st = 1.0
+                return
+            spot = p.pos + vec_from_angle(random.uniform(0, math.tau), random.uniform(200, 260))
+            spot.x = max(ROOM.left + 40, min(ROOM.right - 40, spot.x))
+            spot.y = max(ROOM.top + 40, min(ROOM.bottom - 40, spot.y))
+            self.move_from, self.move_to = V(self.pos), spot
+            self.state, self.st = "move", 0.45
+            run.sound.play(random.choice(["void/Patch5_Guardian_Move", "void/Patch5_Guardian_Move_2"]), 0.1,
+                           self.pos)
+    elif self.state == "move":
+        k = 1 - max(0.0, self.st) / 0.45
+        self.pos = self.move_from + (self.move_to - self.move_from) * (1 - (1 - k) ** 2)
+        self.vel = V()
+        if self.st <= 0:
+            self.state, self.st = "prep", 0.4 if ex else 0.6
+            self.guard_aim(run)
+            run.sound.play("void/Guardian_Indicator", 0.1, self.pos)
+    elif self.state == "prep":
+        self.vel = V()
+        self.guard_aim(run)
+        if self.st <= 0:
+            self.state, self.st = "fire", 0.0
+            self.volley = 4 if ex else 3
+            run.sound.play("void/Patch5_Guardian_Shoot", 0.1, self.pos)
+    elif self.state == "fire":
+        self.vel = V()
+        if self.st <= 0 and self.volley > 0:
+            self.volley -= 1
+            self.st = 0.1 if ex else 0.14
+            sp = 560 if ex else 430
+            from .entities import Bullet
+            b = Bullet(V(self.pos), vec_from_angle(self.lock_ang, sp * run.enemy_bullet_speed()), LETHAL, "enemy",
+                       GUARD_PINK, 9, 1500)
+            run.bullets.append(b)
+        if self.volley <= 0 and self.st <= 0:
+            self.state, self.st = "idle", random.uniform(1.0, 1.6) if ex else random.uniform(1.6, 2.4)
+
+
+def guard_aim(self, run):
+    """Aim where the nearest player will be when the volley gets there."""
+    p = run.target_player(self.pos)
+    if p is None:
+        return
+    sp = (560 if extreme(run) else 430) * run.enemy_bullet_speed()
+    t = self.pos.distance_to(p.pos) / max(1.0, sp)
+    tgt = p.pos + p.vel * min(1.0, t)
+    self.lock_ang = math.atan2(tgt.y - self.pos.y, tgt.x - self.pos.x)
+    self.jump_to = self.pos + vec_from_angle(self.lock_ang, 700)
+
+
+def draw_guardian(self, surf, off, assets):
+    t = getattr(self, "t", pygame.time.get_ticks() / 1000)
+    x, y = self.pos.x + off[0], self.pos.y + off[1] + math.sin(t * 2.0) * 5
+    size = int(self.height * 1.35)
+    firing = self.state in ("prep", "fire")
+    if firing:  # the volley's path
+        a = (self.pos.x + off[0], self.pos.y + off[1])
+        b = (self.jump_to.x + off[0], self.jump_to.y + off[1])
+        col = GUARD_PINK if int(pygame.time.get_ticks() / 80) % 2 else (255, 200, 230)
+        _dashed(surf, col, a, b, 10, 8, 2)
+    img = frame_at("GuardianFire" if firing else "GuardianIdle", size, t)
+    if self.flash > 0:
+        img = img.copy()
+        img.fill((255, 255, 255, 0), special_flags=pygame.BLEND_RGBA_MAX)
+    sh = self.radius * 1.8
+    pygame.draw.ellipse(surf, (0, 0, 0), (x - sh / 2, y + size * 0.35, sh, sh * 0.28))
+    r = img.get_rect(center=(x, y))
+    surf.blit(img, r)
+    if self.state == "prep":  # the pink spark
+        k = 0.5 + 0.5 * math.sin(t * 30)
+        sx, sy = x + math.cos(self.lock_ang) * 26, y + math.sin(self.lock_ang) * 26
+        for i in range(4):
+            ang = i * math.pi / 4 + t * 6
+            d = 8 + 10 * k
+            pygame.draw.line(surf, (255, 220, 240), (sx - math.cos(ang) * d, sy - math.sin(ang) * d),
+                             (sx + math.cos(ang) * d, sy + math.sin(ang) * d), 2)
+        pygame.draw.circle(surf, GUARD_PINK, (int(sx), int(sy)), 5)
+    _hp_bar(self, surf, x, r.top + size * 0.1)
+
+
+# =============================================================================== Operator
+OP_WINDOW = 2.5      # stand still (no inputs) for a moment within this time, or it kills you
+OP_STILL = 0.25      # how long counts as "still"
+OP_STATES = ("watch", "kill", "ok")
+
+
+def operator_update(run, dt, inputs):
+    """Operator (per player, on The Void): a traffic-light face at the left of your screen. Let go of every key
+    (no moving, shooting or abilities) for a moment before its time runs out, or it kills you. Host side."""
+    if run.floor_def.get("style") != "void" or run.final is not None or getattr(run.room, "kind", "") == "final":
+        return
+    for p in run.players:
+        if not hasattr(p, "op_cd"):
+            p.op_state, p.op_t, p.op_cd, p.op_still, p.op_move = "", 0.0, random.uniform(12, 22), 0.0, False
+        if p.dead or p.downed:
+            if p.op_state == "watch":
+                p.op_state, p.op_t = "", 0.0
+            continue
+        if p.op_state == "":
+            busy = p.boon_choice or not run.room.started or run.room.cleared
+            if not busy:
+                p.op_cd -= dt
+            if p.op_cd <= 0:
+                p.op_state, p.op_t, p.op_still = "watch", 0.0, 0.0
+                run.sound.play("void/Operator_Spawn", 0.2)
+        elif p.op_state == "watch":
+            inp = inputs.get(p.pid) or {}
+            mv = inp.get("move")
+            pressed = inp.get("pressed") or ()
+            mlen = math.hypot(mv[0], mv[1]) if mv is not None and len(mv) >= 2 else 0.0
+            moving = bool(mlen > 0.01 or inp.get("fire") or
+                          any(k in pressed for k in ("dash", "special", "active", "blank", "strike")))
+            p.op_move = moving
+            p.op_t += dt
+            if p.op_t > 0.35 and abs(p.op_t - 0.35) < dt:
+                run.sound.play("void/Operator_Ticking", 0.2)
+            p.op_still = 0.0 if moving else p.op_still + dt
+            if p.op_still >= OP_STILL and p.op_t > 0.15:
+                p.op_state, p.op_t = "ok", 0.0
+                p.op_cd = random.uniform(20, 32) if extreme(run) else random.uniform(28, 45)
+                run.sound.play("void/Operator_Success", 0.2)
+            elif p.op_t >= OP_WINDOW:
+                p.op_state, p.op_t = "kill", 0.0
+                p.op_cd = random.uniform(20, 32) if extreme(run) else random.uniform(28, 45)
+                run.sound.play("void/Operator_Fail", 0.2)
+                lethal(run, p)
+        else:  # "ok" / "kill": a short goodbye, then hidden until next time
+            p.op_t += dt
+            if p.op_t > (0.5 if p.op_state == "ok" else 0.9):
+                p.op_state, p.op_t = "", 0.0
+
+
+_OP_IMG = {}
+
+
+def _op_image(name, h):
+    key = (name, h)
+    if key not in _OP_IMG:
+        try:
+            im = pygame.image.load(os.path.join(_VOID, name + ".png")).convert_alpha()
+            w = int(im.get_width() * h / im.get_height())
+            _OP_IMG[key] = pygame.transform.smoothscale(im, (w, h))
+        except (OSError, pygame.error):
+            s = pygame.Surface((h // 2, h), pygame.SRCALPHA)
+            pygame.draw.rect(s, (60, 60, 90), s.get_rect())
+            _OP_IMG[key] = s
+    return _OP_IMG[key]
+
+
+def draw_operator(surf, p):
+    """HUD: Operator at the left edge of the screen."""
+    st = getattr(p, "op_state", "")
+    if st not in OP_STATES:
+        return
+    t = getattr(p, "op_t", 0.0)
+    if st == "watch":
+        name = "Operator_Danger" if t > OP_WINDOW - 0.7 else ("Operator_Waiting" if getattr(p, "op_move", False)
+                                                             else "Operator_Idle")
+        slide = min(1.0, t / 0.2)
+        alpha = 255
+    elif st == "kill":
+        name, slide, alpha = "Operator_Killing", 1.0, 255
+    else:
+        name, slide, alpha = "Operator_Idle", 1.0, int(255 * max(0.0, 1 - t / 0.5))
+    img = _op_image(name, 210)
+    x = int(-img.get_width() + (img.get_width() + 18) * slide)
+    y = 210
+    if st == "watch" and t > OP_WINDOW - 0.7:
+        x += random.randint(-2, 2)
+    if alpha < 255:
+        img = img.copy()
+        img.set_alpha(alpha)
+    surf.blit(img, (x, y))
+    if st == "watch":
+        from . import theme as T
+        left = max(0.0, OP_WINDOW - t)
+        T.text(surf, T.display(15), "LET GO OF EVERYTHING", (max(10, x + 6), y + img.get_height() + 8),
+               (255, 230, 120) if getattr(p, "op_move", False) else (150, 255, 170), "topleft")
+        T.meter(surf, (x + 10, y + img.get_height() + 30, img.get_width() - 20, 6), left / OP_WINDOW,
+                (255, 110, 122) if left < 0.8 else (255, 212, 90), (14, 10, 20), (58, 47, 74), 0)
+
+
+AI = {"baby": ai_baby, "icbm": ai_icbm, "mart": ai_mart, "guardian": ai_guardian}
+METHODS = {"baby_lock": baby_lock, "icbm_follow": icbm_follow, "icbm_blast": icbm_blast, "guard_aim": guard_aim}
+DRAW = {"baby": draw_baby, "icbm": draw_icbm, "mart": draw_mart, "guardian": draw_guardian}
+PHASE = ("baby", "icbm", "mart", "guardian")  # pass through desks and walls of debris
+NO_CONTACT = ("icbm", "guardian")  # only their blast / bullets hurt

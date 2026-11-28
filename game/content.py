@@ -316,6 +316,8 @@ ENEMIES = {
                  no_elite=True),
     "mart": dict(sprite="Void/Mart", name="Mart", ai="mart", hp=50, speed=115, dmg=99999, height=62, cost=4, cap=3,
                  no_elite=True),
+    "guardian": dict(sprite="Void/Guardian", name="Guardian", ai="guardian", hp=70, speed=0, dmg=0, height=80, cost=6,
+                     cap=2, no_elite=True),
 }
 
 # --------------------------------------------------------------------------- bosses
@@ -367,7 +369,7 @@ FLOORS = [
     # Inspired by NULLSCAPE. Sub 3 boss is always THE CELESTIAL (game/celestial.py); subs 1-2 bosses and the
     # enemies are placeholders until the real Void roster is designed.
     dict(name="The Void", music="void", rooms=14, style="void", floor=(16, 8, 26), floor2=(22, 12, 34), wall=(10, 4, 18),
-         enemies=["baby", "icbm", "mart"],  # NULLSCAPE's enemies (game/void_enemies.py); more to come
+         enemies=["baby", "icbm", "mart", "guardian"],  # NULLSCAPE's enemies (+ Operator, a per-player event) (game/void_enemies.py); more to come
          bosses=["arnoud", "maikel", "blaas"]),
     dict(name="The Golden Vault", music="floor3", rooms=15, floor=(70, 60, 36), floor2=(78, 67, 40), wall=(150, 120, 50),
          enemies=["trash", "lighthouse", "esvandavid", "catboy", "zwarte", "elven", "bluestreur", "backpack",

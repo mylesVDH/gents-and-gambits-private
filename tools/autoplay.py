@@ -137,6 +137,8 @@ class Bot:
         aim = V(p.pos.x + 100, p.pos.y)
         fire = False
         downed = [q for q in w.players if q.downed and q is not p]
+        if getattr(p, "op_state", "") == "watch" and getattr(p, "op_t", 0) > 0.3:
+            return dict(inp, move=V(), fire=False, pressed=set())
         pylon = next((it for it in w.room.interactables if getattr(it, "surv", 0) and not getattr(it, "done", 0)),
                      None)
         if pylon is not None:

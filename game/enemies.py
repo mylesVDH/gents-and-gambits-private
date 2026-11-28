@@ -158,7 +158,7 @@ class Enemy:
             self.elite_update(dt, run)
         self.pos += (self.vel * slow + self.knock) * dt
         self.knock *= max(0.0, 1 - 9 * dt)
-        if self.ai != "ghost" and self.ai not in ("baby", "icbm", "mart") and not self.boss:
+        if self.ai != "ghost" and self.ai not in _PHASE_AI and not self.boss:
             for o in run.room.obstacles:
                 circle_rect_resolve(self.pos, self.radius * 0.8, o)
         keep_in_room(self.pos, self.radius * 0.8)
@@ -172,8 +172,8 @@ class Enemy:
                         p.gold = max(0, p.gold - 3)
 
     def contact_enabled(self):
-        if self.ai == "icbm":
-            return False  # it only hurts through its blast
+        if self.ai in ("icbm", "guardian"):
+            return False  # they only hurt through their blast / bullets
         return self.state != "air" and self.alpha > 120
 
     def elite_update(self, dt, run):
@@ -796,6 +796,7 @@ for _name, _fn in _VE.AI.items():
     setattr(Enemy, "ai_" + _name, _fn)
 for _name, _fn in _VE.METHODS.items():
     setattr(Enemy, _name, _fn)
+_PHASE_AI = _VE.PHASE
 
 from .boss_moves import ATTACKS as _ATTACKS  # noqa: E402
 for _name, _fn in _ATTACKS.items():

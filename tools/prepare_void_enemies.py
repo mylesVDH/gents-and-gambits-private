@@ -2,7 +2,7 @@
 
     python tools/prepare_void_enemies.py [downloads_dir]
 
-Reads <downloads>/Baby, <downloads>/ICBM and <downloads>/mart. GIFs become horizontal frame strips in
+Reads <downloads>/Baby, ICBM, mart, Guardian and operator. GIFs become horizontal frame strips in
 assets/sprites/Void/<Name>.png (160x160 frames) plus frames.json (frame counts + per-frame durations) and a still
 <Enemy>.png for menus; sounds are copied to assets/sounds/void/.
 """
@@ -21,10 +21,17 @@ FRAME = 160
 # source gif -> (strip name, keep every Nth frame)
 GIFS = {"Baby/Babyidle.gif": ("BabyIdle", 1), "Baby/Babycharge.gif": ("BabyCharge", 1),
         "Baby/Babytransition.gif": ("BabyTrans", 1), "ICBM/ICBMAnimated.gif": ("ICBMAnim", 1),
-        "mart/Mart_beacon-idle.gif": ("MartIdle", 2)}
-STILLS = {"Baby": "BabyIdle", "ICBM": "ICBMAnim", "Mart": "MartIdle"}
+        "mart/Mart_beacon-idle.gif": ("MartIdle", 2), "Guardian/Guardian_idleNEW.gif": ("GuardianIdle", 2),
+        "Guardian/Guardian_fire-all.gif": ("GuardianFire", 2)}
+STILLS = {"Baby": "BabyIdle", "ICBM": "ICBMAnim", "Mart": "MartIdle", "Guardian": "GuardianIdle"}
 SOUNDS = ["Baby/Baby_Alarm.ogg", "Baby/Baby_Scream.ogg", "ICBM/ICBM_Indicator.wav",
-          "ICBM/ICBM_falling_and_exploding.ogg"]
+          "ICBM/ICBM_falling_and_exploding.ogg", "Guardian/Guardian_Indicator.ogg",
+          "Guardian/Patch5_Guardian_Shoot.ogg", "Guardian/Patch5_Guardian_BulletCollide.ogg",
+          "Guardian/Patch5_Guardian_Move.ogg", "Guardian/Patch5_Guardian_Move_2.ogg", "operator/Operator_Spawn.ogg",
+          "operator/Operator_Ticking.ogg", "operator/Operator_Success.ogg", "operator/Operator_Fail.ogg"]
+# Operator is a HUD face, not a room enemy: its four PNG states are copied as they are
+PNGS = ["operator/Operator_Idle.png", "operator/Operator_Waiting.png", "operator/Operator_Danger.png",
+        "operator/Operator_Killing.png"]
 
 
 def square(fr):
@@ -58,6 +65,10 @@ def main():
         p = os.path.join(OUT, strip + ".png")
         if os.path.exists(p):
             Image.open(p).crop((0, 0, FRAME, FRAME)).save(os.path.join(OUT, still + ".png"))
+    for src in PNGS:
+        p = os.path.join(DL, src)
+        if os.path.exists(p):
+            shutil.copy(p, os.path.join(OUT, os.path.basename(src)))
     with open(os.path.join(OUT, "frames.json"), "w") as f:
         json.dump(meta, f)
     os.makedirs(OUT_SND, exist_ok=True)

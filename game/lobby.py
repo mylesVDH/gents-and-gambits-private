@@ -1100,7 +1100,8 @@ AI_DESC = {"chaser": "Runs straight at you.", "brute": "Slow tank that charges a
            "wanderer": "Wanders and sprays random shots.", "frostshooter": "Shots chill and slow you.",
            "baby": "Locks on (dashed line), then dashes straight at you. Touching it kills.",
            "icbm": "Its circle follows you, then it falls and explodes. Stay out of the blast.",
-           "mart": "Floats slowly after you, kills on touch. Two Marts merge into a bigger, faster one."}
+           "mart": "Floats slowly after you, kills on touch. Two Marts merge into a bigger, faster one.",
+           "guardian": "Dashes near you, then fires a volley along a shown path. Its bullets kill."}
 
 
 class IndexScene(MenuScene):
