@@ -17,6 +17,7 @@ UPDATES = [
                 "Rare Voidbound variants: Voidbound Baby, Voidbound ICBM, Voidbound Guardian",
                 "Guardians fire slower; Voidbound Guardian: slower, sloppier bullets that burst 30-60% along their travel",
                 "Baby, Voidbound Baby and Mart buffed; Void enemy sounds 40% quieter",
+                "ICBMs are easier to shoot down (less HP, bigger hitbox)",
                 "Cheat menu: enemy tester (pick any enemy, fight it alone in a sealed room)",
                 "New screens: Play Solo, Join Game, Settings, Enemy Index, Trophies",
                 "Essence upgrades are now a tree (Power / Survival / Fortune)",

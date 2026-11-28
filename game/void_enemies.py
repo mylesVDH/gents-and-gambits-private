@@ -213,6 +213,7 @@ def ai_icbm(self, dt, run):
         self.jump_to = V(self.pos)
         self.state, self.st = "gone", random.uniform(0.4, 1.6)
         self.alpha, self.invuln = 0, True
+        self.radius = self.height * 0.55  # hitbox as big as the drawn missile: easy to shoot down
     self.st -= dt
     if self.state == "gone":
         if self.st <= 0:
@@ -843,6 +844,7 @@ def ai_vbicbm(self, dt, run):
         self.jump_to = V(self.pos)
         self.state, self.st = "gone", random.uniform(0.6, 1.8)
         self.alpha, self.invuln = 0, True
+        self.radius = self.height * 0.55  # hitbox as big as the drawn missile: easy to shoot down
     self.st -= dt
     if self.state == "gone":
         if self.st <= 0:

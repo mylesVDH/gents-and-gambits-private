@@ -312,7 +312,7 @@ ENEMIES = {
     # ---- The Void (NULLSCAPE). Heavy hitters; cap = most alive at once (per room, scales in co-op)
     "baby": dict(sprite="Void/Baby", name="Baby", ai="baby", hp=65, speed=0, dmg=28, height=66, cost=5, cap=3,
                  no_elite=True),
-    "icbm": dict(sprite="Void/ICBM", name="ICBM", ai="icbm", hp=60, speed=0, dmg=0, height=80, cost=6, cap=2,
+    "icbm": dict(sprite="Void/ICBM", name="ICBM", ai="icbm", hp=35, speed=0, dmg=0, height=80, cost=6, cap=2,
                  no_elite=True),
     "mart": dict(sprite="Void/Mart", name="Mart", ai="mart", hp=75, speed=150, dmg=26, height=62, cost=4, cap=3,
                  no_elite=True),
@@ -321,7 +321,7 @@ ENEMIES = {
     # Voidbound variants: the same idea, better overall, and rarer (weight = how often they are rolled)
     "vbaby": dict(sprite="Void/VoidboundBaby", name="Voidbound Baby", ai="vbaby", hp=95, speed=0, dmg=34,
                   height=70, cost=8, cap=1, weight=0.25, no_elite=True),
-    "vbicbm": dict(sprite="Void/VoidboundICBM", name="Voidbound ICBM", ai="vbicbm", hp=90, speed=0, dmg=0, height=90,
+    "vbicbm": dict(sprite="Void/VoidboundICBM", name="Voidbound ICBM", ai="vbicbm", hp=55, speed=0, dmg=0, height=90,
                    cost=9, cap=1, weight=0.25, no_elite=True),
     "vbguardian": dict(sprite="Void/VoidboundGuardian", name="Voidbound Guardian", ai="vbguardian", hp=95, speed=0,
                        dmg=0, height=84, cost=9, cap=1, weight=0.25, no_elite=True),
