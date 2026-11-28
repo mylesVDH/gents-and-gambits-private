@@ -80,21 +80,7 @@ mute button.
 - Hades-style meta progression: essence, the Mirror of Alles, character unlocks
 - HUD top-right shows your depth (e.g. **F2-3**) with a pip for every subfloor of the run
 
-### Cheat menu
 
-In the lobby, type **2018**. Unlock everything, max the Mirror, +1000 essence, reveal the index, unlock/reset
-achievements, reset save; and for the next run: god mode, **floor tester** (pick a floor, press ENTER),
-bonus items/gold, and **boss tester** (fight any boss, including the Ali final, right now). Runs started
-with cheats don't count for achievements.
-
-## Music note
-
-`assets/music/ali_boss_fight.mp3` is the same track as the Ali fight in Five Nights at SWD4, which credits it as
-"Boss Fight" from *Cory in the House* (Nintendo DS). It's third-party copyrighted music: fine for playing
-privately, but don't publish/distribute it. Everything else is synthesized in code (`game/audio.py`).
-
-`assets/sprites/Celestial/` and `assets/sounds/celestial/` are NULLSCAPE's Celestial art and sounds (owned by the
-NULLSCAPE developers) - same rule: fine for playing privately, don't publish them.
 
 ## Project layout
 
