@@ -22,7 +22,13 @@ ALL_SPRITES = ([c["sprite"] for c in C.CHARACTERS] + [e["sprite"] for e in C.ENE
 
 
 
-CEL_WORDS = {"SUPER_CUTTER": "SUPER CUTTER", "DAGGER_BEAM_SUPER": "SUPER CUTTER + SILENCE + FALL",
+CEL_WORDS = {
+    # combos where part only goes to the teammates she is not targeting: say what you get solo
+    "FUTILE_MINIPC": "FUTILE (co-op: + mini cutters)", "FUTILE_FALL": "FUTILE (co-op: + FALL)",
+    "BITTER_CRUMBLE": "BITTER (co-op: + CRUMBLE)", "BITTER_FALL": "BITTER (co-op: + FALL)",
+    "NO_ESCAPE_DF": "NO ESCAPE: FUTILE + CRUMBLE (co-op: + SILENCE)",
+    "NO_ESCAPE_CRUMBLE": "NO ESCAPE: FUTILE + CRUMBLE (co-op: + 4 CRUMBLEs)",
+    "SUPER_CUTTER": "SUPER CUTTER", "DAGGER_BEAM_SUPER": "SUPER CUTTER + SILENCE + FALL",
              "VIMP_DAGGER": "BOOM + SILENCE", "VIMP": "BOOM", "DIB": "DEATH IN BLOOM", "DIB360": "DEATH IN BLOOM 360", "MEMORY": "IN VAIN",
              "MINIPC": "MINI CUTTERS", "DF": "DAGGERS", "DAGGER": "SILENCE", "BITTER3": "BITTER (3 STARS)",
              "NO": "NO", "ESCAPE": "ESCAPE", "SUPER": "SUPER", "BEAM": "FALL"}
@@ -40,7 +46,9 @@ def boss_attacks(bid):
         for ph in sorted(ROTATIONS):
             for name in ROTATIONS[ph]:
                 if name not in out:
-                    if name.startswith("NO_ESCAPE"):
+                    if name in CEL_WORDS:
+                        label = CEL_WORDS[name]
+                    elif name.startswith("NO_ESCAPE"):
                         label = "NO ESCAPE (" + CEL_WORDS.get(name[10:], name[10:]) + ")"
                     elif name in CEL_WORDS:
                         label = CEL_WORDS[name]
