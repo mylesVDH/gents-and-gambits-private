@@ -961,7 +961,8 @@ class CelestialEngine(AliEngine):
             o["shard"] = 1
 
     def super_cutter(self, around):
-        """SUPER CUTTER - three giant swords stab the floor and radiate rotating beams + crumble circles."""
+        """SUPER CUTTER - three giant swords stab the floor; beams around each spin fast, slow down and stop, then
+        hit (like a normal CUTTER), with drifting crumble circles."""
         bx, by = self.bpos()  # the swords land on and beside her
         spots = [(bx, by + 40)]
         for dx in (-300, 300):
@@ -975,16 +976,19 @@ class CelestialEngine(AliEngine):
         yield 0.4
         self.snd("Sword_Impact", 0.2)
         self.run.fx.add_shake(12)
-        rot = random.choice([-0.9, 0.9])
+        # like a normal CUTTER: the beams spin fast, slow down, stop... then hit
+        rot = random.choice([-7.5, 7.5])
+        warn = 1.4
+        self.snd("Cutter_Charge", 0.1)
         for x, y in spots:
             self.run.fx.ring((x, y), 160, PINK, 0.4)
             base = random.uniform(0, math.pi)
             for i in range(4):
-                self.ray_px(x, y, base + i * math.pi / 4, 26, 1.2, 0.3, "p", rot=rot, fz=1)
+                self.ray_px(x, y, base + i * math.pi / 4, 26, warn, 0.3, "p", rot=rot, ease=1)
             for i in range(4):
-                self.zone("circ", x + random.uniform(-200, 200), y + random.uniform(-160, 160), 1.3, 0.3, col="p",
+                self.zone("circ", x + random.uniform(-200, 200), y + random.uniform(-160, 160), warn, 0.3, col="p",
                           r=46, drift=260, cx=x, cy=y)
-        yield 1.3
+        yield warn
         self.snd("Cutter_Impact", 0.1)
         yield 0.5
 
