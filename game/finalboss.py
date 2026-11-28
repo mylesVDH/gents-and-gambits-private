@@ -447,6 +447,8 @@ class AliEngine:
                             o["a"] += max(-turn * dt, min(turn * dt, diff))
                         else:
                             o["a"] = want
+                if o.get("held"):  # how long a stored slash has been waiting (it fades as it waits)
+                    o["ht"] = o.get("ht", 0.0) + dt
                 if o["warn"] > 0:
                     o["warn"] -= dt
                     spin = o.get("rot", 0.0) * dt * o.get("wr", 1.0)
@@ -1558,9 +1560,10 @@ class AliEngine:
                     else:
                         pygame.draw.line(layer, (255, 60, 170, 235), p1, p2, wd + 10)
                         pygame.draw.line(layer, (8, 0, 12, 255), p1, p2, wd)
-                elif o["warn"] > 0 and o.get("held"):  # a stored slash waiting in the arena
-                    pygame.draw.line(layer, (*col, int(95 + 30 * math.sin(T * 6))), p1, p2, wd)
-                    pygame.draw.line(layer, (255, 230, 250, 150), p1, p2, 1)
+                elif o["warn"] > 0 and o.get("held"):  # a stored slash waiting in the arena, slowly fading out
+                    fade = max(0.1, 1.0 - o.get("ht", 0.0) / 4.5)
+                    pygame.draw.line(layer, (*col, int((95 + 30 * math.sin(T * 6)) * fade)), p1, p2, wd)
+                    pygame.draw.line(layer, (255, 230, 250, int(150 * fade)), p1, p2, 1)
                 elif o["warn"] > 0:
                     kk = 1 - o["warn"] / o["w0"]
                     pygame.draw.line(layer, (*col, int(min(200, 35 + 95 * kk + 25 * kk * math.sin(T * 20)))), p1, p2, wd)

@@ -1143,11 +1143,12 @@ class CelestialEngine(AliEngine):
         stays where it stopped (it does no damage yet); each round fires a FALL. beam too. Only when one has
         stopped does the next appear. When all are placed they charge up and, MEMORY_HOLD later, all hit at once."""
         held = []
+        self._mem_fall = True
+        self.spawn(self.memory_fall())  # FALL. loops through the whole attack
         for r in range(reps):
             tg = self.tgt_pt()
             if tg is None:
                 break
-            self.spawn(self.fall_on(tg, final=False, count=1))
             x, y = tg["x"], tg["y"]
             rot = random.choice([-8.0, 8.0])
             base = random.uniform(0, math.pi)
@@ -1158,15 +1159,34 @@ class CelestialEngine(AliEngine):
             held.append([self.ray_px(x, y, o["a"], 26, 99.0, 0.34, "p", q=1, held=1) for o in spin])  # stays
             yield self.MEMORY_REST
         if not held:
+            self._mem_fall = False
             return
         for group in held:  # all of them charge up together (silently) ...
             for o in group:
                 o["warn"] = o["w0"] = self.MEMORY_HOLD
                 o.pop("held", None)
         yield self.MEMORY_HOLD
+        self._mem_fall = False
         self.snd("Memory_Slash_Impact", 0.2)  # ... and ONE impact sound the moment they all activate
         self.run.fx.add_shake(12)
         yield 0.7
+
+    def memory_fall(self):
+        """IN VAIN's FALL. - loops for the whole attack: a fast beam at the target every ~0.65 s (a pair every
+        third), quicker to fire and leading your movement more than a normal FALL."""
+        k = 0
+        while getattr(self, "_mem_fall", False) and self.mode == "fight":
+            h = self.tgt_pt()
+            if h is not None:
+                self.play("Swing" if k % 2 == 0 else "SwingFlipped", 1.6)
+                bx, by = self.bpos()
+                lx, ly = self.lead(h, 0.45)
+                a = math.atan2(ly - by, lx - bx)
+                for d in ((-0.16, 0.16) if k % 3 == 2 else (0.0,)):
+                    self.ray_px(bx, by, a + d, 76, 0.5, 0.28, "r", one=True, trk=h.p.pid, lock=0.18, fb=1)
+                self.snd(random.choice(["Fall_Variation_1", "Fall_Variation_2"]), 0.1)
+            k += 1
+            yield 0.66
 
     def a_NO_ESCAPE_DF(self):
         tg = self.tgt_pt()
