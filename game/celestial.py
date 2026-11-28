@@ -373,7 +373,7 @@ class CelestialVision(Interactable):
 
 # =============================================================================== the fight
 BEACONS = 3          # beacons to light every phase before she can be hurt
-BEACON_R = 64        # stand within this of a beacon ...
+BEACON_R = 100       # stand within this of a beacon ... (was 64)
 BEACON_TIME = 1.0    # ... for this long to light it
 
 

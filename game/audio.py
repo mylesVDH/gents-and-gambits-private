@@ -431,6 +431,9 @@ def write_wav(path, samples):
 
 
 # =========================================================================== engine
+MUSIC_GAIN = 0.5  # all music sits 50% below the music volume setting
+
+
 class Audio:
     VOICE_CHANNELS = 8
 
@@ -552,7 +555,7 @@ class Audio:
         if not self.ok:
             return
         try:
-            pygame.mixer.music.set_volume(self.vol("music"))
+            pygame.mixer.music.set_volume(self.vol("music") * MUSIC_GAIN)
         except pygame.error:
             return
         w = self.wanted_track
