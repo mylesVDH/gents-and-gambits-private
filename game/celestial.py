@@ -1172,21 +1172,27 @@ class CelestialEngine(AliEngine):
         yield 0.7
 
     def memory_fall(self):
-        """IN VAIN's FALL. - loops for the whole attack: a fast beam at the target every ~0.65 s (a pair every
-        third), quicker to fire and leading your movement more than a normal FALL."""
-        k = 0
+        """IN VAIN's FALL. - loops for the whole attack but eases off as it goes: it starts with a beam every 0.8 s
+        (a pair every 4th shot, early on only), then every beam comes a little later (up to every ~1.8 s) with a
+        slightly longer warning, so the end of the attack is about the memory slashes, not FALL."""
+        k, t = 0, 0.0
         while getattr(self, "_mem_fall", False) and self.mode == "fight":
+            ease = min(1.0, t / 9.0)  # 0 at the start of the attack -> 1 after ~9 s
             h = self.tgt_pt()
             if h is not None:
                 self.play("Swing" if k % 2 == 0 else "SwingFlipped", 1.6)
                 bx, by = self.bpos()
-                lx, ly = self.lead(h, 0.38)
+                lx, ly = self.lead(h, 0.38 * (1 - 0.5 * ease))
                 a = math.atan2(ly - by, lx - bx)
-                for d in ((-0.16, 0.16) if k % 4 == 3 else (0.0,)):  # a little easier: pair every 4th
-                    self.ray_px(bx, by, a + d, 76, 0.6, 0.28, "r", one=True, trk=h.p.pid, lock=0.2, fb=1)
+                pair = k % 4 == 3 and t < 4.0
+                for d in ((-0.16, 0.16) if pair else (0.0,)):
+                    self.ray_px(bx, by, a + d, 76, 0.6 + 0.25 * ease, 0.28, "r", one=True, trk=h.p.pid, lock=0.2,
+                                fb=1)
                 self.snd(random.choice(["Fall_Variation_1", "Fall_Variation_2"]), 0.1)
             k += 1
-            yield 0.8
+            gap = 0.8 + 1.0 * ease
+            t += gap
+            yield gap
 
     def a_NO_ESCAPE_DF(self):
         tg = self.tgt_pt()
