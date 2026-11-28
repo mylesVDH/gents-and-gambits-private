@@ -762,9 +762,9 @@ class CelestialEngine(AliEngine):
         self.snd("Silence_Daggers_Spawn", 0.2)
         for i in range(4):
             self.objs.append(dict(k="dagger", trk=h.p.pid, st="orbit", oa=TAU * i / 4, os=3.2, orad=130,
-                                  cx=h["x"], cy=h["y"], x=h["x"], y=h["y"], a=0.0, t1=1.2, aim_t=0.45,
-                                  vx=0.0, vy=0.0))
-        yield 2.0
+                                  cx=h["x"], cy=h["y"], x=h["x"], y=h["y"], a=0.0, t1=1.2, aim_t=0.75,
+                                  vx=0.0, vy=0.0, spd=600, hr=13))  # nerfed: longer aim line (was 0.45 s), slower (760)
+        yield 2.3
         self.snd("Silence_Slash", 0.2)
         if fall:
             yield from self.fall_on(h, final=False, count=1)
@@ -853,8 +853,8 @@ class CelestialEngine(AliEngine):
         self.run.fx.add_shake(8)
         base = random.uniform(0, TAU)
         for i in range(5):
-            o = self.ray_px(x, y, base + i * TAU / 5 + random.uniform(-0.2, 0.2), 30, 0.35, 0.3, "p", one=True,
-                            q=1)
+            o = self.ray_px(x, y, base + i * TAU / 5 + random.uniform(-0.2, 0.2), 30, 0.6, 0.3, "p", one=True,
+                            q=1)  # a little more time to get out (was 0.35 s)
             o["shard"] = 1
 
     def super_cutter(self, around):
