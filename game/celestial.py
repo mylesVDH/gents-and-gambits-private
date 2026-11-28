@@ -592,6 +592,33 @@ class CelestialEngine(AliEngine):
                 self.run.toast("HER SHIELD IS DOWN!", PINK)
             self.boss.invuln = shielded
 
+    def draw_sweep_arrows(self, surf, off):
+        """DEATH IN BLOOM 360: curved arrows around her, from the beam toward where it is sweeping next."""
+        prev = surf.get_clip()
+        surf.set_clip(ROOM.move(off))  # only inside the arena
+        for o in self.objs:
+            if o.get("k") != "ray" or not o.get("sweep") or not o.get("rot"):
+                continue
+            sgn = 1 if o["rot"] > 0 else -1
+            x, y = o["x"] + off[0], o["y"] + off[1]
+            a0 = o["a"]
+            pulse = 0.5 + 0.5 * math.sin(self.T * 8)
+            col = (255, int(200 + 55 * pulse), 250)
+            for R in (175, 320, 470):
+                span = 1.1
+                pts = [(x + math.cos(a0 + sgn * t) * R, y + math.sin(a0 + sgn * t) * R)
+                       for t in [0.18 + span * i / 14 for i in range(15)]]
+                pygame.draw.lines(surf, (40, 0, 30), False, pts, 9)
+                pygame.draw.lines(surf, col, False, pts, 5)
+                ah = a0 + sgn * (0.18 + span)  # the arrowhead, pointing along the sweep
+                tip = (x + math.cos(ah + sgn * 0.12) * R, y + math.sin(ah + sgn * 0.12) * R)
+                b1 = (x + math.cos(ah) * (R - 18), y + math.sin(ah) * (R - 18))
+                b2 = (x + math.cos(ah) * (R + 18), y + math.sin(ah) * (R + 18))
+                pygame.draw.polygon(surf, (40, 0, 30), [tip, b1, b2], 0)
+                pygame.draw.polygon(surf, col, [tip, b1, b2], 0)
+                pygame.draw.polygon(surf, (40, 0, 30), [tip, b1, b2], 2)
+        surf.set_clip(prev)
+
     def draw_beacons(self, surf, off):
         T = self.T
         bx, by = self.bpos()
@@ -1120,8 +1147,9 @@ class CelestialEngine(AliEngine):
         self.snd("Death_in_Bloom_Charge", 0.2)
         bx, by = self.bpos()
         rot = random.choice([-1, 1]) * 2 * TAU / self.DIB_FIRE
-        self.ray_px(bx, by, math.atan2(tg["y"] - by, tg["x"] - bx), 70, self.DIB_CHARGE, self.DIB_FIRE, "p",
-                    one=True, fb=1, rot=rot, wr=0.2)
+        o = self.ray_px(bx, by, math.atan2(tg["y"] - by, tg["x"] - bx), 70, self.DIB_CHARGE, self.DIB_FIRE, "p",
+                        one=True, fb=1, rot=rot, wr=0.2)
+        o["sweep"] = 1  # arrows show which way it will sweep
         yield self.DIB_CHARGE - 2.0
         self.spawn(self.daggers_on(tg))
         yield 2.0
@@ -1377,6 +1405,7 @@ class CelestialEngine(AliEngine):
         self.draw_target_mark(surf, off)  # beneath the telegraphs so hazards stay readable
         super().draw_under(surf, off)
         self.draw_beacons(surf, off)
+        self.draw_sweep_arrows(surf, off)
 
     def draw_target_mark(self, surf, off):
         if self.mode != "fight" or self.target is None:
