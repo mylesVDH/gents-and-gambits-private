@@ -1158,7 +1158,26 @@ class CelestialEngine(AliEngine):
         yield from fn(h)
 
     def a_CEASE(self):
-        yield from self.cease_on(self.tgt_pt())
+        tg = self.tgt_pt()
+        for h in self.others():
+            self.spawn(self.cease_side(h))
+        yield from self.cease_on(tg)
+
+    def cease_side(self, h):
+        """CEASE for players she is not targeting: two lines across their path and a circle on them, landing with
+        the main CEASE."""
+        p = h.p
+        v = V(p.vel)
+        if v.length() < 40:
+            bx, by = self.bpos()
+            v = V(h["x"] - bx, h["y"] - by)
+        heading = math.atan2(v.y, v.x)
+        warn = 1.7
+        for k, dist in enumerate((160, 320)):
+            x, y = h["x"] + math.cos(heading) * dist, h["y"] + math.sin(heading) * dist
+            self.ray_px(x, y, heading + math.pi / 2 + random.uniform(-0.25, 0.25), 34, warn - k * 0.08, 0.32, "p")
+        self.zone("circ", h["x"], h["y"], warn - 0.1, 0.35, col="p", r=110)
+        yield warn
 
     # DEATH IN BLOOM timings follow its sounds: Death_in_Bloom_Charge is at full volume for ~5.0 s,
     # Death_in_Bloom_Firing for ~13 s (both then fade out).
@@ -1257,14 +1276,17 @@ class CelestialEngine(AliEngine):
             tg = self.tgt_pt()
             if tg is None:
                 break
-            x, y = tg["x"], tg["y"]
             rot = random.choice([-8.0, 8.0])
-            base = random.uniform(0, math.pi)
-            spin = [self.ray_px(x, y, base + i * math.pi / 3, 26, self.MEMORY_SPIN, 0.05, "p", rot=rot, ease=1, nd=1,
-                                q=1) for i in range(3)]
+            spots = [(tg["x"], tg["y"], rot)] + [(h["x"], h["y"], -rot) for h in self.others()]  # the others too
+            spins = []
+            for x, y, rr in spots:
+                base = random.uniform(0, math.pi)
+                spins.append((x, y, [self.ray_px(x, y, base + i * math.pi / 3, 26, self.MEMORY_SPIN, 0.05, "p",
+                                                 rot=rr, ease=1, nd=1, q=1) for i in range(3)]))
             self.snd("Memory_Slash_Fire", 0.0)  # sounds as each cutter appears
             yield self.MEMORY_SPIN
-            held.append([self.ray_px(x, y, o["a"], 26, 99.0, 0.34, "p", q=1, held=1) for o in spin])  # stays
+            for x, y, spin in spins:  # each stays where it stopped
+                held.append([self.ray_px(x, y, o["a"], 26, 99.0, 0.34, "p", q=1, held=1) for o in spin])
             yield self.MEMORY_REST
         if not held:
             self._mem_fall = False
@@ -1334,6 +1356,8 @@ class CelestialEngine(AliEngine):
         tg = self.tgt_pt()
         if tg is None:
             return
+        for h in self.others():  # players she is not targeting get their own SILENCE
+            self.spawn(self.daggers_on(h, fall=False))
         yield from self.daggers_on(tg, fall=False)
         waited = 0.0
         while any(o["k"] == "dagger" for o in self.objs) and waited < 1.5:  # let the daggers fly off first
@@ -1352,19 +1376,31 @@ class CelestialEngine(AliEngine):
         yield from gen
 
     def a_BITTER3(self):
-        """BITTER. (3 stars) - three asterisks of neon lines follow you, lock in, then all erupt together."""
+        """BITTER. (3 stars) - three asterisks appear on you one after another; like every BITTER they spin fast,
+        slow down and stop, and all three erupt together. Players she is not targeting get an asterisk each that
+        erupts with them."""
         tg = self.tgt_pt()
-        total = 2.0
+        if tg is None:
+            return
+        total = 2.4
+        spin = random.choice([-1, 1])
         for k in range(3):
             x, y = self.lead(tg, 0.2)
             base = random.uniform(0, math.pi)
-            rot = random.choice([-1.2, 1.2])
             for i in range(3):
-                self.ray_px(x, y, base + i * math.pi / 3, 26, total - k * 0.6, 0.35, "p", rot=rot, wr=1.0, fz=1)
-            self.snd("Memory_Slash_Fire", 0.1)
+                self.ray_px(x, y, base + i * math.pi / 3, 26, total - k * 0.6, 0.35, "p", rot=5.5 * spin, ease=1)
+            if k == 1:
+                for h in self.others():
+                    hx, hy = self.lead(h, 0.2)
+                    b2 = random.uniform(0, math.pi)
+                    for i in range(3):
+                        self.ray_px(hx, hy, b2 + i * math.pi / 3, 26, total - k * 0.6, 0.35, "p", rot=-5.5 * spin,
+                                    ease=1)
+            self.snd("Bitter_Charge", 0.1)
+            spin = -spin
             yield 0.6
-        yield 0.2
-        self.snd("Memory_Slash_Impact", 0.2)
+        yield total - 1.8
+        self.snd("Bitter_Shoot", 0.2)
         yield 0.6
 
     def a_VIMP_DAGGER(self):
