@@ -10,6 +10,17 @@ UPDATES = [
                 "Chandelier, Masquerader, Metronome and Maestro",
                 "The Celestial floats to her DEATH IN BLOOM spot instead of teleporting; new fight music",
                 "Fixed: a short freeze whenever boss music started or stopped, and looping hover sounds",
+                "About twice as hard: enemies and bosses have 40% more HP and damage, rooms hold 20% more enemies "
+                "(The Celestial is unchanged)",
+                "Bigger floors: about 1.6x the rooms",
+                "Upgrades are harder to get: fewer upgrade and item rooms, fewer bonus chests, pricier shops, "
+                "worse slots",
+                "New rooms: Challenge (elite waves, rare reward), Sacrifice altar, Fountain and Armory",
+                "Ten new room layouts: lanes, L-corners, colonnades, a central block, zigzags, pockets, crosses, "
+                "steps, a pillar ring and a little maze",
+                "Price labels show what you actually pay; the cursor shows over in-game menus",
+                "Enemies find their way round walls instead of getting stuck on them",
+                "Void enemies' sounds stop when they die",
                 "Settings > Game: RESET PROGRESS"]),
     dict(version="0.7", date="2026-11-28", title="Gents & Gambits",
          notes=["The game is now called Gents & Gambits",

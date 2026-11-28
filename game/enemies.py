@@ -156,6 +156,7 @@ class Enemy:
         else:
             self.think(dt * slow, run)
             self.elite_update(dt, run)
+            self.route_around(run)
         self.pos += (self.vel * slow + self.knock) * dt
         self.knock *= max(0.0, 1 - 9 * dt)
         if self.ai != "ghost" and self.ai not in _PHASE_AI and not self.boss:
@@ -170,6 +171,19 @@ class Enemy:
                 if self.pos.distance_to(p.pos) < self.radius + p.radius:
                     if p.hurt(self.dmg, run) and self.elite == "gilded" and p.gold > 0:
                         p.gold = max(0, p.gold - 3)
+
+    def route_around(self, run):
+        """Heading for a player with a wall / desk in the way: follow the room's distance field round it instead of
+        pushing into the wall."""
+        obs = run.room.obstacles
+        if not obs or self.boss or self.ai == "ghost" or self.ai in _PHASE_AI or self.vel.length_squared() < 400:
+            return
+        tgt = self.tpos()
+        if (tgt - self.pos).dot(self.vel) <= 0 or not any(o.clipline(self.pos, tgt) for o in obs):
+            return
+        d = run.flow_dir(self.pos) if hasattr(run, "flow_dir") else None
+        if d is not None:
+            self.vel = d * self.vel.length()
 
     def contact_enabled(self):
         if self.ai in _NO_CONTACT_AI:

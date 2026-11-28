@@ -138,6 +138,22 @@ def _table(s, o):
         pygame.draw.circle(s, (255, 236, 180), (c[0] + dx, c[1] - 3), 2)
 
 
+def _balustrade(s, o):
+    """A thin wall in the ballroom: a gold-railed balustrade with little marble balusters."""
+    pygame.draw.rect(s, (0, 0, 0), o.move(4, 7), border_radius=3)
+    pygame.draw.rect(s, (226, 216, 196), o, border_radius=3)
+    horiz = o.w >= o.h
+    n = (o.w if horiz else o.h) // 16
+    for k in range(n):
+        if horiz:
+            cx = o.left + 8 + k * 16
+            pygame.draw.ellipse(s, (190, 178, 156), (cx - 4, o.top + 4, 8, o.h - 8))
+        else:
+            cy = o.top + 8 + k * 16
+            pygame.draw.ellipse(s, (190, 178, 156), (o.left + 4, cy - 4, o.w - 8, 8))
+    pygame.draw.rect(s, GOLD, o, 3, border_radius=3)
+
+
 def room_bg(world, room):
     rng = random.Random(room.gx * 7919 + room.gy * 104729 + world.floor_idx * 977)
     s = pygame.Surface((W, H))
@@ -158,7 +174,10 @@ def room_bg(world, room):
     s.blit(shade, ROOM.topleft)
     pygame.draw.rect(s, GOLD_DARK, ROOM, 3)
     for o in room.obstacles:
-        _table(s, o)
+        if min(o.w, o.h) <= 40:
+            _balustrade(s, o)
+        else:
+            _table(s, o)
     if room.kind == "start":
         img = world.assets.font(30, True).render("THE BALL ROOM", True, (176, 160, 136))
         s.blit(img, img.get_rect(center=(ROOM.centerx, ROOM.centery + 150)))

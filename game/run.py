@@ -4,7 +4,7 @@ import random
 import pygame
 from .settings import ROOM, GOLD, RARITY_COL, BOON_RARITY
 from .util import V, vec_from_angle, roll, random_room_point
-from .entities import (Bullet, Pickup, Hazard, Pedestal, Chest, Shrine, Portal, Shopkeeper, BoonOrb,
+from .entities import (Bullet, Pickup, Hazard, Pedestal, Chest, Shrine, Portal, Shopkeeper, BoonOrb, Altar, Fountain,
                        random_item, roll_rarity)
 from .enemies import Enemy, Boss
 from .player import Player, Weapon, REVIVE_TIME
@@ -289,6 +289,11 @@ class Run(World):
             room.started = True
             if room.kind == "boss":
                 self.start_boss()
+            elif room.kind == "challenge":
+                room.waves_left = 3 + (1 if self.floor_idx >= 3 else 0) + (1 if self.loop else 0)
+                self.wave_delay = 0.6
+                self.sound.play("door")
+                self.toast("CHALLENGE: elite waves. Survive them for a rare reward.", (255, 140, 80))
             else:
                 f = self.floor_idx
                 room.waves_left = random.choice([[1, 2], [2], [2, 3], [2, 3]][min(3, f)]) + (1 if self.loop else 0)
@@ -309,24 +314,40 @@ class Run(World):
             room.interactables.append(Shopkeeper(V(ROOM.centerx, ROOM.top + 90)))
             goods = []
             rar = roll_rarity(self, 0.15)
-            goods.append(("item", random_item(rar), {"common": 45, "uncommon": 90, "legendary": 190}[rar]))
-            goods.append(("item", random_item("common"), 45))
-            goods.append(("heal", None, 30))
-            goods.append(random.choice([("key", None, 25), ("blank", None, 25)]))
-            goods.append(random.choice([("weapon", random.choice(C.FOUND_WEAPONS), 60),
-                                        ("active", random.choice(list(C.ACTIVES)), 70),
-                                        ("ammo", None, 20)]))
+            prices = {"common": 65, "uncommon": 130, "legendary": 260}  # upgrades cost more than they used to
+            goods.append(("item", random_item(rar), prices[rar]))
+            goods.append(("item", random_item("common"), prices["common"]))
+            goods.append(("heal", None, 40))
+            goods.append(random.choice([("key", None, 35), ("blank", None, 35)]))
+            goods.append(random.choice([("weapon", random.choice(C.FOUND_WEAPONS), 85),
+                                        ("active", random.choice(list(C.ACTIVES)), 95),
+                                        ("ammo", None, 25)]))
             for _ in range(min(2, (n - 1) // 2)):
                 r2 = roll_rarity(self, 0.1)
-                goods.append(("item", random_item(r2), {"common": 45, "uncommon": 90, "legendary": 190}[r2]))
+                goods.append(("item", random_item(r2), prices[r2]))
             k = len(goods)
             for i, (kind, ident, price) in enumerate(goods):
                 x = ROOM.centerx + (i - (k - 1) / 2) * 150
                 room.interactables.append(Pedestal(V(x, ROOM.centery + 90), kind, ident, price=price))
         elif room.kind == "shrine":
             room.interactables.append(Shrine(c))
-            if random.random() < 0.5:
+            if random.random() < 0.35:
                 room.interactables.append(Chest(c + V(220, 60), "small", cost_gold=25))
+        elif room.kind == "sacrifice":
+            room.interactables.append(Altar(c))
+            self.toast("An altar. It wants blood.", (255, 90, 90))
+        elif room.kind == "fountain":
+            room.interactables.append(Fountain(c))
+        elif room.kind == "armory":
+            owned = {w.id for p in self.players for w in p.weapons}
+            pool = [w for w in C.FOUND_WEAPONS if w not in owned] or list(C.FOUND_WEAPONS)
+            random.shuffle(pool)
+            k = max(2, n + 1)
+            for i in range(k):
+                dx = (i - (k - 1) / 2) * 140
+                room.interactables.append(Pedestal(c + V(dx, -30), "weapon", pool[i % len(pool)], group="armory"))
+            room.interactables.append(Pedestal(c + V(0, 120), "ammo", None))
+            self.toast("The armory: one weapon each.", (140, 190, 255))
 
     def spawn_wave(self, budget_mult=1.0):
         room = self.room
@@ -336,6 +357,8 @@ class Run(World):
         budget *= 1 + 0.45 * (len(self.players) - 1)
         pool = self.floor_def["enemies"]
         elite_chance = min(0.5, 0.03 + (self.coef - 1) * 0.06 + self.floor_def.get("elite_bonus", 0.0))
+        if room.kind == "challenge":
+            elite_chance = min(0.8, elite_chance + 0.35)
         n = 0
         cap = 10 + 2 * (len(self.players) - 1)
         alive_of = {}
@@ -353,9 +376,10 @@ class Run(World):
             cost = C.ENEMIES[eid]["cost"] * cm
             elite = None
             alive_of[eid] = alive_of.get(eid, 0) + 1
-            if random.random() < elite_chance and budget >= cost * 2.5 and not C.ENEMIES[eid].get("no_elite"):
+            ecost = 1.5 if room.kind == "challenge" else 2.5  # the challenge room is all about elites
+            if random.random() < elite_chance and budget >= cost * ecost and not C.ENEMIES[eid].get("no_elite"):
                 elite = random.choice(list(C.ELITES))
-                cost *= 2.5
+                cost *= ecost
             budget -= cost
             pos = random_room_point(70, self.target_pos(), 280, room.obstacles)
             self.enemies.append(Enemy(self, eid, pos, elite))
@@ -464,7 +488,7 @@ class Run(World):
             return
         self.stats["rooms"] += 1
         self.sound.play("door")
-        c = V(ROOM.center)
+        c = self.free_spot(V(ROOM.center))  # rewards never land inside a wall
         for p in self.players:
             p.essence += 1
             if p.alive:
@@ -511,6 +535,16 @@ class Run(World):
             from .celestial import Pylon
             room.interactables.append(Pylon(random_room_point(120, c, 200, room.obstacles)))
             room.pylon = False
+        if room.kind == "challenge":  # a rare reward: one item each, biased toward better rarities
+            k = max(2, n + 1)
+            for i in range(k):
+                rar = roll_rarity(self, 0.35)
+                room.interactables.append(Pedestal(c + V((i - (k - 1) / 2) * 130, 0), "item", random_item(rar),
+                                                   group="challenge"))
+            for _ in range(6 + self.floor_idx * 2):
+                room.pickups.append(self.make_pickup(c + V(0, 90), "coin", 5))
+            self.toast("Challenge complete!" if n == 1 else "Challenge complete! One item each.", GOLD)
+            return
         r = room.reward
         if r == "boon":
             room.interactables.append(BoonOrb(c, room.god or random.choice(list(C.GODS))))
@@ -533,14 +567,39 @@ class Run(World):
             room.pickups.append(self.make_pickup(c, "key"))
         elif r == "blank":
             room.pickups.append(self.make_pickup(c, "blank"))
-        if random.random() < 0.28:
+        if random.random() < 0.14:  # bonus chests are rarer than they used to be (0.28)
             pos = random_room_point(90, c, 150, room.obstacles)
             if random.random() < 0.2:
                 room.interactables.append(Chest(pos, "large", cost_gold=55))
             else:
                 room.interactables.append(Chest(pos, "small", cost_gold=25))
-        elif random.random() < 0.08:
+        elif random.random() < 0.05:
             room.interactables.append(Chest(random_room_point(90, c, 150, room.obstacles), "small", cost_key=1))
+
+    def flow_dir(self, pos):
+        """Around-the-walls direction toward the nearest player (a distance field rebuilt ~3x a second)."""
+        room = self.room
+        if not room.obstacles:
+            return None
+        if getattr(self, "_flow_room", None) is not room or self.time - getattr(self, "_flow_at", -9.0) > 0.3:
+            from .dungeon import DistanceField
+            goals = [p.pos for p in self.alive_players()] or [V(ROOM.center)]
+            self._flow = DistanceField(room.obstacles, goals)
+            self._flow_room, self._flow_at = room, self.time
+        return self._flow.dir(pos)
+
+    def free_spot(self, near, clear=60):
+        """`near`, or the closest point to it that is clear of the room's walls / obstacles."""
+        obs = self.room.obstacles
+        if not any(o.inflate(clear * 2, clear * 2).collidepoint(near) for o in obs):
+            return V(near)
+        for rad in range(40, 420, 30):
+            for k in range(16):
+                p = V(near) + V(rad, 0).rotate(k * 22.5)
+                if ROOM.inflate(-120, -120).collidepoint(p) and \
+                        not any(o.inflate(clear * 2, clear * 2).collidepoint(p) for o in obs):
+                    return p
+        return V(near)
 
     def change_room(self, d):
         target = self.rooms[self.room.doors[d]]
@@ -850,6 +909,9 @@ class Run(World):
             return
         e.dead = True
         e.hp = 0
+        if getattr(e, "_sounds", None):  # a Void enemy: its alarm / scream / falling sound ends with it
+            from .void_enemies import stop_sounds
+            stop_sounds(e, self)
         p = src or getattr(e, "last_src", None) or getattr(e, "burn_src", None)
         if p is not None and p not in self.players:
             p = None

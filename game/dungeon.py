@@ -1,4 +1,5 @@
 """Isaac-style floor layout: a grid of single-screen rooms with special rooms on dead ends."""
+import math
 import random
 from collections import deque
 import pygame
@@ -7,14 +8,17 @@ from .settings import ROOM, ROOM_OUTER, WALL, DOOR_W
 DIRS = {"N": (0, -1), "S": (0, 1), "W": (-1, 0), "E": (1, 0)}
 OPP = {"N": "S", "S": "N", "W": "E", "E": "W"}
 
-REWARD_WEIGHTS = [("boon", 30), ("gold", 16), ("item", 15), ("heal", 9), ("essence", 9), ("weapon", 8),
+# upgrades are rarer than they used to be (boon 30 -> 14, item 15 -> 8, weapon 8 -> 5); more gold / healing instead
+REWARD_WEIGHTS = [("boon", 14), ("gold", 22), ("item", 8), ("heal", 11), ("essence", 10), ("weapon", 5),
                   ("key", 7), ("blank", 6)]
+# special rooms beyond treasure / shop / shrine; a few of these are rolled onto every floor
+EXTRA_ROOMS = ["challenge", "sacrifice", "fountain", "armory"]
 
 
 class Room:
     def __init__(self, gx, gy, kind="combat"):
         self.gx, self.gy = gx, gy
-        self.kind = kind  # start | combat | boss | treasure | shop | shrine
+        self.kind = kind  # start | combat | boss | treasure | shop | shrine | challenge | sacrifice | fountain | armory
         self.reward = None
         self.god = None
         self.doors = {}  # dir -> (gx, gy)
@@ -84,7 +88,156 @@ def make_obstacles(kind):
     elif kind == 5:  # centre ring with gaps
         for fx, fy in ((0.38, 0.32), (0.62, 0.32), (0.38, 0.68), (0.62, 0.68)):
             block(fx, fy, 90, 50)
+    elif kind == 6:  # lanes: four long walls, open in the middle
+        for fy in (0.3, 0.7):
+            for fx in (0.27, 0.73):
+                block(fx, fy, 330, 30)
+    elif kind == 7:  # L-shaped corners, open toward the middle
+        for sx in (-1, 1):
+            for sy in (-1, 1):
+                cx, cy = 0.5 + sx * 0.3, 0.5 + sy * 0.27
+                block(cx, cy, 190, 30)
+                block(cx + sx * 0.068, cy - sy * 0.11, 30, 140)
+    elif kind == 8:  # colonnade: two rows of pillars
+        for fy in (0.27, 0.73):
+            for fx in (0.14, 0.27, 0.4, 0.6, 0.73, 0.86):
+                block(fx, fy, 44, 44)
+    elif kind == 9:  # a big block in the middle, pillars around it
+        block(0.5, 0.5, 260, 150)
+        for fx, fy in ((0.2, 0.25), (0.8, 0.25), (0.2, 0.75), (0.8, 0.75)):
+            block(fx, fy, 56, 56)
+    elif kind == 10:  # zigzag walls
+        for fx, fy in ((0.18, 0.24), (0.33, 0.42), (0.18, 0.6), (0.33, 0.78)):
+            block(fx, fy, 150, 30)
+            block(1 - fx, fy, 150, 30)
+    elif kind == 11:  # U-shaped pockets on both sides, open toward the middle
+        for sx in (-1, 1):
+            x = 0.5 + sx * 0.33
+            block(x, 0.5, 30, 230)
+            block(x - sx * 0.055, 0.5 - 0.2, 130, 30)
+            block(x - sx * 0.055, 0.5 + 0.2, 130, 30)
+    elif kind == 12:  # broken cross around the middle
+        for fx in (0.32, 0.68):
+            block(fx, 0.5, 170, 30)
+        for fy in (0.24, 0.76):
+            block(0.5, fy, 30, 110)
+        for fx, fy in ((0.15, 0.22), (0.85, 0.22), (0.15, 0.78), (0.85, 0.78)):
+            block(fx, fy, 50, 50)
+    elif kind == 13:  # diagonal steps from the corners
+        for sx in (-1, 1):
+            for sy in (-1, 1):
+                for k in range(3):
+                    block(0.5 + sx * (0.37 - 0.08 * k), 0.5 + sy * (0.33 - 0.09 * k), 60, 46)
+    elif kind == 14:  # a ring of pillars around the middle
+        for k in range(10):
+            a = k * math.tau / 10  # none straight above / below the middle: the N / S doors stay clear
+            block(0.5 + math.cos(a) * 0.27, 0.5 + math.sin(a) * 0.3, 54, 54)
+    elif kind == 15:  # little maze: T-shaped walls
+        for fx, fy, up in ((0.22, 0.3, 1), (0.78, 0.3, 1), (0.22, 0.7, -1), (0.78, 0.7, -1), (0.5, 0.25, 1),
+                           (0.5, 0.75, -1)):
+            block(fx, fy, 170, 28)
+            block(fx, fy + up * 0.1, 28, 90)
     return obs
+
+
+LAYOUTS = [0, 1, 2, 3, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+GRID = 20
+_N8 = ((1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1))
+
+
+class DistanceField:
+    """Steps from every free cell of the room (a 20 px grid; obstacles plus a margin are walls) to the nearest goal.
+    dir(pos) points toward the neighbouring cell that is closer to a goal: the way around walls and desks."""
+
+    def __init__(self, obstacles, goals, pad=22):
+        cols, rows = ROOM.width // GRID, ROOM.height // GRID
+        self.cols, self.rows = cols, rows
+        blocked = bytearray(cols * rows)
+        for o in obstacles:
+            r = o.inflate(pad * 2, pad * 2)
+            for cy in range(max(0, (r.top - ROOM.top) // GRID), min(rows, (r.bottom - ROOM.top) // GRID + 1)):
+                for cx in range(max(0, (r.left - ROOM.left) // GRID), min(cols, (r.right - ROOM.left) // GRID + 1)):
+                    if r.collidepoint(ROOM.left + cx * GRID + GRID // 2, ROOM.top + cy * GRID + GRID // 2):
+                        blocked[cy * cols + cx] = 1
+        inf = 1 << 30
+        dist = [inf] * (cols * rows)
+        q = deque()
+        for g in goals:
+            i = self.cell(g)
+            if dist[i] != 0:
+                dist[i] = 0
+                q.append(i)
+        while q:
+            i = q.popleft()
+            cx, cy = i % cols, i // cols
+            nd = dist[i] + 1
+            for dx, dy in _N8:
+                nx, ny = cx + dx, cy + dy
+                if 0 <= nx < cols and 0 <= ny < rows:
+                    j = ny * cols + nx
+                    if blocked[j] or dist[j] <= nd:
+                        continue
+                    if dx and dy and (blocked[cy * cols + nx] or blocked[ny * cols + cx]):
+                        continue  # no cutting corners
+                    dist[j] = nd
+                    q.append(j)
+        self.dist = dist
+
+    def cell(self, pos):
+        cx = min(self.cols - 1, max(0, int((pos[0] - ROOM.left) // GRID)))
+        cy = min(self.rows - 1, max(0, int((pos[1] - ROOM.top) // GRID)))
+        return cy * self.cols + cx
+
+    def dir(self, pos):
+        """Unit vector toward a goal around the obstacles (None when already there / no way)."""
+        i = self.cell(pos)
+        best, bj = self.dist[i], None
+        cx, cy = i % self.cols, i // self.cols
+        for dx, dy in _N8:
+            nx, ny = cx + dx, cy + dy
+            if 0 <= nx < self.cols and 0 <= ny < self.rows:
+                j = ny * self.cols + nx
+                if self.dist[j] < best:
+                    best, bj = self.dist[j], j
+        if bj is None:
+            return None
+        tx = ROOM.left + (bj % self.cols) * GRID + GRID / 2
+        ty = ROOM.top + (bj // self.cols) * GRID + GRID / 2
+        d = pygame.math.Vector2(tx - pos[0], ty - pos[1])
+        return d.normalize() if d.length_squared() > 1e-6 else None
+
+
+def layout_ok(obs):
+    """Every door is reachable from every other and there is no walled-off pocket enemies could spawn in."""
+    step, pad = 20, 22
+    cols, rows = ROOM.width // step, ROOM.height // step
+
+    def free(cx, cy):
+        p = (ROOM.left + cx * step + step // 2, ROOM.top + cy * step + step // 2)
+        return not any(o.inflate(pad * 2, pad * 2).collidepoint(p) for o in obs)
+    grid = [[free(cx, cy) for cx in range(cols)] for cy in range(rows)]
+    total = sum(map(sum, grid))
+    starts = [(cols // 2, 2), (cols // 2, rows - 3), (2, rows // 2), (cols - 3, rows // 2)]
+    if not all(grid[cy][cx] for cx, cy in starts):
+        return False
+    seen = {starts[0]}
+    q = deque([starts[0]])
+    while q:
+        cx, cy = q.popleft()
+        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            nx, ny = cx + dx, cy + dy
+            if 0 <= nx < cols and 0 <= ny < rows and grid[ny][nx] and (nx, ny) not in seen:
+                seen.add((nx, ny))
+                q.append((nx, ny))
+    return all(s in seen for s in starts) and len(seen) >= total * 0.97
+
+
+def random_layout():
+    for _ in range(12):
+        obs = make_obstacles(random.choice(LAYOUTS))
+        if layout_ok(obs):
+            return obs
+    return make_obstacles(1)
 
 
 def generate_floor(n_rooms, floor_index):
@@ -129,18 +282,20 @@ def generate_floor(n_rooms, floor_index):
     rooms[boss].kind = "boss"
     rooms[boss].cleared = False
     random.shuffle(dead)
-    specials = ["treasure", "shop", "shrine"]
+    specials = ["treasure", "shop", "shrine"] + random.sample(EXTRA_ROOMS, 2 if floor_index < 2 else 3)
     for c in dead:
         if not specials:
             break
         k = specials.pop(0)
         rooms[c].kind = k
-        rooms[c].cleared = True
+        rooms[c].cleared = k != "challenge"  # the challenge room is a fight
     normal = [c for c, r in rooms.items() if r.kind == "combat"]
-    if specials and len(normal) > 3:
-        c = random.choice(normal)
-        rooms[c].kind = specials.pop(0)
-        rooms[c].cleared = True
+    random.shuffle(normal)
+    while specials and len(normal) > 4:
+        c = normal.pop()
+        k = specials.pop(0)
+        rooms[c].kind = k
+        rooms[c].cleared = k != "challenge"
     # doors
     for c, r in rooms.items():
         for dname, (dx, dy) in DIRS.items():
@@ -154,10 +309,13 @@ def generate_floor(n_rooms, floor_index):
     combat = [r for r in rooms.values() if r.kind == "combat"]
     for r in combat:
         r.reward = random.choices(names, weights)[0]
-        r.obstacles = make_obstacles(random.choice([0, 1, 2, 3, 3, 4, 5]))
+        r.obstacles = random_layout()
+    for r in rooms.values():
+        if r.kind == "challenge":
+            r.obstacles = random_layout()
     boons = [r for r in combat if r.reward == "boon"]
     for r in combat:
-        if len(boons) >= 2:
+        if len(boons) >= 1:  # at least one upgrade room per subfloor (used to be two)
             break
         if r.reward != "boon":
             r.reward = "boon"

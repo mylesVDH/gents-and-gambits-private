@@ -7,7 +7,13 @@ from .util import V, circle_rect_resolve, point_seg_dist, vec_from_angle, angle_
 from . import content as C
 
 
-BALLROOM_KINDS = ("note", "petal", "shard")  # The Ball Room's bullets (drawn in game/ballroom_enemies.py)
+BALLROOM_KINDS = ("note", "petal", "shard")
+PRICE_FN = None  # set by World.draw_world: base price -> the price the local player pays
+
+
+def shown_price(base):
+    """The price a label should show: the same one the [E] prompt asks and the purchase takes."""
+    return PRICE_FN(base) if PRICE_FN is not None else base  # The Ball Room's bullets (drawn in game/ballroom_enemies.py)
 
 
 # ============================================================================ bullets
@@ -614,7 +620,7 @@ class Pedestal(Interactable):
             _mini_pickup(surf, {"heal": "heart", "key": "key", "blank": "blank", "ammo": "ammo"}[self.kind],
                          (x, cy), assets)
         if self.price:
-            draw_text(surf, assets.font(22, True), f"${self.price}", (x, y + 34), GOLD, anchor="midtop")
+            draw_text(surf, assets.font(22, True), f"${shown_price(self.price)}", (x, y + 34), GOLD, anchor="midtop")
 
 
 class Chest(Interactable):
@@ -668,7 +674,7 @@ class Chest(Interactable):
         pygame.draw.line(surf, tuple(c // 2 for c in col), (r.left, r.top + 12), (r.right, r.top + 12), 3)
         pygame.draw.rect(surf, GOLD, (x - 5, r.top + 8, 10, 10), border_radius=2)
         if self.cost_gold:
-            draw_text(surf, assets.font(22, True), f"${self.cost_gold}", (x, y + 22), GOLD, anchor="midtop")
+            draw_text(surf, assets.font(22, True), f"${shown_price(self.cost_gold)}", (x, y + 22), GOLD, anchor="midtop")
 
 
 class Shrine(Interactable):
@@ -706,7 +712,7 @@ class Shrine(Interactable):
             self.spin -= dt
             if self.spin <= 0:
                 user = self.user or run.players[0]
-                if roll(0.42, user.stats["luck"]):
+                if roll(0.3, user.stats["luck"]):  # was 0.42: upgrades are harder to get
                     self.wins += 1
                     run.emit("jackpot", user)
                     rar = roll_rarity(run, 0.1, user)
@@ -826,4 +832,101 @@ class BoonOrb(Interactable):
             draw_text(surf, assets.font(20, True), f"{len(self.claimed)} blessed", (x, y + 44), g["color"], "midtop")
 
 
-INTERACTABLE_CLASSES = {c.__name__: c for c in (Pedestal, Chest, Shrine, Portal, Shopkeeper, BoonOrb)}
+class Altar(Interactable):
+    """Sacrifice room: pay in blood (a share of your max HP, never lethal) for an item, twice at most."""
+
+    def __init__(self, pos):
+        super().__init__(pos)
+        self.radius = 36
+        self.cost = 30  # % of max HP
+        self.wins = 0
+
+    def prompt(self, run, player):
+        if self.wins >= 2:
+            return "The altar is sated."
+        return f"[E] Sacrifice {self.cost}% of your max HP for an item"
+
+    def interact(self, run, player):
+        if self.wins >= 2:
+            return
+        dmg = player.max_hp * self.cost / 100
+        if player.hp <= dmg + 1:
+            run.toast("Not enough blood...", (255, 120, 120), player)
+            return
+        player.hp -= dmg
+        player.flash = 0.3
+        self.wins += 1
+        self.cost += 10
+        rar = roll_rarity(run, 0.3, player)
+        run.room.interactables.append(Pedestal(self.pos + V(-110 if self.wins == 1 else 110, 50), "item",
+                                               random_item(rar)))
+        run.fx.burst(self.pos, (220, 30, 50), 36, 280)
+        run.fx.text(player.pos - V(0, 70), f"-{int(dmg)} HP", (255, 80, 90), 26)
+        run.sound.play("hurt", pos=self.pos)
+        run.sound.play("item", pos=self.pos)
+
+    def draw(self, surf, off, assets):
+        x, y = self.pos.x + off[0], self.pos.y + off[1]
+        sated = self.wins >= 2
+        glow = pygame.Surface((160, 110), pygame.SRCALPHA)
+        a = 30 if sated else int(60 + 30 * math.sin(self.t * 3))
+        pygame.draw.ellipse(glow, (200, 20, 40, a), glow.get_rect())
+        surf.blit(glow, glow.get_rect(center=(x, y + 10)))
+        pygame.draw.ellipse(surf, (0, 0, 0), (x - 50, y + 16, 100, 18))
+        body = pygame.Rect(0, 0, 92, 44)
+        body.center = (x, y + 8)
+        pygame.draw.rect(surf, (70, 64, 72), body, border_radius=4)
+        top = pygame.Rect(0, 0, 104, 16)
+        top.midbottom = (x, body.top + 4)
+        pygame.draw.rect(surf, (110, 102, 112), top, border_radius=3)
+        pygame.draw.rect(surf, (40, 34, 42), body, 2, border_radius=4)
+        rune = (90, 20, 30) if sated else (230, 40, 60)
+        pygame.draw.polygon(surf, rune, [(x, body.top + 10), (x + 9, body.centery + 4), (x, body.bottom - 6),
+                                         (x - 9, body.centery + 4)], 2)
+        for dx in (-40, 40):  # candles
+            pygame.draw.rect(surf, (230, 220, 200), (x + dx - 3, top.top - 16, 6, 16))
+            if not sated:
+                pygame.draw.ellipse(surf, (255, 160, 60), (x + dx - 4, top.top - 27 + math.sin(self.t * 9 + dx) * 1.5,
+                                                           8, 12))
+        if not sated:
+            pygame.draw.circle(surf, (140, 0, 20), (int(x), int(top.top - 2)), 7)  # the offering bowl
+
+
+class Fountain(Interactable):
+    """Fountain room: everyone can drink once - heals half your max HP."""
+
+    def __init__(self, pos):
+        super().__init__(pos)
+        self.radius = 52
+        self.claimed = []
+
+    def prompt(self, run, player):
+        if player.pid in self.claimed:
+            return "You already drank."
+        return "[E] Drink  (heal 50% of your max HP, once)"
+
+    def interact(self, run, player):
+        if player.pid in self.claimed:
+            return
+        self.claimed = list(self.claimed) + [player.pid]
+        player.heal(player.max_hp * 0.5, run)
+        run.fx.burst(self.pos, (120, 200, 255), 30, 220)
+        run.sound.play("revive", pos=self.pos)
+
+    def draw(self, surf, off, assets):
+        x, y = self.pos.x + off[0], self.pos.y + off[1]
+        pygame.draw.ellipse(surf, (0, 0, 0), (x - 70, y - 22, 140, 64))
+        pygame.draw.ellipse(surf, (150, 146, 160), (x - 66, y - 30, 132, 60))
+        pygame.draw.ellipse(surf, (60, 120, 200), (x - 56, y - 24, 112, 46))
+        for k in range(3):  # ripples
+            r = (self.t * 18 + k * 14) % 42
+            pygame.draw.ellipse(surf, (170, 220, 255), (x - r, y - 1 - r * 0.42, r * 2, r * 0.84), 1)
+        pygame.draw.rect(surf, (170, 166, 180), (x - 8, y - 50, 16, 30), border_radius=4)
+        pygame.draw.circle(surf, (190, 186, 200), (int(x), int(y - 52)), 11)
+        for k in range(5):  # the spout
+            a = self.t * 4 + k * 1.3
+            pygame.draw.circle(surf, (150, 210, 255), (int(x + math.sin(a) * 10), int(y - 60 + (k * 7 + self.t * 30) % 34)), 2)
+
+
+INTERACTABLE_CLASSES = {c.__name__: c for c in (Pedestal, Chest, Shrine, Portal, Shopkeeper, BoonOrb, Altar,
+                                                 Fountain)}

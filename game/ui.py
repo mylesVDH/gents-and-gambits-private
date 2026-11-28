@@ -284,9 +284,11 @@ def draw_hud(surf, run):
 
 # ------------------------------------------------------------------ minimap / map screen
 ROOM_COL = {"start": T.MUTED, "combat": T.LINE_HI, "boss": T.PINK, "treasure": T.GOLD, "shop": T.GREEN,
-            "shrine": T.VIOLET}
+            "shrine": T.VIOLET, "challenge": T.ORANGE, "sacrifice": T.RED, "fountain": (120, 200, 255),
+            "armory": (150, 180, 220)}
 ROOM_LABEL = {"start": "START", "combat": "FIGHT", "boss": "BOSS", "treasure": "CHEST", "shop": "SHOP",
-              "shrine": "SHRINE"}
+              "shrine": "SHRINE", "challenge": "CHALLENGE", "sacrifice": "ALTAR", "fountain": "FOUNTAIN",
+              "armory": "ARMORY"}
 
 
 def _known(run):

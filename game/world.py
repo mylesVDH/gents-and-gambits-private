@@ -8,6 +8,13 @@ from .entities import Pedestal
 from . import content as C
 
 
+# door frame colour and icon of each special room
+DOOR_COL = {"boss": (200, 60, 60), "treasure": (220, 190, 60), "shop": (90, 200, 120), "shrine": (180, 120, 255),
+            "challenge": (255, 140, 60), "sacrifice": (220, 40, 60), "fountain": (110, 190, 255),
+            "armory": (150, 180, 220)}
+SPECIAL_ICON = {"treasure": "T", "shop": "$", "shrine": "?", "challenge": "!", "sacrifice": "A", "fountain": "F",
+                "armory": "W"}
+
 class World:
     def __init__(self, assets, sound, fx):
         self.assets = assets
@@ -115,7 +122,7 @@ class World:
         return best
 
     # ================================================================= draw
-    def room_bg(self, room):
+    def room_bg(self, room):  # noqa: C901
         if room.bg is not None:
             return room.bg
         fd = self.floor_def
@@ -176,8 +183,7 @@ class World:
             if tr is None:
                 continue
             pygame.draw.rect(surf, (8, 6, 12), r)
-            frame = (200, 60, 60) if tr.kind == "boss" else (220, 190, 60) if tr.kind == "treasure" else \
-                (90, 200, 120) if tr.kind == "shop" else (180, 120, 255) if tr.kind == "shrine" else (70, 60, 90)
+            frame = DOOR_COL.get(tr.kind, (70, 60, 90))
             pygame.draw.rect(surf, frame, r, 4)
             if not open_:
                 if r.width > r.height:
@@ -209,9 +215,9 @@ class World:
             pygame.draw.circle(surf, (200, 40, 40), (x, y), icon_r)
             draw_text(surf, self.assets.font(26, True), "!", (x, y), (255, 255, 255), "center")
             return
-        if kind in ("treasure", "shop", "shrine"):
-            col = {"treasure": (230, 200, 60), "shop": (90, 210, 120), "shrine": (180, 120, 255)}[kind]
-            ch = {"treasure": "T", "shop": "$", "shrine": "?"}[kind]
+        if kind in SPECIAL_ICON:
+            col = DOOR_COL[kind]
+            ch = SPECIAL_ICON[kind]
             pygame.draw.circle(surf, col, (x, y), icon_r)
             draw_text(surf, self.assets.font(26, True), ch, (x, y), (20, 20, 20), "center", shadow=False)
             return
@@ -260,6 +266,8 @@ class World:
         for pk in self.room.pickups:
             pk.draw(surf, off, self.assets)
         drawables = []
+        from . import entities as _ent
+        _ent.PRICE_FN = self.price  # price labels show what you actually pay (floor markup, bribes)
         for it in self.room.interactables:
             drawables.append((it.pos.y, 0, it))
         for e in self.enemies:

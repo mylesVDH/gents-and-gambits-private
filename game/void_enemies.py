@@ -78,6 +78,30 @@ def hit(run, p, key):
     p.hurt(dmg(run, key), run)
 
 
+def _snd(self, run, name, min_gap=0.03, pos=None):
+    """A sound that belongs to this enemy: it is cut when the enemy dies (stop_sounds)."""
+    r = run.sound.play(name, min_gap, pos)
+    if not hasattr(self, "_sounds"):
+        self._sounds = []
+    self._sounds = [c for c in self._sounds if c[0] is None or c[0][0].get_busy()][-8:]
+    self._sounds.append((r, name))
+
+
+def stop_sounds(e, run):
+    """A Void enemy died: silence what it was playing (alarm, scream, falling ICBM, charging...). The host cuts
+    exactly its copies; co-op clients only hear names, so a name is stopped there when no other living enemy of the
+    same kind could be playing it."""
+    mine = getattr(e, "_sounds", None)
+    if not mine:
+        return
+    run.sound.stop_copies([c for c, _ in mine if c is not None])
+    others = any(o is not e and not o.dead and o.ai == e.ai for o in run.enemies)
+    if not others and run.sound.record is not None:
+        for name in {n for _, n in mine}:
+            run.sound.record.append(("stop", name))
+    e._sounds = []
+
+
 def _hp_bar(e, surf, x, top):
     if e.hp < e.max_hp:
         w = max(30, int(e.radius * 2))
@@ -134,7 +158,7 @@ def ai_baby(self, dt, run):
         if self.st <= 0:
             self.state, self.st = "dash", cfg["dash"]
             self.dash_from = V(self.pos)
-            run.sound.play(cfg["scream"], 0.1, self.pos)
+            _snd(self, run, cfg["scream"], 0.1, self.pos)
     elif self.state == "dash":
         d = self.jump_to - self.dash_from
         self.vel = d / cfg["dash"]
@@ -161,7 +185,7 @@ def baby_lock(self, run, windup):
     self.lock_ang = ang
     self.state, self.st = "windup", windup
     self.windup0 = windup
-    run.sound.play(cfg["alarm"], 0.05, self.pos)
+    _snd(self, run, cfg["alarm"], 0.05, self.pos)
 
 
 def draw_baby(self, surf, off, assets):
@@ -224,14 +248,14 @@ def ai_icbm(self, dt, run):
             self.icbm_tgt = random.choice(alive).pid
             self.state, self.st = "track", ICBM_TRACK
             self.alpha, self.invuln = 255, False
-            run.sound.play("void/ICBM_Indicator", 0.1)
+            _snd(self, run, "void/ICBM_Indicator", 0.1)
             self.icbm_follow(run, snap=True)
     elif self.state == "track":
         self.icbm_follow(run)
         if self.st <= 0:
             self.state, self.st = "fall", ICBM_FALL
             self.fall_from = V(self.pos)
-            run.sound.play("void/ICBM_falling_and_exploding", 0.1, self.jump_to)
+            _snd(self, run, "void/ICBM_falling_and_exploding", 0.1, self.jump_to)
     elif self.state == "fall":
         k = 1 - max(0.0, self.st) / ICBM_FALL
         self.pos = self.fall_from + (self.jump_to - self.fall_from) * (k * k)
@@ -427,7 +451,7 @@ def ai_guardian(self, dt, run):
             spot.y = max(ROOM.top + 40, min(ROOM.bottom - 40, spot.y))
             self.move_from, self.move_to = V(self.pos), spot
             self.state, self.st = "move", 0.45
-            run.sound.play(random.choice(cfg["move"]), 0.1, self.pos)
+            _snd(self, run, random.choice(cfg["move"]), 0.1, self.pos)
     elif self.state == "move":
         k = 1 - max(0.0, self.st) / 0.45
         self.pos = self.move_from + (self.move_to - self.move_from) * (1 - (1 - k) ** 2)
@@ -437,7 +461,7 @@ def ai_guardian(self, dt, run):
             ae = cfg.get("aim_err", 0.0)
             self.aim_err = random.uniform(-ae, ae)  # Voidbound: a sloppier aim, fixed for this volley
             self.guard_aim(run)
-            run.sound.play(cfg["warn"], 0.1, self.pos)
+            _snd(self, run, cfg["warn"], 0.1, self.pos)
     elif self.state == "prep":
         self.vel = V()
         self.guard_aim(run)
@@ -445,7 +469,7 @@ def ai_guardian(self, dt, run):
             self.state, self.st = "fire", 0.0
             self.volley = cfg["count_x"] if ex else cfg["count"]
             if not cfg.get("shot_each"):
-                run.sound.play(random.choice(cfg["shoot"]), 0.1, self.pos)
+                _snd(self, run, random.choice(cfg["shoot"]), 0.1, self.pos)
     elif self.state == "fire":
         self.vel = V()
         if self.st <= 0 and self.volley > 0:
@@ -460,7 +484,7 @@ def ai_guardian(self, dt, run):
                        cfg["color"], cfg["size"], reach)
             run.bullets.append(b)
             if cfg.get("shot_each"):
-                run.sound.play(random.choice(cfg["shoot"]), 0.05, self.pos)
+                _snd(self, run, random.choice(cfg["shoot"]), 0.05, self.pos)
             if cfg["beams"]:  # it bursts 30-60% of the way along its travel (or earlier, if it hits something)
                 lo, hi = cfg["burst_at"]
                 self.shots.append((b, V(self.pos), reach * random.uniform(lo, hi)))
@@ -855,14 +879,14 @@ def ai_vbicbm(self, dt, run):
             self.icbm_tgt = random.choice(alive).pid
             self.state, self.st = "track", VBI_TRACK
             self.alpha, self.invuln = 255, False
-            run.sound.play("void/Voidbound_ICBM_Indicator", 0.1)
+            _snd(self, run, "void/Voidbound_ICBM_Indicator", 0.1)
             self.icbm_follow(run, snap=True)
     elif self.state == "track":
         self.icbm_follow(run)
         if self.st <= 0:
             self.state, self.st = "fall", VBI_FALL
             self.fall_from = V(self.pos)
-            run.sound.play("void/Voidbound_ICBM_IndicatorFinal", 0.1)
+            _snd(self, run, "void/Voidbound_ICBM_IndicatorFinal", 0.1)
     elif self.state == "fall":
         k = 1 - max(0.0, self.st) / VBI_FALL
         self.pos = self.fall_from + (self.jump_to - self.fall_from) * (k * k)
@@ -897,7 +921,7 @@ def vbicbm_pattern(self, run):
             continue
         run.hazards.append(Hazard(pos, 62, 0, 0, "enemy", "bomb", VBI_PURPLE, fuse=0.55 + delay,
                                   burst=dmg(run, "vbicbm")))
-    run.sound.play("void/Voidbound_ICBM_Explosion", 0.1, c)
+    _snd(self, run, "void/Voidbound_ICBM_Explosion", 0.1, c)
     run.fx.add_shake(10)
     self.mouth_t = 0.6
     gone = VBI_GONE

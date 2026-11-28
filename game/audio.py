@@ -515,6 +515,17 @@ class Audio:
             ch.set_volume(v * min(1.0, 1.6 * (1 - pan)), v * min(1.0, 1.6 * pan))
         else:
             ch.set_volume(v, v)
+        return ch, snd  # so a caller can cut exactly this copy later (stop_copies)
+
+    @staticmethod
+    def stop_copies(copies):
+        """Cut the given (channel, sound) copies if they are still playing (local only)."""
+        for ch, snd in copies:
+            try:
+                if ch.get_busy() and ch.get_sound() is snd:
+                    ch.stop()
+            except (pygame.error, AttributeError):
+                pass
 
     # -------------------------------------------------------------- music
     def _path(self, name):

@@ -55,6 +55,19 @@ class Bot:
         self.room_time = 0.0
         self.tried = set()
 
+    def nav(self, w, p, goal):
+        """Straight at the goal, or round the walls (a distance field to it) when something is in the way."""
+        goal = V(goal)
+        obs = w.room.obstacles
+        if not obs or not any(o.clipline(p.pos, goal) for o in obs):
+            return goal - p.pos
+        key = (id(w.room), int(goal.x) // 20, int(goal.y) // 20)
+        if getattr(self, "_nav_key", None) != key:
+            from game.dungeon import DistanceField
+            self._nav, self._nav_key = DistanceField(obs, [goal], pad=24), key
+        d = self._nav.dir(p.pos)
+        return d if d is not None else goal - p.pos
+
     def door_point(self, d):
         return {"N": V(ROOM.centerx, ROOM.top + 5), "S": V(ROOM.centerx, ROOM.bottom - 5),
                 "W": V(ROOM.left + 5, ROOM.centery), "E": V(ROOM.right - 5, ROOM.centery)}[d]
@@ -155,7 +168,12 @@ class Bot:
             if move.length() < 30:
                 move = V()
         elif enemies:
-            e = min(enemies, key=lambda e: e.pos.distance_to(p.pos))
+            obs = w.room.obstacles
+
+            def seen(e):  # a clear line of fire (no wall / desk in between)
+                return not any(o.clipline(p.pos, e.pos) for o in obs)
+            vis = [e for e in enemies if seen(e)]
+            e = min(vis or enemies, key=lambda e: e.pos.distance_to(p.pos))
             aim = V(e.pos)
             fire = True
             d = e.pos - p.pos
@@ -165,6 +183,9 @@ class Bot:
                 perp = V(-n.y, n.x) * (1 if int(self.t / 2) % 2 else -1)
                 far = min(300, p.weapon.d["range"] * 0.7)
                 move = perp + (n if dist > far else -n if dist < far * 0.6 else V())
+                if not vis:  # everyone is behind cover: circle round it (keep one direction for a while)
+                    side = 1 if int(self.t / 3.5) % 2 else -1
+                    move = V(-n.y, n.x) * side * 1.6 + n * 0.6
             close = [b for b in w.bullets if b.owner == "enemy" and b.pos.distance_to(p.pos) < 70]
             if close and random.random() < 0.025:
                 pressed.add("dash")
@@ -188,7 +209,7 @@ class Bot:
                     pressed.add("interact")
                     self.tried.add(id(it))
                 else:
-                    move = d
+                    move = self.nav(w, p, it.pos)
             elif portal:
                 d = portal[0].pos - p.pos
                 if d.length() < 60:
@@ -200,11 +221,12 @@ class Bot:
                     self.goal_door = self.choose_door(w)
                 if not self.waypoint_hit:
                     d = V(ROOM.center) - p.pos
-                    if d.length() < 90 or self.stuck > 0.3:
+                    if d.length() < 90 or self.stuck > 0.3 or any(o.inflate(60, 60).collidepoint(ROOM.center)
+                                                                  for o in w.room.obstacles):
                         self.waypoint_hit = True
-                    move = d
+                    move = self.nav(w, p, V(ROOM.center))
                 else:
-                    move = self.door_point(self.goal_door) - p.pos
+                    move = self.nav(w, p, self.door_point(self.goal_door))
         if move.length_squared() > 0:
             move = move.normalize()
         if p.pos.distance_to(self.last_pos) < 0.5 and move.length_squared() > 0:
