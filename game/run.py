@@ -12,6 +12,8 @@ from .dungeon import generate_floor, OPP
 from .fx import FX
 from .world import World
 from . import content as C
+from . import runlog
+from .runlog import RunLog
 
 EMPTY_INPUT = dict(move=(0, 0), aim=(640, 360), fire=False, pressed=())
 
@@ -48,6 +50,10 @@ class Run(World):
         self.app = app
         self.meta = app.meta
         self.options = dict(options or {})
+        self.log = RunLog(self)  # damage by source, deaths, time per room -> runlog.jsonl
+        self.mode = self.options.get("mode", "normal")  # normal | daily (one seed for everyone today) | rush
+        if self.options.get("seed") is not None:
+            random.seed(self.options["seed"])
         self.difficulty = difficulty
         self.diff_mult = C.DIFFICULTIES[difficulty]["mult"]
         self.local_pid = local_pid
@@ -186,7 +192,15 @@ class Run(World):
         size = room_size_for(self.floor_idx)
         # The Celestial's arena (and the Void's pylon rooms) keep one screen: her fight is laid out for it
         boss_size = BASE_ROOM if self.floor_def.get("style") == "void" else size
-        self.rooms = generate_floor(n_rooms, self.floor_idx, size, boss_size)
+        seed = self.options.get("seed")
+        if seed is not None:  # the daily run: this floor is the same for everyone, however the run went so far
+            keep = random.getstate()
+            random.seed(f"{seed}:{self.loop}:{self.floor_idx}:{self.sub}")
+        if self.mode == "rush":  # boss rush: a start room with rewards, then the boss
+            from .dungeon import rush_floor
+            self.rooms = rush_floor(size, boss_size)
+        else:
+            self.rooms = generate_floor(n_rooms, self.floor_idx, size, boss_size)
         if self.sub == 0 or not self.boss_order:
             pool = list(self.floor_def["bosses"])
             random.shuffle(pool)
@@ -196,6 +210,8 @@ class Run(World):
             r.group_claims = {}
             if r.reward == "boon":
                 r.god = random.choice(gods)
+        if seed is not None:
+            random.setstate(keep)
         self.room = self.rooms[(0, 0)]
         from .settings import set_room_size
         set_room_size(self.room.size)
@@ -213,6 +229,30 @@ class Run(World):
         self.emit("floor", None, floor=self.floor_idx)
         if self.floor_idx == 0 and self.sub == 0 and self.loop == 0 and not self.options.get("boss"):
             self.room.interactables.append(BoonOrb(V(ROOM.centerx, ROOM.centery - 60), random.choice(gods)))
+        if self.mode == "rush":
+            self.rush_rewards()
+
+    def rush_rewards(self):
+        """Boss rush: no rooms to clear between bosses, so the start room hands out what they would have: a choice
+        of two items (one each), an upgrade, hearts and some gold; a gun or an active item now and then."""
+        c = V(ROOM.centerx, ROOM.centery - 40)
+        room = self.room
+        for i in range(2):
+            rar = roll_rarity(self, 0.2 + 0.05 * self.floor_idx)
+            room.interactables.append(Pedestal(c + V(-260 + i * 120, 0), "item", random_item(rar), group="rush"))
+        if self.floor_idx + self.sub > 0 or self.loop:
+            room.interactables.append(BoonOrb(c + V(200, 0), random.choice(list(C.GODS))))
+        extra = random.random()
+        if extra < 0.3:
+            owned = {w.id for p in self.players for w in p.weapons}
+            choices = [w for w in C.FOUND_WEAPONS if w not in owned] or C.FOUND_WEAPONS
+            room.interactables.append(Pedestal(c + V(0, 170), "weapon", random.choice(choices)))
+        elif extra < 0.55:
+            room.interactables.append(Pedestal(c + V(0, 170), "active", random.choice(list(C.ACTIVES))))
+        for _ in range(1 + len(self.players) // 2):
+            room.pickups.append(self.make_pickup(c + V(0, 90), "heart"))
+        for _ in range(4 + self.floor_idx):
+            room.pickups.append(self.make_pickup(c + V(0, 90), "coin", 5))
 
     def place_players(self, center, axis=V(1, 0)):
         n = len(self.players)
@@ -294,6 +334,7 @@ class Run(World):
         self.sub = 0
         self.fade = 0.6
         self.emit("loop", None)
+        self.log.reset()
         self.start_floor()
 
     # ================================================================= rooms
@@ -404,6 +445,7 @@ class Run(World):
             room.group_claims = {}
         first = not room.visited
         room.visited = True
+        self.log.room_enter(room)
         if came_from is not None:
             d = OPP[came_from]
             if d == "N":
@@ -647,6 +689,7 @@ class Run(World):
     def clear_room(self):
         room = self.room
         room.cleared = True
+        self.log.room_clear()
         if room.kind == "final":
             return
         self.stats["rooms"] += 1
@@ -801,7 +844,14 @@ class Run(World):
         if iid not in p.items:
             p.item_order.append(iid)
         p.items[iid] = p.items.get(iid, 0) + 1
+        had = set(getattr(p, "synergies", ()))
         p.recalc()
+        for sid in p.synergies:  # a new pair of items that work together
+            if sid not in had:
+                sd = C.SYN_BY_ID[sid]
+                p.toasts.append([f"Synergy! {sd['name']}: {sd['desc']}", GOLD, 4.0])
+                p.toasts = p.toasts[-4:]
+                self.fx.ring(p.pos, 120, GOLD, 0.6)
         if iid == "hoodie":
             p.shield_hp = p.stats["shield"]
         if not quiet:
@@ -869,7 +919,7 @@ class Run(World):
             p.heal(p.max_hp * 0.25, self)
             self.sound.play("pickup", pos=pk.pos)
         elif k == "orb":
-            p.heal(pk.value, self, quiet=True)
+            p.heal(pk.value * (2 if p.has_syn("snack_time") else 1), self, quiet=True)
             self.sound.play("pickup", 0.1, pk.pos)
         elif k == "key":
             p.keys += 1
@@ -963,6 +1013,11 @@ class Run(World):
                 self.fx.trail(b.pos, (200, 220, 255), 4, 0.3)
 
     def explode(self, pos, radius, dmg, side, color, crit=False, burn=0, src=None):
+        if side == "player" and isinstance(src, Player):
+            if src.has_syn("chemistry"):
+                radius *= 1.4
+            if src.has_syn("wildfire"):
+                burn = max(burn, 10)
         self.fx.ring(pos, radius, color, 0.35)
         self.fx.burst(pos, color, 18, radius * 3, 0.4, 5)
         self.fx.add_shake(min(10, radius / 20), player=side == "player")
@@ -987,6 +1042,8 @@ class Run(World):
                 dmg *= 1 + 0.5 * p.stacks["ruler"] * (0.5 if e.boss else 1.0)
             if e.chill_t > 0 and p.slots["attack"] == "fr_attack":
                 dmg *= 1 + p.boon("fr_attack") / 100
+            if e.chill_t > 0 and p.has_syn("deep_freeze"):
+                dmg *= 1.25
         from .enemies import resistance, hit_cap, HIT_OVERFLOW
         res = resistance(e, self)
         if res:  # RES blocks a share of every hit
@@ -1251,7 +1308,9 @@ class Run(World):
         if self.options.get("boss_phase", 1) > 1 and not getattr(self, "_phase_done", False):
             self.apply_boss_phase()
         if self.final is not None:
+            runlog.SOURCE = self.final
             self.final.update(dt, inputs)
+            runlog.SOURCE = None
             if self.over:
                 return
         if not any(not p.dead and not p.downed for p in self.players):
@@ -1321,17 +1380,24 @@ class Run(World):
                 else:
                     self.clear_room()
 
+        # runlog.SOURCE: whoever acts, so a hit on a player is put down to the enemy / attack that dealt it
         for e in self.enemies:
             if not e.dead:
+                runlog.SOURCE = e
                 e.update(dt, self)
         for b in self.bullets:
             if b.alive:
+                runlog.SOURCE = b.by
                 b.update(dt, self)
+        runlog.SOURCE = None
         self.resolve_bullets()
         for h in self.hazards:
+            runlog.SOURCE = h.by
             h.update(dt, self)
         for bm in self.beams:
+            runlog.SOURCE = bm.by
             bm.update(dt, self)
+        runlog.SOURCE = None
         for a in self.allies:
             a.update(dt, self)
         for pk in self.room.pickups:
@@ -1411,7 +1477,7 @@ class Run(World):
                     if b.pos.distance_to(p.pos - V(0, 14)) < p.radius * 0.75 + b.size:
                         if p.dash_t > 0 or p.inv > 0 or p.sick_t > 0 or p.boon_choice:
                             continue
-                        if p.hurt(b.dmg, self) and b.chill:
+                        if p.hurt(b.dmg, self, source=b.by) and b.chill:
                             p.chill_t = 2.0
                         b.alive = False
                         break

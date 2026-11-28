@@ -49,6 +49,13 @@ class App:
         if updater.FROZEN and self.meta.settings.get("auto_update", True):
             updater.UPDATER.check(auto=True)
         self.voice = Voice(self.meta.settings, self.sound)
+        from .controls import Controls, Pad
+        self.controls = Controls(self.meta.settings)  # rebindable keys
+        from . import entities
+        entities.CONTRAST = self.meta.settings.get("bullet_style") == "contrast"
+        self.pad = Pad()                              # a game controller, if one is plugged in
+        from . import controls
+        controls.CURRENT, controls.PAD_DEV = self.controls, self.pad
         self.tracker = Tracker(self.meta, self.sound)
         self.running = True
         from .lobby import MainMenu
@@ -66,6 +73,8 @@ class App:
 
     def apply_settings(self):
         s = self.meta.settings
+        from . import entities
+        entities.CONTRAST = s.get("bullet_style") == "contrast"
         from . import i18n
         if s.get("lang", "en") != i18n.LANG:
             i18n.load(s.get("lang", "en"))
@@ -78,6 +87,13 @@ class App:
                 pass
 
     def step(self, dt, events):
+        pad = self.pad
+        for e in events:
+            pad.handle(e)
+        pad.poll()
+        if pad.connected:  # a controller: the game scene reads its sticks; menus get it as mouse / key events
+            fn = getattr(self.scene, "pad_events", None)
+            events = list(events) + (fn(pad, dt) if fn is not None else pad.menu_events(dt, (W, H)))
         for e in events:
             if e.type == pygame.QUIT:
                 self.running = False

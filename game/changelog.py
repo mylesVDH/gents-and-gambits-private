@@ -1,8 +1,17 @@
 """Update log shown on the main menu (newest first). Add an entry at the top for every release."""
 
 UPDATES = [
-    dict(version="0.11.1", date="2026-11-28", title="Eyes Open",
-         notes=["Arrows at the edge of the screen point at enemies you can't see in the bigger rooms (bosses gold and pulsing, elites in their colour, teammates in theirs)"]),
+    dict(version="0.12", date="2026-11-28", title="Your Way",
+         notes=["Arrows at the edge of the screen point at enemies you can't see in the bigger rooms (bosses gold and pulsing, elites in their colour, teammates in theirs)",
+                "Two new modes in the lobby: DAILY (today's dungeon is the same for everyone, and the lobby shows your best today) and BOSS RUSH (boss after boss, with a room of rewards before each one)",
+                "7 new active items: Fire Drill, Silent Reading, Cardboard Cutout, Overhead Projector, Double Espresso, Group Project and Lost & Found (13 in all)",
+                "13 item synergies: some pairs of items work together for an extra effect (Sugar Rush, Deep Freeze, Wildfire...). Find them in the Index under Upgrades > Synergies and on the TAB screen",
+                "Controllers: plug one in and play twin-stick (left stick moves, right stick aims, push it all the way to shoot, RT shoots, A dashes); on menus the stick moves the cursor and A clicks",
+                "Settings > Controls: put every action on any key or mouse button (two each); keys that clash turn orange, and the HUD and tips show your own keys",
+                "Settings > Game > Enemy bullets: High contrast gives every enemy bullet a white and a black rim (easier to see for colour-blind players and on busy floors)",
+                "Tips for new players: a short tip the first time something comes up (dashing, upgrades, shops, elites, bosses, low health, being downed...). Turn them off or show them again in Settings > Game",
+                "The death screen says what killed you and what hurt you most; every run is saved to runlog.jsonl next to your save, so balance can be measured instead of guessed",
+                "Fewer stutters: making a floor is 4x faster, The Celestial's sounds load before her fight, and the rooms next door are prepared while you're still in yours"]),
     dict(version="0.11", date="2026-11-28", title="Bigger Rooms",
          notes=["Co-op: split up! Walk into cleared rooms, shops and treasure rooms on your own; a room with enemies only opens when everyone is in the same room (away from the group you can't shoot or use abilities)",
                 "Co-op scaling is gentler: per extra player enemies get +30% HP (was 40%), +4% damage (was 8%), 40% more of them (was 50%), 3% faster (was 5%); bosses +55% HP (was 70%)",

@@ -5,6 +5,9 @@ import pygame
 from .settings import ROOM, GOLD, RARITY_COL, WHITE
 from .util import V, circle_rect_resolve, point_seg_dist, vec_from_angle, angle_to, draw_text, roll
 from . import content as C
+from . import runlog
+
+CONTRAST = False  # Settings > Game > Enemy bullets: High contrast (bright core, white and black rims)
 
 
 BALLROOM_KINDS = ("note", "petal", "shard")
@@ -28,6 +31,7 @@ class Bullet:
                  explode=0, crit=False, burn=0, chill=0, chain=0, proc=1.0, streak=False, fade=False,
                  kind=None, delay=0.0, ghost=False, knock=0, src=None):
         self.src = src  # owning Player (for item procs), None for enemy bullets
+        self.by = runlog.label(runlog.SOURCE) if owner == "enemy" else None  # who fired it (the run log)
         self.pos = V(pos)
         self.vel = V(vel)
         self.dmg = dmg
@@ -165,9 +169,25 @@ class Bullet:
                 if self.fade:
                     k = max(0.25, self.range / max(1, self.max_range))
                     s = max(2, int(self.size * (1.6 - k)))
+                if CONTRAST:  # quieter player shots, so the enemy bullets stand out
+                    pygame.draw.circle(surf, self.color, (int(x), int(y)), max(2, int(s * 0.7)))
+                    return
                 pygame.draw.circle(surf, self.color, (int(x), int(y)), s)
                 pygame.draw.circle(surf, WHITE, (int(x), int(y)), max(1, s // 2))
         else:
+            if CONTRAST:  # every enemy bullet gets a black and a white rim: readable on any floor, for any eyes
+                z0 = getattr(self, "z", 0) if self.lob is not None else 0
+                if z0:  # a lobbed shot: its shadow shows where it lands
+                    pygame.draw.ellipse(surf, (0, 0, 0), (x - self.size, y - self.size * 0.4, self.size * 2,
+                                                          self.size * 0.8))
+                c = (int(x), int(y - z0))
+                pygame.draw.circle(surf, (0, 0, 0), c, self.size + 5)
+                pygame.draw.circle(surf, (255, 255, 255), c, self.size + 3)
+                if self.kind not in BALLROOM_KINDS and self.kind not in ("coin", "card"):
+                    pygame.draw.circle(surf, (0, 0, 0), c, self.size + 1)
+                    pygame.draw.circle(surf, self.color, c, self.size)
+                    pygame.draw.circle(surf, (255, 255, 255), c, max(1, self.size // 2 - 1))
+                    return
             if self.kind in BALLROOM_KINDS:
                 from .ballroom_enemies import draw_bullet
                 draw_bullet(self, surf, x, y)
@@ -264,6 +284,7 @@ class Hazard:
     def __init__(self, pos, radius, dps, life, side, kind="fire", color=(255, 120, 40), fuse=0.0, burst=0,
                  src=None):
         self.src = src
+        self.by = runlog.label(runlog.SOURCE) if side == "enemy" else None
         self.pos = V(pos)
         self.radius = radius
         self.dps = dps
@@ -336,6 +357,7 @@ class Beam:
     def __init__(self, origin, angle, length, width, dmg, life, side, telegraph=0.7, rot=0.0, follow=None,
                  color=(255, 60, 90), once=False, src=None):
         self.src = src
+        self.by = runlog.label(runlog.SOURCE) if side == "enemy" else None
         self.origin = V(origin)
         self.angle = angle
         self.length = length

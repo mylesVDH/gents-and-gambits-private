@@ -36,6 +36,7 @@ class Session:
         self.local_pid = 0
         self.players = {}  # pid -> dict(pid, name, char, ready, upgrades)
         self.difficulty = app.meta.difficulty
+        self.run_mode = "normal"  # normal | daily | rush (the host picks; clients see it)
         self.options = {}
         self.in_game = False
         self.inputs = {}
@@ -90,7 +91,7 @@ class Session:
     def lobby_state(self):
         return {"t": "lobby", "players": [dict(pid=p["pid"], name=p["name"], char=p["char"], ready=p["ready"])
                                           for _, p in sorted(self.players.items())],
-                "difficulty": self.difficulty}
+                "difficulty": self.difficulty, "run_mode": self.run_mode}
 
     def pings(self):
         if self.mode == "host":
@@ -118,6 +119,11 @@ class Session:
 
     def set_difficulty(self, d):
         self.difficulty = d
+        if self.mode == "host":
+            self.host.broadcast(self.lobby_state())
+
+    def set_run_mode(self, mode):
+        self.run_mode = mode
         if self.mode == "host":
             self.host.broadcast(self.lobby_state())
 
@@ -289,6 +295,8 @@ class Session:
             players[self.local_pid]["upgrades"] = dict(self.app.meta.upgrades)
         self.players = players
         self.difficulty = int(m.get("difficulty", self.difficulty))
+        rm = m.get("run_mode", "normal")
+        self.run_mode = rm if rm in ("normal", "daily", "rush") else "normal"
 
     def _on_input(self, pid, m):
         try:

@@ -119,6 +119,12 @@ class Backdrop:
         surf.blit(vign, (0, 0))
 
 
+
+def daily_seed():
+    """Today's date as a number (20261128): the daily run's seed."""
+    import time
+    return int(time.strftime("%Y%m%d"))
+
 class MenuScene:
     music = "menu"
 
@@ -789,6 +795,10 @@ class LobbyScene(MenuScene):
             opts["enemy_test"] = enemy
         if opts:
             opts["cheats"] = True
+        if s.run_mode != "normal" and not boss and not enemy:
+            opts["mode"] = s.run_mode
+            if s.run_mode == "daily":
+                opts["seed"] = daily_seed()
         s.me["char"] = ch["id"]
         s.me["upgrades"] = dict(m.upgrades)
         m.difficulty = s.difficulty
@@ -1094,6 +1104,7 @@ class LobbyScene(MenuScene):
         d = C.DIFFICULTIES[self.session.difficulty]
         T.text(surf, T.body(13, True), f"{d['name']}: {d['desc']}", (info.x + 18, info.bottom - 28),
                T.DIFF_COLORS[self.session.difficulty % 4])
+        self.draw_mode(surf, pygame.Rect(right.x, info.bottom + 14 + 118 + 14, right.width, 150))
         ur = pygame.Rect(right.x, info.bottom + 14, right.width, 118)
         hover = ur.collidepoint(self.ui.mouse())
         T.box(surf, ur, T.SURF_HI if hover else T.SURF, T.VIOLET if hover else T.LINE, 2)
@@ -1106,6 +1117,32 @@ class LobbyScene(MenuScene):
         self.ui.regions.append((ur, lambda: self.app.set_scene(UpgradeTreeScene(self.app, self))))
         self.ui.button(surf, pygame.Rect(right.x, right.bottom - 64, right.width, 64), "START RUN", self.start,
                        size=30, primary=True)
+
+    def draw_mode(self, surf, r):
+        """NORMAL / DAILY / BOSS RUSH (the host picks, clients see the choice)."""
+        s = self.session
+        T.box(surf, r)
+        T.caps(surf, "MODE", (r.x + 16, r.y + 14), T.MUTED, 12)
+        can = s.mode != "client"
+        modes = [("normal", "NORMAL"), ("daily", "DAILY"), ("rush", "BOSS RUSH")]
+        bw = (r.width - 32 - 12) // 3
+        for i, (key, label) in enumerate(modes):
+            self.ui.button(surf, pygame.Rect(r.x + 16 + i * (bw + 6), r.y + 38, bw, 36), label,
+                           lambda k=key: s.set_run_mode(k), enabled=can or s.run_mode == key,
+                           selected=s.run_mode == key, size=17)
+        if s.run_mode == "daily":
+            from . import i18n
+            desc = i18n.tr("Today's dungeon: the same floors for everyone, all day.")  # two sentences, each
+            best = self.app.meta.daily                                               # translated on its own
+            if best and best.get("day") == daily_seed():
+                deep = "the end" if best.get("victory") else f"F{best['floor'] + 1}-{best['sub'] + 1}"
+                desc += " " + i18n.tr(f"Your best today: {deep}.")
+        elif s.run_mode == "rush":
+            desc = "Boss after boss. A start room with rewards before each one, no other rooms."
+        else:
+            desc = "The full run: rooms, shops, shrines and a boss at the end of every subfloor."
+        for i, ln in enumerate(T.wrap(T.body(13), desc, r.width - 32)[:3]):
+            T.text(surf, T.body(13), ln, (r.x + 16, r.y + 86 + i * 18), T.TEXT_2)
 
     def draw_players(self, surf, r):
         a = self.app.assets
@@ -1300,7 +1337,9 @@ class LobbyScene(MenuScene):
         y = r.y
         if s.mode != "solo":
             voice_h = 128
-            chat = pygame.Rect(r.x, y, r.width, r.height - start_h - voice_h - 24)
+            mode_h = 150
+            self.draw_mode(surf, pygame.Rect(r.x, r.bottom - start_h - 12 - mode_h, r.width, mode_h))
+            chat = pygame.Rect(r.x, y, r.width, r.height - start_h - voice_h - mode_h - 36)
             T.box(surf, chat)
             T.caps(surf, "CHAT", (chat.x + 16, chat.y + 14), T.MUTED, 14)
             s.chat.draw(surf, a, pygame.Rect(chat.x + 4, chat.y + 38, chat.width - 8, chat.height - 100), fade=False,
@@ -1596,6 +1635,7 @@ class SettingsScene(MenuScene):
         self.back = back
         self.tab = "audio"
         self.binding = False
+        self.bind_slot = None  # (action, 0 | 1): the controls tab waits for a key / mouse button
         self.confirm_reset = 0.0
         self.msg, self.msg_t = "", 0.0
         self.devices = [""] + capture_devices()
@@ -1617,6 +1657,24 @@ class SettingsScene(MenuScene):
                 self.app.meta.settings["ptt_key"] = pygame.key.name(e.key)
             self.binding = False
             return
+        if self.bind_slot is not None:  # Settings > Controls: the next key or mouse button is the new binding
+            act, slot = self.bind_slot
+            ctl = self.app.controls
+            if e.type == pygame.KEYDOWN and not getattr(e, "pad", False):
+                if e.key in (pygame.K_BACKSPACE, pygame.K_DELETE):
+                    ctl.clear(act, slot)
+                elif e.key != pygame.K_ESCAPE:
+                    ctl.bind(act, pygame.key.name(e.key), slot)
+                self.bind_slot = None
+                self.app.meta.save()
+                return
+            if e.type == pygame.MOUSEBUTTONDOWN and e.button in (1, 2, 3, 6, 7) and not getattr(e, "pad", False):
+                ctl.bind(act, f"mouse {e.button}", slot)
+                self.bind_slot = None
+                self.app.meta.save()
+                return
+            if e.type in (pygame.MOUSEBUTTONUP, pygame.MOUSEMOTION, pygame.MOUSEWHEEL):
+                return
         if e.type == pygame.KEYDOWN and e.key == pygame.K_ESCAPE:
             self.close()
             return
@@ -1676,9 +1734,11 @@ class SettingsScene(MenuScene):
         self.ui.begin()
         st = self.app.meta.settings
         top_bar(self, surf, "SETTINGS", self.close, "Changes save automatically · ESC to go back")
-        for i, (key, label) in enumerate([("audio", "AUDIO"), ("voice", "VOICE CHAT"), ("game", "GAME")]):
+        for i, (key, label) in enumerate([("audio", "AUDIO"), ("voice", "VOICE CHAT"), ("controls", "CONTROLS"),
+                                          ("game", "GAME")]):
             self.ui.button(surf, pygame.Rect(32, 96 + i * 60, 220, 52), label,
-                           lambda k=key: setattr(self, "tab", k), selected=self.tab == key, size=22)
+                           lambda k=key: (setattr(self, "tab", k), setattr(self, "bind_slot", None)),
+                           selected=self.tab == key, size=22)
         r = pygame.Rect(272, 96, W - 272 - 32, H - 96 - 24)
         T.box(surf, r)
         x, w = r.x + 40, r.width // 2 - 80
@@ -1698,15 +1758,25 @@ class SettingsScene(MenuScene):
         elif self.tab == "voice":
             T.caps(surf, "VOICE CHAT", (r.x + 32, r.y + 26), T.MUTED, 14)
             self.draw_voice(surf, pygame.Rect(r.x, r.y + 40, r.width, r.height - 40), x, w)
+        elif self.tab == "controls":
+            self.draw_controls(surf, r)
         else:
             T.caps(surf, "GAME", (r.x + 32, r.y + 26), T.MUTED, 14)
-            self.ui.toggle(surf, pygame.Rect(x, r.y + 70, w, 40), st["screen_shake"],
+            self.ui.toggle(surf, pygame.Rect(x, r.y + 64, w, 40), st["screen_shake"],
                            lambda v: self.set("screen_shake", v), "Screen shake")
-            self.ui.toggle(surf, pygame.Rect(x, r.y + 126, w, 40), st["damage_numbers"],
+            self.ui.toggle(surf, pygame.Rect(x, r.y + 112, w, 40), st["damage_numbers"],
                            lambda v: self.set("damage_numbers", v), "Damage numbers")
-            self.ui.toggle(surf, pygame.Rect(x, r.y + 182, w, 40), st["fullscreen"],
+            self.ui.toggle(surf, pygame.Rect(x, r.y + 160, w, 40), st["fullscreen"],
                            lambda v: self.set("fullscreen", v), "Fullscreen")
-            self.ui.cycle(surf, pygame.Rect(x, r.y + 250, w, 40), [47474, 47475, 47476, 27015, 7777], st["port"],
+            self.ui.toggle(surf, pygame.Rect(x, r.y + 208, w - 150, 40), st.get("hints", True),
+                           lambda v: self.set("hints", v), "Tips for new players")
+            seen = bool(self.app.meta.hints_seen)
+            self.ui.button(surf, pygame.Rect(x + w - 136, r.y + 208, 136, 40), "SHOW AGAIN", self.reset_hints,
+                           size=16, enabled=seen)
+            self.ui.cycle(surf, pygame.Rect(x, r.y + 256, w, 40), ["normal", "contrast"], st.get("bullet_style", "normal"),
+                          lambda v: self.set("bullet_style", v), "Enemy bullets",
+                          {"normal": "Normal", "contrast": "High contrast"})
+            self.ui.cycle(surf, pygame.Rect(x, r.y + 304, w, 40), [47474, 47475, 47476, 27015, 7777], st["port"],
                           lambda v: self.set("port", v), "Network port (host & join)")
             from . import i18n
             self.ui.cycle(surf, pygame.Rect(r.centerx + 20, r.y + 70, w, 40), list(i18n.LANGS), st.get("lang", "en"),
@@ -1716,16 +1786,63 @@ class SettingsScene(MenuScene):
                        T.ORANGE)
             self.draw_updates(surf, pygame.Rect(r.centerx + 20, r.y + 160, w, 230))
             # reset progress: two clicks within 3 s
-            T.caps(surf, "PROGRESS", (x, r.y + 330), T.MUTED, 13)
+            T.caps(surf, "PROGRESS", (x, r.y + 376), T.MUTED, 13)
             T.text(surf, T.body(14), "Wipes essence, upgrades, unlocked characters, trophies, the index and run "
-                                     "stats.", (x, r.y + 354), T.TEXT_2)
-            T.text(surf, T.body(14), "Your settings and name stay. This cannot be undone.", (x, r.y + 374), T.TEXT_2)
+                                     "stats.", (x, r.y + 400), T.TEXT_2)
+            T.text(surf, T.body(14), "Your settings and name stay. This cannot be undone.", (x, r.y + 420), T.TEXT_2)
             armed = self.confirm_reset > 0
-            self.ui.button(surf, pygame.Rect(x, r.y + 406, 300, 48),
+            self.ui.button(surf, pygame.Rect(x, r.y + 452, 300, 48),
                            "CLICK AGAIN TO RESET" if armed else "RESET PROGRESS", self.reset_progress,
                            accent=T.RED, color=T.RED, selected=armed, size=22)
         if self.msg_t > 0:
             T.text(surf, T.body(16, True), self.msg, (r.centerx, r.bottom - 22), T.ORANGE, "midbottom")
+
+    def reset_hints(self):
+        self.app.meta.hints_seen = []
+        self.app.meta.save()
+        self.msg, self.msg_t = "Tips will show again in your next run.", 3.0
+
+    def draw_controls(self, surf, r):
+        """Settings > Controls: two keys / mouse buttons per action (click one, then press the new key; DELETE
+        clears it, ESC keeps it), and what a controller does."""
+        from .controls import ACTIONS, LABELS, key_label
+        ctl = self.app.controls
+        T.caps(surf, "KEYBOARD & MOUSE", (r.x + 32, r.y + 26), T.MUTED, 14)
+        T.text(surf, T.body(13), "Click a key, then press the new one (or a mouse button). DELETE clears it, ESC "
+                                 "cancels.", (r.right - 32, r.y + 26), T.MUTED, "topright")
+        col_w = (r.width - 96) // 2
+        rows = (len(ACTIONS) + 1) // 2
+        for i, (act, _, _) in enumerate(ACTIONS):
+            cx = r.x + 32 + (i // rows) * (col_w + 32)
+            y = r.y + 58 + (i % rows) * 40
+            clash = bool(ctl.conflicts(act))
+            T.text(surf, T.body(15), LABELS[act], (cx, y + 18), T.ORANGE if clash else T.TEXT, "midleft")
+            binds = ctl.binds(act)
+            for slot in (0, 1):
+                bx = cx + col_w - (2 - slot) * 124 + 4
+                waiting = self.bind_slot == (act, slot)
+                name = binds[slot] if slot < len(binds) else ""
+                label = "press a key..." if waiting else (key_label(name) if name else "—")
+                self.ui.button(surf, pygame.Rect(bx, y + 2, 118, 32), label,
+                               lambda a=act, s=slot: setattr(self, "bind_slot", (a, s)), size=17, selected=waiting,
+                               color=T.ORANGE if clash and name and not waiting else None)
+        by = r.y + 58 + rows * 40 + 10
+        self.ui.button(surf, pygame.Rect(r.x + 32, by, 240, 40), "RESET TO DEFAULTS",
+                       lambda: (ctl.reset(), self.app.meta.save()), size=17)
+        if any(ctl.conflicts(a) for a, _, _ in ACTIONS):
+            T.text(surf, T.body(13), "Orange: that key also does something else.", (r.x + 290, by + 20), T.ORANGE,
+                   "midleft")
+        # the controller
+        cy = by + 58
+        pad = self.app.pad
+        T.caps(surf, "CONTROLLER", (r.x + 32, cy), T.MUTED, 14)
+        T.text(surf, T.body(13), "Connected" if pad.connected else "None found: plug one in any time",
+               (r.x + 160, cy + 1), T.GREEN if pad.connected else T.FAINT)
+        lines = ["Left stick: move  ·  Right stick: aim (push it all the way to shoot)  ·  RT: shoot  ·  A: dash",
+                 "LB: special  ·  X: interact / buy  ·  Y: active item  ·  B: blank  ·  RB: reload  ·  D-pad: switch gun",
+                 "BACK: map  ·  START: pause  ·  On menus the left stick moves the cursor and A clicks"]
+        for i, ln in enumerate(lines):
+            T.text(surf, T.body(14), ln, (r.x + 32, cy + 28 + i * 22), T.TEXT_2)
 
     def draw_updates(self, surf, r):
         """Settings > Game: the version, CHECK FOR UPDATES and the auto-updater switch."""
@@ -1912,6 +2029,8 @@ class IndexScene(MenuScene):
             return [(f"item:{k}", d["name"], k, d["rarity"].upper(), d) for k, d in C.ITEMS.items()]
         if sub == "actives":
             return [(f"active:{k}", d["name"], k, "ACTIVE", d) for k, d in C.ACTIVES.items()]
+        if sub == "synergies":
+            return [(f"syn:{d['id']}", d["name"], d["items"][0], "SYNERGY", d) for d in C.SYNERGIES]
         return [(f"boon:{k}", d["name"], d["god"], C.GODS[d["god"]]["name"].upper(), d) for k, d in C.BOONS.items()]
 
     # ------------------------------------------------------------------ draw
@@ -1932,7 +2051,7 @@ class IndexScene(MenuScene):
                                         for i, f in enumerate(C.FLOORS)] + [("bosses", "BOSSES"), ("events", "EVENTS")]
         elif self.tab == "upgrades":
             subs = [("items", f"ITEMS · {len(C.ITEMS)}"), ("actives", f"ACTIVES · {len(C.ACTIVES)}"),
-                    ("boons", f"GOD UPGRADES · {len(C.BOONS)}")]
+                    ("synergies", f"SYNERGIES · {len(C.SYNERGIES)}"), ("boons", f"GOD UPGRADES · {len(C.BOONS)}")]
         else:
             subs = []
         sx = 32
@@ -1996,6 +2115,9 @@ class IndexScene(MenuScene):
                     ic = pygame.Rect(c.centerx - 24, c.y + 14, 48, 48)
                     T.box(surf, ic, tuple(v // 5 for v in g["color"]), g["color"], 2)
                     surf.blit(T.portrait(a, g["sprite"], 44), ic.inflate(-4, -4).topleft)
+                elif self.sub == "synergies":  # the two items side by side
+                    draw_item_icon(surf, a, d["items"][0], (c.centerx - 22, c.y + 40), 38)
+                    draw_item_icon(surf, a, d["items"][1], (c.centerx + 22, c.y + 40), 38)
                 else:
                     draw_item_icon(surf, a, sprite, (c.centerx, c.y + 40), 46)
                 label, col = name, T.TEXT_2
@@ -2025,6 +2147,9 @@ class IndexScene(MenuScene):
             surf.blit(T.portrait(a, sprite, 92), por.inflate(-4, -4).topleft)
         elif self.sub == "boons":
             surf.blit(T.portrait(a, C.GODS[sprite]["sprite"], 92), por.inflate(-4, -4).topleft)
+        elif self.sub == "synergies":
+            draw_item_icon(surf, a, d["items"][0], (por.centerx - 20, por.centery - 14), 44)
+            draw_item_icon(surf, a, d["items"][1], (por.centerx + 20, por.centery + 14), 44)
         else:
             draw_item_icon(surf, a, sprite, por.center, 80)
         T.caps(surf, tag, (por.right + 16, por.y + 8), accent, 12)
@@ -2070,6 +2195,10 @@ class IndexScene(MenuScene):
             stats = [("GOD", g["name"]), ("SLOT", d["slot"]), ("BASE", f"{d['v']:g}")]
             lines = T.wrap(T.body(15), d["desc"].format(v=f"{d['v']:g}"), dr.width - 44) + \
                 ["", "Rarity multiplies the value: Rare x1.5, Epic x2, Heroic x2.6."]
+        elif self.sub == "synergies":
+            names = [C.ITEMS[i]["name"] for i in d["items"]]
+            lines = T.wrap(T.body(15), d["desc"], dr.width - 44) + [""] + \
+                T.wrap(T.body(14), f"Hold both {names[0]} and {names[1]}.", dr.width - 44)
         else:
             stats = [("RARITY", d["rarity"]), ("COOLDOWN", f"{d['cd']:g} s")] if self.sub == "actives" else \
                 [("RARITY", d["rarity"])]

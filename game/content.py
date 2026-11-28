@@ -181,7 +181,49 @@ ACTIVES = {
     "lunch": dict(name="Lunch Money", rarity="active", cd=55, desc="Q: heal 40% HP"),
     "bell": dict(name="School Bell", rarity="active", cd=30, desc="Q: enemy bullets turn into coins"),
     "megaphone": dict(name="Megaphone", rarity="active", cd=16, desc="Q: blast cone, 200% damage"),
+    "drill": dict(name="Fire Drill", rarity="active", cd=28, desc="Q: a ring of fire where you stand (5s)"),
+    "reading": dict(name="Silent Reading", rarity="active", cd=32,
+                    desc="Q: the 4 nearest enemies freeze for 4s (bosses 1s)"),
+    "cutout": dict(name="Cardboard Cutout", rarity="active", cd=24,
+                   desc="Q: a cardboard you that enemies go after; it bursts after 4s"),
+    "projector": dict(name="Overhead Projector", rarity="active", cd=30, desc="Q: a turret that shoots for 8s"),
+    "espresso": dict(name="Double Espresso", rarity="active", cd=34, desc="Q: +50% fire rate and +25% speed for 6s"),
+    "groupwork": dict(name="Group Project", rarity="active", cd=30,
+                      desc="Q: you and teammates near you block the next hit"),
+    "lostfound": dict(name="Lost & Found", rarity="active", cd=45,
+                      desc="Q: every pickup in the room flies to you, plus some coins"),
 }
+
+# --------------------------------------------------------------------------- synergies
+# Two items that work together: holding both turns this on (stats are added; the others are checked where they act)
+SYNERGIES = [
+    dict(id="sugar_rush", name="Sugar Rush", items=("energy", "caffeine"), desc="+15% fire rate",
+         stats=dict(firerate=0.15)),
+    dict(id="track_star", name="Track Star", items=("sneakers", "trampoline"), desc="+8% speed, +1 dash",
+         stats=dict(speed=0.08, dash=1)),
+    dict(id="bedtime", name="Bedtime Story", items=("teddy", "pillow"), desc="+8% block, +0.5 HP/s regen",
+         stats=dict(block=0.08, regen=0.5)),
+    dict(id="olympiad", name="Math Olympiad", items=("calculator", "goldcalc"),
+         desc="+15% damage, +25% crit damage", stats=dict(dmg=0.15, critdmg=0.25)),
+    dict(id="prefect", name="Prefect", items=("glasses", "badge"), desc="+8% crit chance", stats=dict(crit=0.08)),
+    dict(id="layers", name="Layered Up", items=("hoodie", "hallpass"), desc="+20 shield", stats=dict(shield=20)),
+    dict(id="copy_that", name="Copy That", items=("copier", "mustache"), desc="+1 projectile", stats=dict(proj=1)),
+    dict(id="ricochet", name="Ricochet Lab", items=("bouncy", "pencil"), desc="+1 bounce, +1 pierce",
+         stats=dict(bounce=1, pierce=1)),
+    dict(id="deep_freeze", name="Deep Freeze", items=("icepack", "bluepaint"),
+         desc="Chilled enemies take 25% more damage"),
+    dict(id="chemistry", name="Chemistry Class", items=("gum", "stinkbomb"), desc="Your explosions are 40% bigger"),
+    dict(id="wildfire", name="Wildfire", items=("lighter", "volcano"), desc="Your explosions set enemies on fire"),
+    dict(id="snack_time", name="Snack Time", items=("cinnamon", "juicebox"), desc="Healing orbs heal twice as much"),
+    dict(id="interest", name="Compound Interest", items=("piggy", "goldtooth"),
+         desc="Gold Tooth goes up to +90% damage"),
+]
+SYN_BY_ID = {s["id"]: s for s in SYNERGIES}
+
+
+def synergies_for(items):
+    """The synergies these items turn on (items: a dict or list of item ids)."""
+    return [s for s in SYNERGIES if all(i in items for i in s["items"])]
 
 ITEM_POOLS = {
     r: [k for k, v in ITEMS.items() if v["rarity"] == r and k != "blossom"]

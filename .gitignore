@@ -10,3 +10,5 @@ dist/
 *.spec
 release_notes.md
 crash.log
+runlog.jsonl
+*.runlog.jsonl

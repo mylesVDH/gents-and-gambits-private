@@ -94,13 +94,15 @@ def _abilities(surf, run, p, top):
     a = run.assets
     y = top - 12 - 64
     sp = C.SPECIALS[p.special]
-    _ability_tile(surf, pygame.Rect(20, y, 64, 64), 1 - p.special_cd / sp["cd"], "RMB", sp["name"])
+    from .controls import hud
+    _ability_tile(surf, pygame.Rect(20, y, 64, 64), 1 - p.special_cd / sp["cd"], hud("special"), sp["name"])
     x = 96
     if p.active:
         ad = C.ACTIVES[p.active]
         icon = pygame.Surface((36, 36), pygame.SRCALPHA)
         draw_item_icon(icon, a, p.active, (18, 18), 30)
-        _ability_tile(surf, pygame.Rect(x, y, 64, 64), 1 - p.active_cd / ad["cd"], "Q", ad["name"], icon, T.RED)
+        _ability_tile(surf, pygame.Rect(x, y, 64, 64), 1 - p.active_cd / ad["cd"], hud("active"), ad["name"], icon,
+                      T.RED)
         x += 76
     T.caps(surf, "DASH", (x, y + 30), T.MUTED, 12, 0.12)
     for i in range(int(p.stats["dash"])):
@@ -280,13 +282,14 @@ def draw_hud(surf, run):
     else:
         T.caps(surf, run.floor_def["name"] if not in_final else "THE BALL ROOM · FINAL", (W // 2, 28), T.MUTED, 15,
                0.2, "midtop")
-    T.key_badge(surf, (32, 30), "M", T.GOLD, 20)
+    from .controls import hud
+    T.key_badge(surf, (32, 30), hud("map"), T.GOLD, 20)
     T.text(surf, T.body(13), "map & upgrades", (48, 30), T.MUTED, "midleft")
     _depth_panel(surf, run, in_final)
     if not in_final:
         mm = pygame.Rect(W - 20 - 232, ROOM_OUTER.top + 8, 232, 110)
         draw_minimap(surf, run, mm, small=True)
-        T.key_badge(surf, (mm.right - 12, mm.bottom - 12), "M", T.GOLD, 18)
+        T.key_badge(surf, (mm.right - 12, mm.bottom - 12), hud("map"), T.GOLD, 18)
 
     from .void_enemies import draw_operator
     draw_operator(surf, p)
@@ -434,7 +437,8 @@ def draw_map_screen(surf, run, mouse=(0, 0), scroll=0):
     y += ((len(sl) + 1) // 2) * 21 + 14
     y = section(y, "ABILITIES")
     sp = C.SPECIALS[p.special]
-    y = row(y, lambda r: T.text(L, T.display(13), "RMB", r.center, T.ORANGE, "center"), sp["name"],
+    from .controls import hud
+    y = row(y, lambda r: T.text(L, T.display(13), hud("special"), r.center, T.ORANGE, "center"), sp["name"],
             f"Special · {sp['cd']:g} s cooldown", T.ORANGE)
     if p.active:
         ad = C.ACTIVES[p.active]
@@ -464,6 +468,15 @@ def draw_map_screen(surf, run, mouse=(0, 0), scroll=0):
                 if n > 1:
                     T.text(L, T.body(11, True), f"×{n}", (r.right - 2, r.bottom - 1), T.TEXT, "bottomright")
             y = row(y, ic, d["name"], d["desc"], RARITY_COL.get(d["rarity"], T.LINE_HI))
+    syns = C.synergies_for(getattr(p, "items", {}))
+    if syns:  # pairs of items that work together
+        y = section(y + 6, f"SYNERGIES · {len(syns)}")
+        for sd in syns:
+            def sic(r, sd=sd):
+                draw_item_icon(L, a, sd["items"][0], (r.centerx - 6, r.centery - 5), 20)
+                draw_item_icon(L, a, sd["items"][1], (r.centerx + 6, r.centery + 5), 20)
+            names = " + ".join(C.ITEMS[i]["name"] for i in sd["items"])
+            y = row(y, sic, sd["name"], f"{sd['desc']} ({names})", T.GOLD)
     if not boons and not items:
         T.text(L, T.body(14), "Nothing yet — clear rooms, open chests,", (x0, y + 8), T.MUTED)
         T.text(L, T.body(14), "visit shops and shrines.", (x0, y + 28), T.MUTED)

@@ -176,8 +176,8 @@ class World:
             roomart.draw_obstacle(s, o, self)
         if room.kind == "start" and self.floor_idx == 0 and self.loop == 0:
             f = self.assets.font(24)
-            lines = ["WASD move   MOUSE aim/shoot   SPACE/SHIFT dash   RMB special   Q active   E interact",
-                     "F blank   R reload   1-4/wheel swap gun   TAB map   ENTER chat   V push-to-talk   ESC menu"]
+            from .controls import start_room_lines
+            lines = start_room_lines()  # the player's own keys
             for i, line in enumerate(lines):
                 img = f.render(line, True, tuple(min(255, c + 40) for c in fd["floor"]))
                 s.blit(img, img.get_rect(center=(ROOM.centerx, ROOM.bottom - 70 + i * 26)))
@@ -290,6 +290,29 @@ class World:
         pygame.draw.circle(surf, col, (x, y), icon_r)
         draw_text(surf, self.assets.font(24, True), ch, (x, y), (20, 20, 20), "center", shadow=False)
 
+    def prebuild_next_room(self):
+        """Build one neighbouring room's background per frame (from the 10th frame in a room), so walking through
+        a door doesn't stall the frame that has to draw the new room."""
+        f = self.final or self.final_view
+        if f is not None and f.owns_room(self.room):
+            return
+        n = self.__dict__.get("_prebuild_n", 0) + 1 if getattr(self, "_prebuild_room", None) is self.room else 0
+        self._prebuild_room, self._prebuild_n = self.room, n
+        if n < 10:
+            return
+        rooms = getattr(self, "rooms", None) or {}
+        for target in self.room.doors.values():
+            r = rooms.get(tuple(target))
+            if r is not None and r.bg is None:
+                from .settings import set_room_size
+                cur = getattr(self.room, "size", None)
+                set_room_size(getattr(r, "size", None))
+                try:
+                    self.room_bg(r)
+                finally:
+                    set_room_size(cur)
+                return
+
     def update_camera(self):
         """The camera follows your player (a teammate while you're dead) inside rooms bigger than the screen."""
         cam = self.__dict__.setdefault("cam", V())
@@ -316,6 +339,7 @@ class World:
         cam = self.update_camera()
         off = (sx - round(cam.x), sy - round(cam.y))  # world -> screen: the shake and the camera
         self.view_off = off
+        self.prebuild_next_room()
         if f is not None:
             f.draw_arena(self, surf, off)
         else:

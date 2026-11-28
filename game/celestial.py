@@ -410,6 +410,9 @@ class CelestialEngine(AliEngine):
 
     def __init__(self, run, view=False):
         super().__init__(run, view=True)  # base init without spawning Ali
+        snd = getattr(run, "sound", None)
+        if snd is not None and hasattr(snd, "preload_celestial"):
+            snd.preload_celestial()  # her sounds decode during the cocoon intro, not mid-fight
         self.beacons = []
         self.view = view
         self.mode = "cocoon"   # cocoon | awaken | fight | cue | beaten | done

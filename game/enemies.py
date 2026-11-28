@@ -699,18 +699,23 @@ class Boss(Enemy):
                 and random.random() < (0.6 if self.phase >= 3 else 0.25):
             extra = [a for a in self.attacks if a != atk and a in STATIC]
             if extra:
-                self.gen2 = getattr(self, "atk_" + random.choice(extra))(run)
+                self.gen2_atk = random.choice(extra)
+                self.gen2 = getattr(self, "atk_" + self.gen2_atk)(run)
                 self.gen2_wait = 0.5
 
     def run_gen2(self, dt, run):
         if getattr(self, "gen2", None) is None:
             return
         self.gen2_wait -= dt * self.rage
+        from . import runlog
+        from .boss_moves import attack_name
+        prev, runlog.SOURCE = runlog.SOURCE, f"{self.name}: {attack_name(getattr(self, 'gen2_atk', '?')).rstrip('.')}"
         while self.gen2 is not None and self.gen2_wait <= 0:
             try:
                 self.gen2_wait += next(self.gen2)
             except StopIteration:
                 self.gen2 = None
+        runlog.SOURCE = prev
 
     def enter_phase(self, ph, run):
         self.phase = ph

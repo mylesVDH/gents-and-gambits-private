@@ -503,34 +503,70 @@ class Audio:
         if not self.ok:
             return
         if name not in self.sounds and "/" in name:
-            self.sounds[name] = []
-            path = os.path.join(ROOT, "assets", "sounds", name.replace("cel/", "celestial/") + ".ogg")
-            if not os.path.exists(path) and os.path.exists(path[:-4] + ".wav"):
-                path = path[:-4] + ".wav"
-            from . import standins
-            try:
-                if standins.forced() and name.startswith(("cel/", "void/")):
-                    raise FileNotFoundError(path)
-                if not os.path.exists(path) and name.startswith(("cel/", "void/")):
-                    # left out of the public build: a synthesized stand-in named after what it is
+            self._load(name)
+        if not self.sounds.get(name):
+            return
+        return self._play_loaded(name, min_gap, pos)
+
+    def preload(self, names):
+        """Decode these sounds in the background (the Celestial's and the Void's files take up to ~40 ms each to
+        decode, which used to stall the frame that first played them)."""
+        todo = [n for n in names if n not in self.sounds]
+        if not self.ok or not todo:
+            return
+
+        def work():
+            for n in todo:
+                if n not in self.sounds:
+                    self._load(n)
+        threading.Thread(target=work, daemon=True).start()
+
+    def preload_celestial(self):
+        """The Celestial's sounds (files when present, stand-ins otherwise), decoded during her cocoon intro instead of
+        the first time each plays in the fight (up to ~40 ms each)."""
+        names = []
+        for folder, prefix in (("celestial", "cel/"),):
+            d = os.path.join(ROOT, "assets", "sounds", folder)
+            if os.path.isdir(d):
+                names += [prefix + os.path.splitext(f)[0] for f in sorted(os.listdir(d))
+                          if f.endswith((".ogg", ".wav")) and "Music" not in f and "Intro" not in f]
+        if not names:
+            from .standins import SOUND_NAMES
+            names = [n for n in SOUND_NAMES if n.startswith("cel/")]
+        self.preload(names)
+
+    def _load(self, name):
+        """Decode one sound into self.sounds (a stand-in when its file is left out)."""
+        self.sounds[name] = []
+        path = os.path.join(ROOT, "assets", "sounds", name.replace("cel/", "celestial/") + ".ogg")
+        if not os.path.exists(path) and os.path.exists(path[:-4] + ".wav"):
+            path = path[:-4] + ".wav"
+        from . import standins
+        try:
+            if standins.forced() and name.startswith(("cel/", "void/")):
+                raise FileNotFoundError(path)
+            if not os.path.exists(path) and name.startswith(("cel/", "void/")):
+                # left out of the public build: a synthesized stand-in named after what it is
+                layers, dur = standins.sound_layers(name)
+                snd = pygame.mixer.Sound(buffer=to_pcm(synth(layers, dur)))
+            else:
+                snd = pygame.mixer.Sound(path)
+            if name.startswith("cel/"):
+                snd.set_volume(CEL_VOID_VOL)  # The Celestial's sounds sit well below the rest of the mix
+            elif name.startswith("void/"):
+                snd.set_volume(CEL_VOID_VOL)  # so do the Void enemies' and events' sounds
+            self.sounds[name] = [snd]
+        except (pygame.error, FileNotFoundError):
+            if name.startswith(("cel/", "void/")):
+                try:
                     layers, dur = standins.sound_layers(name)
                     snd = pygame.mixer.Sound(buffer=to_pcm(synth(layers, dur)))
-                else:
-                    snd = pygame.mixer.Sound(path)
-                if name.startswith("cel/"):
-                    snd.set_volume(CEL_VOID_VOL)  # The Celestial's sounds sit well below the rest of the mix
-                elif name.startswith("void/"):
-                    snd.set_volume(CEL_VOID_VOL)  # so do the Void enemies' and events' sounds
-                self.sounds[name] = [snd]
-            except (pygame.error, FileNotFoundError):
-                if name.startswith(("cel/", "void/")):
-                    try:
-                        layers, dur = standins.sound_layers(name)
-                        snd = pygame.mixer.Sound(buffer=to_pcm(synth(layers, dur)))
-                        snd.set_volume(CEL_VOID_VOL)
-                        self.sounds[name] = [snd]
-                    except pygame.error:
-                        pass
+                    snd.set_volume(CEL_VOID_VOL)
+                    self.sounds[name] = [snd]
+                except pygame.error:
+                    pass
+
+    def _play_loaded(self, name, min_gap, pos):
         if not self.sounds.get(name):
             return
         now = pygame.time.get_ticks() / 1000

@@ -572,3 +572,7 @@ def sound_layers(name):
 
 # the left-out songs: a composed track plays instead
 MUSIC_STANDIN = {"final": "final_gen", "celestial": "celestial_gen", "celestial_intro": "void"}
+
+
+# every fixed sound name the game plays from the Void / Celestial folders (preloaded on the Void floor)
+SOUND_NAMES = ('cel/Celestial_Beacon_Fakeout', 'cel/Celestial_Kill_Sound', 'cel/Celestial_TP', 'cel/Celestial_Talk_1', 'cel/Celestial_Talk_2', 'cel/Celestial_Talk_3', 'cel/Celestial_Talk_4', 'cel/Celestial_Talk_5', 'cel/Celestial_Talk_7', 'cel/Celestial_Talk_8', 'cel/Dialogue_End', 'cel/Dialogue_Start', 'void/Baby_Alarm', 'void/Baby_Scream', 'void/Guardian_Indicator', 'void/ICBM_Indicator', 'void/ICBM_falling_and_exploding', 'void/Operator_Fail', 'void/Operator_Spawn', 'void/Operator_Success', 'void/Operator_Ticking', 'void/Patch5_Guardian_Move', 'void/Patch5_Guardian_Move_2', 'void/Patch5_Guardian_Shoot', 'void/Patch5_VoidboundGuardianMove1', 'void/Patch5_VoidboundGuardianMove2', 'void/Patch5_VoidboundGuardian_Firing1', 'void/Patch5_VoidboundGuardian_Firing2', 'void/Patch5_VoidboundGuardian_Projectile_Impact', 'void/Patch5_VoidboundGuardian_Warning', 'void/ScrapmawLazerCharging', 'void/ScrapmawLazerFire', 'void/Scrapmaw_Leave', 'void/Scrapmaw_Portal', 'void/Scrapmaw_Spawn', 'void/Shadow_Baby_Alarm', 'void/Shadow_Baby_Scream', 'void/VoidboundGuardian_Beam1', 'void/Voidbound_ICBM_Explosion', 'void/Voidbound_ICBM_Indicator', 'void/Voidbound_ICBM_IndicatorFinal')

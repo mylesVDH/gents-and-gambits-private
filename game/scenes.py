@@ -27,9 +27,8 @@ class Scene:
         pass
 
 
-KEYMAP = {pygame.K_SPACE: "dash", pygame.K_LSHIFT: "dash", pygame.K_e: "interact", pygame.K_q: "active",
-          pygame.K_f: "blank", pygame.K_r: "reload", pygame.K_1: "w1", pygame.K_2: "w2", pygame.K_3: "w3",
-          pygame.K_4: "w4"}
+# actions a key / mouse button triggers once per press (the bindings live in game/controls.py)
+PRESS_ACTIONS = {"dash", "interact", "active", "blank", "reload", "special", "w1", "w2", "w3", "w4"}
 
 
 def track_for(world):
@@ -61,6 +60,8 @@ class PlayScene(Scene):
         self.map_scroll = 0
         self.autopilot = None
         self.boon_pick = None
+        from .hints import Hints
+        self.hints = Hints(app)  # first-time tips
 
     @property
     def world(self):
@@ -96,14 +97,18 @@ class PlayScene(Scene):
                     return
                 self.paused = not self.paused
                 return
-            if e.key == pygame.K_m and not self.paused:
+            acts = self.app.controls.actions_for_key(e.key)
+            if "map" in acts and not self.paused:
                 self.show_map = not self.show_map
                 return
-            if e.key == pygame.K_TAB:
+            if "stats" in acts:
                 self.show_map = True
-            if e.key in KEYMAP:
-                self.pressed.add(KEYMAP[e.key])
-        elif e.type == pygame.KEYUP and e.key == pygame.K_TAB:
+            for act in acts:
+                if act in PRESS_ACTIONS:
+                    self.pressed.add(act)
+            if "dash" in acts and "focus" not in acts:
+                self.pressed.add("strike")  # the final fight's strike (not on SHIFT, which is also focus there)
+        elif e.type == pygame.KEYUP and "stats" in self.app.controls.actions_for_key(e.key):
             self.show_map = False
         elif e.type == pygame.MOUSEBUTTONDOWN:
             if me is not None and me.boon_choice and e.button == 1:
@@ -127,9 +132,11 @@ class PlayScene(Scene):
                     self.paused = False
                     self.leave()
                 return
-            if e.button == 3:
-                self.pressed.add("special")
-            if e.button == 1 and getattr(self.world, "final_wants_strike", lambda: False)():
+            acts = self.app.controls.actions_for_mouse(e.button)
+            for act in acts:
+                if act in PRESS_ACTIONS:
+                    self.pressed.add(act)
+            if "fire" in acts and getattr(self.world, "final_wants_strike", lambda: False)():
                 self.pressed.add("strike")
         elif e.type == pygame.MOUSEWHEEL:
             if self.show_map:
@@ -138,20 +145,60 @@ class PlayScene(Scene):
                 return
             self.pressed.add("next" if e.y < 0 else "prev")
 
+    def ui_open(self):
+        me = self.world.player
+        return bool(me is not None and me.boon_choice) or self.paused or self.show_map or self.session.chat.typing
+
+    def pad_events(self, pad, dt):
+        """A controller: on a menu / the upgrade choice it is the mouse (A on the upgrade choice takes the
+        highlighted card); in play START pauses and BACK opens the map (the sticks are read in build_input)."""
+        me = self.world.player
+        if self.session.chat.typing:
+            return []
+        if me is not None and me.boon_choice:
+            ev = pad.menu_events(dt, (W, H))
+            if pad.pressed("a") and self.boon_sel is not None:
+                self.boon_pick = self.boon_sel
+                ev = [e for e in ev if e.type != pygame.MOUSEBUTTONDOWN]
+            return ev
+        if self.paused or self.show_map:
+            ev = pad.menu_events(dt, (W, H))
+            if pad.pressed("back") and self.show_map:
+                self.show_map = False
+            return ev
+        if pad.pressed("start"):
+            return [pygame.event.Event(pygame.KEYDOWN, key=pygame.K_ESCAPE, mod=0, unicode="", scancode=0, pad=True)]
+        if pad.pressed("back"):
+            self.show_map = True
+        return []
+
     def build_input(self):
+        ctl = self.app.controls
+        pad = self.app.pad
         if self.session.chat.typing or self.paused and self.session.online:
             mv = V()
-            keys = None
+            keys = mouse = None
         else:
             keys = pygame.key.get_pressed()
-            mv = V((keys[pygame.K_d] or keys[pygame.K_RIGHT]) - (keys[pygame.K_a] or keys[pygame.K_LEFT]),
-                   (keys[pygame.K_s] or keys[pygame.K_DOWN]) - (keys[pygame.K_w] or keys[pygame.K_UP]))
-        focus = bool(keys and (keys[pygame.K_LSHIFT] or keys[pygame.K_x]))
-        fire = pygame.mouse.get_pressed()[0] and not self.session.chat.typing and not self.paused and not self.show_map
-        if keys and (keys[pygame.K_SPACE] or keys[pygame.K_z]) and "dash" in self.pressed:
-            self.pressed.add("strike")
+            mouse = pygame.mouse.get_pressed()
+            mv = V(ctl.held("right", keys, mouse) - ctl.held("left", keys, mouse),
+                   ctl.held("down", keys, mouse) - ctl.held("up", keys, mouse))
+        focus = bool(keys and ctl.held("focus", keys, mouse))
+        fire = bool(mouse and ctl.held("fire", keys, mouse)) and not self.paused and not self.show_map
         cam = getattr(self.world, "cam", None)  # the mouse is on the screen; aim at the world point under it
         aim = V(pygame.mouse.get_pos()) + (cam if cam is not None else V())
+        self.pad_aim = None
+        if pad.active and keys is not None and not self.ui_open():  # twin-stick
+            (px, py), pfire, pfocus, ppressed = pad.game_input()
+            if px or py:
+                mv = V(px, py)
+            fire = fire or pfire
+            focus = focus or pfocus
+            self.pressed |= ppressed
+            me = self.world.player
+            if me is not None:
+                aim = V(me.pos) + V(pad.aim) * 260
+                self.pad_aim = aim - (cam if cam is not None else V())
         inp = dict(move=mv, aim=aim, fire=fire, pressed=set(self.pressed), focus=focus)
         if self.autopilot:
             inp = self.autopilot(self.world, inp)
@@ -185,8 +232,11 @@ class PlayScene(Scene):
                           (W // 2, 96), (255, 200, 140), "midtop")
         elif self.show_map:
             self.map_buttons = draw_map_screen(surf, w, mouse, self.map_scroll)
-        elif not s.chat.typing:
-            x, y = mouse
+        if not self.paused and not self.show_map:
+            self.hints.draw(surf)
+        if not ui_open:
+            pa = getattr(self, "pad_aim", None)  # a controller aims with the right stick: the crosshair is there
+            x, y = (int(pa.x), int(pa.y)) if pa is not None and self.app.pad.active else mouse
             pygame.draw.circle(surf, (255, 255, 255), (x, y), 10, 2)
             pygame.draw.circle(surf, (255, 80, 80), (x, y), 2)
 
@@ -228,6 +278,7 @@ class GameScene(PlayScene):
             elif kind == "msg" and m.get("t") == "need_floor" and s.mode == "host":
                 s.host.send(pid, floor_msg(run))
         s.voice_tick(dt)
+        self.hints.update(dt, run, frozen=self.paused or self.show_map)
         me = run.player
         if self.boon_pick is not None and me and me.boon_choice:
             run.choose_boon(me, self.boon_pick)
@@ -286,9 +337,11 @@ class GameScene(PlayScene):
         run = self.run
         s = self.session
         results = [dict(pid=p.pid, name=p.name, char=p.char["id"], kills=p.kills, essence=p.essence,
-                        items=sum(p.items.values())) for p in run.players]
+                        items=sum(p.items.values()), by=run.log.killer(p.pid)) for p in run.players]
+        run.log.write(self.app.meta.path)  # this run -> runlog.jsonl
         if s.mode == "host":
             s.host.broadcast({"t": "end", "over": run.over, "results": results, "stats": run.stats,
+                              "top": run.log.top_damage(3), "mode": run.mode,
                               "time": run.time, "floor": run.floor_idx, "loop": run.loop, "sub": run.sub,
                               "difficulty": run.difficulty, "players": len(run.players)})
         self.app.sound.record = None
@@ -346,6 +399,7 @@ class ClientGameScene(PlayScene):
                 self.app.set_scene(LobbyScene(self.app, s))
                 return
         s.voice_tick(dt)
+        self.hints.update(dt, cw, frozen=self.paused or self.show_map)
         if getattr(cw, "need_floor", False):
             self.floor_ask = getattr(self, "floor_ask", 0.0) - dt
             if self.floor_ask <= 0:
@@ -435,7 +489,11 @@ class ResultScene(Scene):
             self.victory = run.over == "victory"
             me = run.player
             self.results = [dict(pid=p.pid, name=p.name, char=p.char["id"], kills=p.kills, essence=p.essence,
-                                 items=sum(p.items.values())) for p in run.players]
+                                 items=sum(p.items.values()), by=run.log.killer(p.pid)) for p in run.players]
+            self.top = run.log.top_damage(3)
+            self.mode = run.mode
+            if run.mode == "daily" and not run.options.get("cheats"):
+                self.save_daily(app, run)
             self.stats, self.time, self.floor, self.loop = run.stats, run.time, run.floor_idx, run.loop
             self.sub = run.sub
             self.difficulty, self.n_players = run.difficulty, len(run.players)
@@ -447,6 +505,8 @@ class ResultScene(Scene):
             m = end_msg
             self.victory = m.get("over") == "victory"
             self.results = m.get("results", [])
+            self.top = [tuple(x) for x in m.get("top", []) if isinstance(x, (list, tuple)) and len(x) == 2]
+            self.mode = m.get("mode", "normal")
             self.stats, self.time, self.floor, self.loop = m.get("stats", {}), m.get("time", 0), m.get("floor", 0), \
                 m.get("loop", 0)
             self.difficulty, self.n_players = m.get("difficulty", 1), m.get("players", 1)
@@ -548,6 +608,7 @@ class ResultScene(Scene):
         sess = self.session
         fl = C.FLOORS[min(self.floor, len(C.FLOORS) - 1)]
         depth = f"F{self.floor + 1}-{self.sub + 1}" + (f" · LOOP {self.loop}" if self.loop else "")
+        depth = {"daily": "DAILY · ", "rush": "BOSS RUSH · "}.get(getattr(self, "mode", "normal"), "") + depth
         if self.victory:
             kicker, title, col = f"RUN COMPLETE · {depth} · {fl['name'].upper()}", "ALLES IS YOURS", T.GOLD
             sub = "Everything has a price. You paid it."
@@ -559,6 +620,7 @@ class ResultScene(Scene):
         T.caps(surf, kicker, (48, 40), col, 14, 0.2)
         T.text(surf, T.display(58), title, (46, 60), T.TEXT)
         T.text(surf, T.body(16), sub, (48, 128), T.TEXT_2)
+        self.draw_causes(surf)
         # buttons
         self.buttons = {}
         x = W - 48
@@ -658,6 +720,54 @@ class ResultScene(Scene):
             x += w + 6
         if not self.build:
             T.text(surf, T.body(14), "No items this run.", (br.x + 18, br.y + 48), T.MUTED)
+
+
+    @staticmethod
+    def save_daily(app, run):
+        """Keep today's best daily run (deepest; a win beats everything; then the faster one)."""
+        import time
+        day = int(time.strftime("%Y%m%d"))
+        best = app.meta.daily if isinstance(app.meta.daily, dict) and app.meta.daily.get("day") == day else None
+        mine = dict(day=day, floor=run.floor_idx, sub=run.sub, victory=run.over == "victory", time=int(run.time))
+
+        def rank(d):
+            return (d["victory"], d["floor"] * 10 + d["sub"], -d["time"])
+        if best is None or rank(mine) > rank(best):
+            app.meta.daily = mine
+
+    @staticmethod
+    def source_name(src):
+        """A run-log source for the screen: "Boss: ATTACK" gets its attack name translated like its name card."""
+        from . import i18n
+        if not src or src == "?":
+            return i18n.tr("Unknown")
+        if ": " in src:
+            who, atk = src.split(": ", 1)
+            return f"{who}: {i18n.tr(atk + '.').rstrip('.。')}"
+        return i18n.tr(src)
+
+    def draw_causes(self, surf):
+        """What took you down, and what hurt the most this run (from the run log)."""
+        from . import theme as T
+        mine = next((r for r in self.results if r.get("pid") == self.session.local_pid), {})
+        x, y = 48, 149
+        by = mine.get("by")
+        if by and not self.victory:
+            lead = "Killed by {0}" if self.n_players == 1 else "Last downed by {0}"
+            from . import i18n  # the sentence is translated first (text with Chinese in it isn't translated again)
+            line = i18n.tr(lead.format("XQZ")).replace("XQZ", self.source_name(by))
+            r = T.text(surf, T.body(13, True), line, (x, y), T.PINK_SOFT)
+            x = r.right + 28
+        top = getattr(self, "top", None) or []
+        if top:
+            r = T.text(surf, T.body(13), "Most damage from", (x, y), T.MUTED)
+            x = r.right + 10
+            for src, share in top:
+                r = T.text(surf, T.body(13, True), self.source_name(src), (x, y), T.TEXT_2)
+                r = T.text(surf, T.body(13), f"{round(share * 100)}%", (r.right + 6, y), T.MUTED)
+                x = r.right + 18
+                if x > W - 520:
+                    break
 
 
 def _btn(surf, a, rect, label, mouse, accent=(255, 220, 120)):

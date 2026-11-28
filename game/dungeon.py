@@ -220,10 +220,18 @@ def layout_ok(obs):
     step, pad = 20, 22
     cols, rows = ROOM.width // step, ROOM.height // step
 
-    def free(cx, cy):
-        p = (ROOM.left + cx * step + step // 2, ROOM.top + cy * step + step // 2)
-        return not any(o.inflate(pad * 2, pad * 2).collidepoint(p) for o in obs)
-    grid = [[free(cx, cy) for cx in range(cols)] for cy in range(rows)]
+    # a cell is free when its centre isn't inside any obstacle grown by pad; each obstacle marks its own block of
+    # cells (testing every cell against every obstacle took ~50 ms per floor in the big rooms)
+    ox, oy = ROOM.left + step // 2, ROOM.top + step // 2
+    grid = [[True] * cols for _ in range(rows)]
+    for o in obs:
+        r = o.inflate(pad * 2, pad * 2)
+        x0, x1 = max(0, -(-(r.left - ox) // step)), min(cols, -(-(r.right - ox) // step))
+        y0, y1 = max(0, -(-(r.top - oy) // step)), min(rows, -(-(r.bottom - oy) // step))
+        if x1 > x0:
+            blocked = [False] * (x1 - x0)
+            for cy in range(y0, y1):
+                grid[cy][x0:x1] = blocked
     total = sum(map(sum, grid))
     starts = [(cols // 2, 2), (cols // 2, rows - 3), (2, rows // 2), (cols - 3, rows // 2)]
     if not all(grid[cy][cx] for cx, cy in starts):
@@ -342,6 +350,16 @@ def build_room(r, shaped=True, pits=True):
             r.shape, r.walls, r.obstacles, r.pits = shape, walls, walls + furn, holes
             return
     r.shape, r.walls, r.obstacles, r.pits = "normal", [], random_layout(), []
+
+
+def rush_floor(size=None, boss_size=None):
+    """Boss rush: the start room (rewards) with the boss room right behind its north door."""
+    start, boss = Room(0, 0, "start"), Room(0, -1, "boss")
+    start.cleared, boss.cleared = True, False
+    start.doors["N"], boss.doors["S"] = (0, -1), (0, 0)
+    start.size = tuple(size or BASE_ROOM)
+    boss.size = tuple(boss_size or size or BASE_ROOM)
+    return {(0, 0): start, (0, -1): boss}
 
 
 def generate_floor(n_rooms, floor_index, size=None, boss_size=None):

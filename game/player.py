@@ -6,6 +6,7 @@ from .settings import ROOM
 from .util import V, vec_from_angle, angle_to, keep_in_room, circle_rect_resolve, draw_text
 from .entities import Bullet, Hazard, Beam, Turret, Decoy
 from . import content as C
+from . import runlog
 
 BASE_STATS = dict(max_hp=100, dmg=1.0, firerate=1.0, speed=1.0, crit=0.05, critdmg=1.0, luck=0, armor=0.0,
                   regen=0.0, dash=1, pierce=0, bounce=0, proj=0, homing=0.0, mag=1.0, shield=0,
@@ -78,7 +79,8 @@ class Weapon:
             self.start_reload(p, run)
             return False
         d = self.d
-        rate = p.stats["firerate"] * (2.0 if p.overclock_t > 0 else 1.0) * (1 + 0.12 * p.caffeine_stacks)
+        rate = p.stats["firerate"] * (2.0 if p.overclock_t > 0 else 1.0) * (1 + 0.12 * p.caffeine_stacks) * \
+            (1.5 if getattr(p, "espresso_t", 0) > 0 else 1.0)
         self.cool = d["delay"] / rate
         if not p.free_ammo_t > 0:
             self.mag_left -= 1
@@ -149,6 +151,8 @@ class Player:
         self.special = char["special"]
         self.special_cd = 0.0
         self.overclock_t = 0.0
+        self.espresso_t = 0.0  # Double Espresso: faster shots and feet
+        self.synergies = []
         self.sick_t = 0.0
         self.bubble_t = 0.0
         self.free_ammo_t = 0.0
@@ -189,6 +193,10 @@ class Player:
         for iid, n in self.stacks.items():
             for k, v in C.ITEMS[iid].get("stats", {}).items():
                 s[k] += v * n
+        self.synergies = [sd["id"] for sd in C.synergies_for(self.items)]  # pairs of items that work together
+        for sid in self.synergies:
+            for k, v in C.SYN_BY_ID[sid].get("stats", {}).items():
+                s[k] += v
         b = self.boon
         s["dmg"] += b("inf_fury") / 100 + b("bw_attack") / 100
         s["max_hp"] += b("fr_ward")
@@ -222,10 +230,13 @@ class Player:
         b = self.boons.get(bid)
         return b[0] if b else 0
 
+    def has_syn(self, sid):
+        return sid in getattr(self, "synergies", ())
+
     def damage_mult(self):
         m = self.stats["dmg"]
         if self.items.get("goldtooth"):
-            m += min(0.6, self.gold / 1000)
+            m += min(0.9 if self.has_syn("interest") else 0.6, self.gold / 1000)
         if self.slots.get("attack") == "md_attack":
             m += self.gold / 2500
         return min(DAMAGE_CAP, m)
@@ -236,6 +247,8 @@ class Player:
             sp *= 0.65
         if self.sick_t > 0:
             sp *= 1.5
+        if getattr(self, "espresso_t", 0) > 0:
+            sp *= 1.25
         return sp
 
     @property
@@ -278,7 +291,7 @@ class Player:
         self.inv = max(0.0, self.inv - dt)
         self.flash -= dt
         self.since_hit += dt
-        for attr in ("overclock_t", "sick_t", "bubble_t", "free_ammo_t", "chill_t"):
+        for attr in ("overclock_t", "sick_t", "bubble_t", "free_ammo_t", "chill_t", "espresso_t"):
             setattr(self, attr, max(0.0, getattr(self, attr) - dt))
         self.special_cd = max(0.0, self.special_cd - dt)
         self.active_cd = max(0.0, self.active_cd - dt)
@@ -567,6 +580,46 @@ class Player:
             for i in range(9):
                 run.fx.ring(self.pos + vec_from_angle(self.aim, 60 + i * 35), 20 + i * 6, (255, 255, 255), 0.3)
             run.sound.play("blank", pos=self.pos)
+        elif a == "drill":  # a ring of fire where you stand
+            run.hazards.append(Hazard(self.pos, 170, 45 * m, 5.0, "player", "fire", (255, 120, 40), src=self))
+            run.fx.ring(self.pos, 170, (255, 140, 60), 0.5)
+            run.sound.play("explode", pos=self.pos)
+        elif a == "reading":  # the nearest enemies freeze
+            near = sorted((e for e in run.enemies if e.active and not e.dead),
+                          key=lambda e: e.pos.distance_squared_to(self.pos))[:4]
+            for e in near:
+                e.stun_t = max(e.stun_t, 1.0 if e.boss else 4.0)
+                e.chill_t = max(e.chill_t, 1.0 if e.boss else 4.0)
+                run.fx.text(e.pos - V(0, e.height * 0.8), "SHH!", (170, 220, 255), 22)
+                run.fx.ring(e.pos, e.radius * 2, (170, 220, 255), 0.4)
+            run.sound.play("blank", pos=self.pos)
+        elif a == "cutout":  # a cardboard you: enemies go after it, then it bursts
+            d = Decoy(self.pos + vec_from_angle(self.aim, 60), 60 * m, self.sprite, src=self)
+            d.life = 4.0
+            run.allies.append(d)
+            run.sound.play("pickup", pos=self.pos)
+        elif a == "projector":  # a turret for 8 s
+            run.allies.append(Turret(self.pos + vec_from_angle(self.aim, 50), 8.0, 14 * m, src=self))
+            run.sound.play("zap", pos=self.pos)
+        elif a == "espresso":
+            self.espresso_t = 6.0
+            run.fx.ring(self.pos, 90, (200, 140, 80), 0.4)
+            run.fx.text(self.pos - V(0, 70), "ESPRESSO!", (230, 170, 110), 24)
+            run.sound.play("zap", pos=self.pos)
+        elif a == "groupwork":  # you and teammates near you block the next hit
+            for q in run.alive_players():
+                if q is self or q.pos.distance_to(self.pos) < 320:
+                    q.hit_shield = max(q.hit_shield, 1)
+                    run.fx.ring(q.pos, 60, (255, 120, 220), 0.5)
+            run.sound.play("item", pos=self.pos)
+        elif a == "lostfound":  # every pickup in the room flies to you, plus some coins
+            for pk in run.room.pickups:
+                if pk.alive:
+                    pk.pos = V(self.pos) + vec_from_angle(random.uniform(0, math.tau), random.uniform(10, 40))
+            for _ in range(4 + run.floor_idx):
+                run.room.pickups.append(run.make_pickup(self.pos, "coin", 1))
+            run.fx.ring(self.pos, 300, (255, 220, 120), 0.5)
+            run.sound.play("pickup", pos=self.pos)
 
     def use_blank(self, run):
         if self.blanks <= 0:
@@ -612,6 +665,9 @@ class Player:
                 self.inv = 0.4
                 return False
         dmg *= (1 - self.stats["armor"])
+        log = getattr(run, "log", None)
+        if log is not None:  # what hurt us, for the run log (the enemy / attack acting right now if not given)
+            log.hurt(self, runlog.label(source if source is not None else runlog.SOURCE), dmg, soft)
         self.since_hit = 0.0
         if self.barrier > 0:
             take = min(self.barrier, dmg)
@@ -658,6 +714,8 @@ class Player:
             self.revive_fx(run, "DEATH DEFIANCE!")
             return
         self.hp = 0
+        if getattr(run, "log", None) is not None:
+            run.log.downed(self)
         if run.multiplayer:
             self.downed = True
             self.revive_t = 0.0

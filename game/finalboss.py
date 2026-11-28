@@ -175,6 +175,12 @@ class AliBoss(Enemy):
 
 # =============================================================================== attack engine + arena
 class AliEngine:
+    def log_label(self):
+        """For the run log: the boss and the attack pattern that is running."""
+        name = getattr(getattr(self, "boss", None), "name", None) or "ALI SHALILEH"
+        pat = getattr(self, "pattern", None)
+        return f"{name}: {'+'.join(pat)}" if self.mode == "fight" and pat else name
+
     def __init__(self, run, view=False):
         self.run = run
         self.view = view

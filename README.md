@@ -40,6 +40,10 @@ cached in `assets/cache/` afterwards.
 | **V** (default) | **Push-to-talk** (rebind in Settings > Voice chat) |
 | Esc | Menu (stats, items, boons, leave) |
 
+Every key and mouse button can be changed in **Settings > Controls**. A **controller** works too: left stick
+moves, right stick aims (push it all the way to shoot), RT shoots, A dashes, LB special, X interact,
+Y active item, B blank, RB reload, D-pad switches guns; on menus the left stick moves the cursor and A clicks.
+
 
 ## Co-op (1-8 players)
 
@@ -66,7 +70,8 @@ mute button.
 
 ## Content
 
-- 9 playable characters, 18 guns, 45 passive items, 6 actives, 30 boons from 6 "gods"
+- 9 playable characters, 18 guns, 47 passive items, 13 actives, 13 item synergies, 30 boons from 6 "gods"
+- **Modes:** Normal, **Daily** (the same dungeon for everyone today) and **Boss Rush** (boss after boss)
 - **5 floors x 3 subfloors:** The Classroom, David's Domain, Streur Storm, **The Void** (NULLSCAPE-inspired;
   floor art done, its enemies/boss are placeholders for now), The Golden Vault. Every subfloor ends in a boss, so
   you beat **3 bosses per floor** (F1-1 -> F1-2 -> F1-3 -> F2-1 ...). Difficulty rises with depth, not with time.
@@ -87,6 +92,9 @@ mute button.
 - **Enemy index** (everything you've encountered, with kill counts) and **29 achievements**
 - Hades-style meta progression: essence, the Mirror of Alles, character unlocks
 - HUD top-right shows your depth (e.g. **F2-3**) with a pip for every subfloor of the run
+- First-time tips for new players, a high-contrast option for enemy bullets (Settings > Game)
+- Every run is logged to `runlog.jsonl` next to the save (what hurt you, what killed you, time per room);
+  `python tools/runstats.py [logs...]` sums one or more logs up for balancing
 
 
 

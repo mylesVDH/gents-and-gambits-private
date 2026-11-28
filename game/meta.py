@@ -21,6 +21,9 @@ DEFAULT_SETTINGS = dict(
     lang="en",              # en | zh
     auto_update=True,       # the exe checks GitHub on launch and installs a newer release by itself
     fullscreen=False,
+    keys={},                # rebound controls: {action: [key names]} (game/controls.py has the defaults)
+    hints=True,             # first-time tips
+    bullet_style="normal",  # normal | contrast: enemy bullets drawn bright with a dark rim (colour-blind friendly)
     last_host="127.0.0.1",
     port=47474,
 )
@@ -63,10 +66,12 @@ class Meta:
         self.achievements = {}  # id -> unix time unlocked
         self.life = json.loads(json.dumps(LIFE_KEYS))
         self.last_run = None    # summary of the most recent run, shown on the main menu
+        self.hints_seen = []    # first-time tips already shown
+        self.daily = None       # today's best daily run: {"day", "floor", "sub", "victory", "time"}
         self.load()
 
     FIELDS = ("essence", "upgrades", "unlocked", "runs", "wins", "best_floor", "best_kills", "last_char",
-              "difficulty", "settings", "bestiary", "achievements", "life", "last_run")
+              "difficulty", "settings", "bestiary", "achievements", "life", "last_run", "hints_seen", "daily")
 
     def load(self):
         if not os.path.exists(self.path):
