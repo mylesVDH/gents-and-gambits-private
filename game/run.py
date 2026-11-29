@@ -465,13 +465,11 @@ class Run(World):
     def populate(self, room):
         c = V(ROOM.center)
         n = len(self.players)
-        if room.kind == "treasure":
-            k = max(2, n + 1)
-            for i in range(k):
-                dx = (i - (k - 1) / 2) * 130
-                rar = roll_rarity(self, 0.25)
-                room.interactables.append(Pedestal(c + V(dx, 0), "item", random_item(rar, self), group=1))
-            self.toast("Choose one!" if n == 1 else "One item each!", (255, 230, 150))
+        if room.kind == "treasure":  # items come from levels now: a study guide, half a level for everyone
+            room.pickups.append(self.make_pickup(c, "xp", C.XP_SHARE["treasure"]))
+            for _ in range(4 + self.floor_idx):
+                room.pickups.append(self.make_pickup(c + V(0, 60), "coin", 5))
+            self.toast("A study guide: XP for everyone.", (120, 230, 255))
         elif room.kind == "shop":
             room.interactables.append(Shopkeeper(V(ROOM.centerx, ROOM.top + 90)))
             goods = []
@@ -494,8 +492,6 @@ class Run(World):
                 room.interactables.append(Pedestal(V(x, ROOM.centery + 90), kind, ident, price=price))
         elif room.kind == "shrine":
             room.interactables.append(Shrine(c))
-            if random.random() < 0.2:
-                room.interactables.append(Chest(c + V(220, 60), "small", cost_gold=25))
         elif room.kind == "sacrifice":
             room.interactables.append(Altar(c))
             self.toast("An altar. It wants blood.", (255, 90, 90))
@@ -743,15 +739,11 @@ class Run(World):
             from .celestial import Pylon
             room.interactables.append(Pylon(random_room_point(120, c, 200, room.obstacles)))
             room.pylon = False
-        if room.kind == "challenge":  # a rare reward: one item each, biased toward better rarities
-            k = max(2, n + 1)
-            for i in range(k):
-                rar = roll_rarity(self, 0.35)
-                room.interactables.append(Pedestal(c + V((i - (k - 1) / 2) * 130, 0), "item", random_item(rar, self),
-                                                   group="challenge"))
+        if room.kind == "challenge":  # a big chunk of XP and coins (items come from levels now)
+            room.pickups.append(self.make_pickup(c, "xp", C.XP_SHARE["challenge"]))
             for _ in range(6 + self.floor_idx * 2):
                 room.pickups.append(self.make_pickup(c + V(0, 90), "coin", 5))
-            self.toast("Challenge complete!" if n == 1 else "Challenge complete! One item each.", GOLD)
+            self.toast("Challenge complete! XP for everyone.", GOLD)
             return
         r = room.reward
         if r == "boon":
@@ -759,9 +751,8 @@ class Run(World):
         elif r == "gold":
             for _ in range(5 + self.floor_idx * 2):
                 room.pickups.append(self.make_pickup(c, "coin", 5))
-        elif r == "item":
-            for i in range(1 if n < 3 else 2):
-                room.interactables.append(Chest(c + V(i * 80, 0), "small"))
+        elif r == "xp":
+            room.pickups.append(self.make_pickup(c, "xp", C.XP_SHARE["chest"]))
         elif r == "heal":
             for _ in range(max(1, n // 2)):
                 room.pickups.append(self.make_pickup(c, "heart"))
@@ -774,13 +765,7 @@ class Run(World):
             room.pickups.append(self.make_pickup(c, "key"))
         elif r == "blank":
             room.pickups.append(self.make_pickup(c, "blank"))
-        if random.random() < 0.04:  # bonus chests are rare (0.28, then 0.14, then 0.06)
-            pos = random_room_point(90, c, 150, room.obstacles)
-            if random.random() < 0.2:
-                room.interactables.append(Chest(pos, "large", cost_gold=55))
-            else:
-                room.interactables.append(Chest(pos, "small", cost_gold=25))
-        elif random.random() < 0.03:
+        if random.random() < 0.04:  # a locked chest now and then (bought chests are gone: they held items)
             room.interactables.append(Chest(random_room_point(90, c, 150, room.obstacles), "small", cost_key=1))
 
     def flow_dir(self, pos):
@@ -909,6 +894,11 @@ class Run(World):
 
     def collect(self, pk, p):
         k = pk.kind
+        if k == "xp":  # shared like gold: everyone gets this share of a level
+            self.give_level_share(pk.value)
+            self.fx.text(p.pos - V(0, 80), "+XP", (120, 230, 255), 24)
+            self.sound.play("item", 0.05, pk.pos)
+            return True
         if k == "coin":
             lucky = any(random.random() < q.boon("md_lucky") / 100 for q in self.players)
             for q in self.players:  # gold is shared: everyone gets the coin (RoR2 style)

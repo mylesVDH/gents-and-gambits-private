@@ -240,8 +240,8 @@ class Pickup:
         if p is not None:
             d = p.pos - self.pos
             dist = d.length()
-            magnet = 150 if self.kind in ("coin", "orb", "essence") else 70
-            if run.room.cleared and self.kind in ("coin", "essence"):
+            magnet = 150 if self.kind in ("coin", "orb", "essence", "xp") else 70
+            if run.room.cleared and self.kind in ("coin", "essence", "xp"):
                 magnet = 2000
             if self.t > 0.35 and 1 < dist < magnet:
                 self.vel += d.normalize() * 1800 * dt
@@ -284,6 +284,15 @@ class Pickup:
         elif k == "essence":
             img = assets.token("DPack1/David van Essence", 30)
             surf.blit(img, img.get_rect(center=(x, y)))
+        elif k == "xp":  # a glowing study guide
+            glow = 0.5 + 0.5 * math.sin(self.t * 6)
+            pygame.draw.circle(surf, (60, 140, 190), (x, y), int(15 + 3 * glow), 2)
+            r = pygame.Rect(0, 0, 18, 22)
+            r.center = (x, y)
+            pygame.draw.rect(surf, (40, 110, 170), r, border_radius=3)
+            pygame.draw.rect(surf, (150, 230, 255), r, 2, border_radius=3)
+            pygame.draw.line(surf, (230, 250, 255), (x - 4, y - 4), (x + 4, y - 4), 2)
+            pygame.draw.line(surf, (230, 250, 255), (x - 4, y + 1), (x + 4, y + 1), 2)
 
 
 # ============================================================================ hazards
@@ -698,13 +707,16 @@ class Chest(Interactable):
                 return
             p.gold -= price
         self.alive = False
-        bias = {"small": 0.0, "large": 0.2, "legendary": 0.9}[self.tier]
-        rarity = roll_rarity(run, bias, p)
-        if random.random() < 0.12 and self.tier != "legendary":
+        big = self.tier != "small"
+        # items come from levels now: a chest holds XP and coins, sometimes a heart or an active item
+        if random.random() < (0.25 if big else 0.12):
             run.room.interactables.append(Pedestal(self.pos, "active", random.choice(list(C.ACTIVES))))
-        else:
-            run.room.interactables.append(Pedestal(self.pos, "item", random_item(rarity, run)))
-        run.fx.burst(self.pos, RARITY_COL[rarity], 26, 260)
+        run.room.pickups.append(run.make_pickup(self.pos, "xp", C.XP_SHARE["chest"] * (1.6 if big else 1.0)))
+        for _ in range(3 + run.floor_idx + (3 if big else 0)):
+            run.room.pickups.append(run.make_pickup(self.pos, "coin", 5))
+        if random.random() < 0.3:
+            run.room.pickups.append(run.make_pickup(self.pos, "heart"))
+        run.fx.burst(self.pos, RARITY_COL["uncommon" if big else "common"], 26, 260)
         run.sound.play("item", pos=self.pos)
         run.on_chest_open(self.pos, p)
 
@@ -762,9 +774,12 @@ class Shrine(Interactable):
                 if roll(0.3, user.stats["luck"]):  # was 0.42: upgrades are harder to get
                     self.wins += 1
                     run.emit("jackpot", user)
-                    rar = roll_rarity(run, 0.1, user)
-                    run.room.interactables.append(Pedestal(self.pos + V(random.choice([-90, 90]), 50),
-                                                           "item", random_item(rar, run)))
+                    if random.random() < 0.5:  # XP for everyone, or a shower of coins
+                        run.room.pickups.append(run.make_pickup(self.pos + V(random.choice([-90, 90]), 50), "xp",
+                                                                C.XP_SHARE["slots"]))
+                    else:
+                        for _ in range(8 + 2 * run.floor_idx):
+                            run.room.pickups.append(run.make_pickup(self.pos + V(0, 50), "coin", 5))
                     run.toast(f"{user.name} hit the JACKPOT!", GOLD)
                     run.fx.burst(self.pos, GOLD, 40, 300)
                     run.sound.play("item", pos=self.pos)
@@ -904,9 +919,8 @@ class Altar(Interactable):
         player.flash = 0.3
         self.wins += 1
         self.cost += 10
-        rar = roll_rarity(run, 0.3, player)
-        run.room.interactables.append(Pedestal(self.pos + V(-110 if self.wins == 1 else 110, 50), "item",
-                                               random_item(rar, run)))
+        run.room.pickups.append(run.make_pickup(self.pos + V(-110 if self.wins == 1 else 110, 50), "xp",
+                                                C.XP_SHARE["altar"]))
         run.fx.burst(self.pos, (220, 30, 50), 36, 280)
         run.fx.text(player.pos - V(0, 70), f"-{int(dmg)} HP", (255, 80, 90), 26)
         run.sound.play("hurt", pos=self.pos)

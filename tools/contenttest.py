@@ -307,11 +307,76 @@ def levels(app):
     return all(res.values())
 
 
+def sources(app):
+    """Option A: chests, treasure, challenge, altar, slots and reward rooms give XP / coins, never items."""
+    from game.entities import Chest, Altar, Shrine, Pedestal
+    import game.entities as EN
+    res = {}
+
+    def items_on_offer(run, room=None):
+        room = room or run.room
+        return [i for i in room.interactables if isinstance(i, Pedestal) and i.kind == "item"]
+
+    def xp_drops(run, room=None):
+        return [k for k in (room or run.room).pickups if k.kind == "xp"]
+
+    run, me, e = fresh_fight(app)
+    pk = run.make_pickup(me.pos, "xp", 0.5)
+    run.collect(pk, me)
+    res["xp pickup gives its share"] = abs(me.xp - 0.5 * C.need_xp(1)) < 1e-6
+    run, me, e = fresh_fight(app)
+    me.keys = 2
+    ch = Chest(me.pos + V(40, 0), "small", cost_key=1)
+    run.room.interactables.append(ch)
+    random.seed(3)
+    ch.interact(run, me)
+    res["key chest: XP, no item"] = not items_on_offer(run) and bool(xp_drops(run))
+    run, me, e = fresh_fight(app)
+    al = Altar(me.pos + V(60, 0))
+    run.room.interactables.append(al)
+    al.interact(run, me)
+    res["altar: XP, no item"] = not items_on_offer(run) and bool(xp_drops(run))
+    run, me, e = fresh_fight(app)
+    room = next((r for r in run.rooms.values() if r.kind == "treasure"), None)
+    if room is not None:
+        run.populate(room)
+        res["treasure: XP, no item"] = not items_on_offer(run, room) and bool(xp_drops(run, room))
+    run, me, e = fresh_fight(app)
+    run.room.kind = "challenge"
+    run.enemies = []
+    run.clear_room()
+    res["challenge: XP + coins, no item"] = not items_on_offer(run) and bool(xp_drops(run)) and any(
+        k.kind == "coin" for k in run.room.pickups)
+    run, me, e = fresh_fight(app)
+    run.room.reward = "xp"
+    run.enemies = []
+    run.clear_room()
+    res["xp reward room"] = bool(xp_drops(run)) and not items_on_offer(run)
+    run, me, e = fresh_fight(app)
+    sh = Shrine(me.pos + V(60, 0))
+    run.room.interactables.append(sh)
+    me.gold = 999
+    orig = EN.roll
+    EN.roll = lambda *a, **k: True  # a win
+    sh.interact(run, me)
+    for _ in range(60):
+        sh.update(1 / 60, run)
+    EN.roll = orig
+    res["slots: no item"] = not items_on_offer(run) and (bool(xp_drops(run)) or any(
+        k.kind == "coin" for k in run.room.pickups))
+    import game.dungeon as DG
+    res["no item rooms rolled"] = "item" not in dict(DG.REWARD_WEIGHTS)
+    for k, v in res.items():
+        print(f"  {k:30s} {'OK' if v else 'FAIL'}")
+    return all(res.values())
+
+
 def main():
     app = A.fresh_app("content")
     good = True
     for name, fn in (("actives", actives), ("synergies", synergies), ("daily", daily),
-                     ("new content", new_content), ("levels", levels)):
+                     ("new content", new_content), ("levels", levels),
+                     ("item sources", sources)):
         print(name.upper())
         try:
             r = fn(app)
