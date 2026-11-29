@@ -1,7 +1,7 @@
 """Update log shown on the main menu (newest first). Add an entry at the top for every release."""
 
 UPDATES = [
-    dict(version="0.15", date="2026-11-29", title="Level Up",
+    dict(version="0.15", date="2026-11-30", title="Level Up",
          notes=["Levels: every kill and every boss gives XP (bigger enemies and elites give more). Each level-up you pick one of 3 items, and each level takes more XP than the last",
                 "The pick opens once your room is clear, never in the middle of a fight; several level-ups are picked one after another. A blue XP bar under your HP shows your level, with a +1 while a pick is waiting",
                 "Levelling up is the main way to get items now: shops and the boss items from each floor's last boss are the extras. Chests, treasure rooms, challenge rooms, the blood altar and the slot machine give XP and coins instead of items",
