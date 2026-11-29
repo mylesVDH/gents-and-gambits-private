@@ -252,11 +252,66 @@ def new_content(app):
     return all(res.values())
 
 
+def levels(app):
+    """Player levels: kills give XP, a level-up banks a pick, the picker opens once the room is clear and offers 3
+    different non-boss items; two banked levels are picked one after the other; minions give a quarter."""
+    from game.enemies import Enemy
+    res = {}
+    run, me, e = fresh_fight(app)
+    need = C.need_xp(1)
+    res["starts at level 1"] = me.level == 1 and me.xp == 0 and me.level_bank == 0
+    run.give_xp(need)
+    res["level 2 after need_xp(1)"] = me.level == 2 and me.level_bank == 1
+    run.room.cleared = False
+    for _ in range(5):
+        run.update(1 / 60, {})
+    res["no pick mid-fight"] = not me.boon_choice
+    run.enemies = []
+    run.room.cleared = True
+    for _ in range(3):
+        run.update(1 / 60, {})
+    bc = me.boon_choice or {}
+    offers = [o[0] for o in bc.get("offers", [])]
+    res["picker opens when clear"] = bc.get("kind") == "level"
+    res["3 different non-boss items"] = len(set(offers)) == 3 and all(
+        C.ITEMS[i]["rarity"] != "boss" for i in offers)
+    n0 = sum(me.items.values())
+    run.choose_boon(me, 1)
+    res["pick gives that item"] = sum(me.items.values()) == n0 + 1 and me.items.get(offers[1]) and \
+        not me.boon_choice and me.level_bank == 0
+    run.give_xp(C.need_xp(2) + C.need_xp(3))
+    res["two levels bank two picks"] = me.level == 4 and me.level_bank == 2
+    for _ in range(3):
+        run.update(1 / 60, {})
+    run.choose_boon(me, 0)
+    for _ in range(3):
+        run.update(1 / 60, {})
+    res["second pick follows"] = bool(me.boon_choice) and me.boon_choice.get("kind") == "level"
+    run.choose_boon(me, 0)
+    res["bank empty"] = me.level_bank == 0
+    # kill XP: spawn cost, minions a quarter
+    run, me, e = fresh_fight(app)
+    cost = C.ENEMIES["default"]["cost"]
+    e.hp = 1
+    run.damage_enemy(e, 50, src=me)
+    res["kill gives its cost"] = abs(me.xp - cost) < 1e-6
+    m = Enemy(run, "default", me.pos + V(200, 0), minion=True)
+    m.spawn_t, m.active, m.resist = 0, True, 0
+    run.enemies.append(m)
+    x0 = me.xp
+    m.hp = 1
+    run.damage_enemy(m, 50, src=me)
+    res["minion gives a quarter"] = abs((me.xp - x0) - cost * 0.25) < 1e-6
+    for k, v in res.items():
+        print(f"  {k:28s} {'OK' if v else 'FAIL'}")
+    return all(res.values())
+
+
 def main():
     app = A.fresh_app("content")
     good = True
     for name, fn in (("actives", actives), ("synergies", synergies), ("daily", daily),
-                     ("new content", new_content)):
+                     ("new content", new_content), ("levels", levels)):
         print(name.upper())
         try:
             r = fn(app)

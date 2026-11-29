@@ -716,6 +716,7 @@ class Run(World):
             return
         if room.kind == "boss":
             self.stats["bosses"] += 1
+            self.give_level_share(C.XP_SHARE["boss"])
             for p in self.players:
                 p.essence += 10 + 5 * self.floor_idx
             # boss items only from a floor's last boss (6 a run, not 18): the earlier bosses give an upgrade orb,
@@ -963,6 +964,72 @@ class Run(World):
         p.boon_choice = dict(god=god, offers=offers)
         self.sound.play("item", pos=p.pos)
 
+    # ================================================================ levels
+    def kill_xp(self, e):
+        """A kill's XP: the enemy's spawn cost (its size), more for elites, little for minions; divided by the co-op
+        enemy-count factor so a full lobby levels at the solo pace."""
+        xp = C.ENEMIES.get(getattr(e, "eid", ""), {}).get("cost", 0)
+        if e.elite:
+            xp *= C.XP_ELITE
+        if getattr(e, "minion", False):
+            xp *= C.XP_MINION
+        return xp / self.coop()["count"]
+
+    def give_xp(self, amount, players=None):
+        """XP for every player (shared like gold); each level-up banks one item pick."""
+        if amount <= 0:
+            return
+        for p in players or self.players:
+            if p.dead:
+                continue
+            p.xp += amount
+            while p.xp >= C.need_xp(p.level):
+                p.xp -= C.need_xp(p.level)
+                p.level += 1
+                p.level_bank += 1
+                self.fx.text(p.pos - V(0, 95), "LEVEL UP!", (120, 230, 255), 30, 1.2)
+                self.fx.ring(p.pos, 90, (120, 230, 255), 0.5)
+                self.sound.play("item", pos=p.pos)
+
+    def give_level_share(self, frac):
+        """A big moment (boss, treasure, challenge...): this share of each player's current level."""
+        for p in self.players:
+            if not p.dead:
+                self.give_xp(frac * C.need_xp(p.level), [p])
+
+    def open_banked_levels(self):
+        """A banked level-up opens its item pick once the player's room is clear (never mid-fight or in the final)."""
+        if self.final is not None:
+            return
+        for p in self.players:
+            if p.level_bank <= 0 or p.boon_choice or not p.alive:
+                continue
+            room = self.room_of(p)
+            if not room.cleared or (room is self.room and any(not e.dead for e in self.enemies)):
+                continue
+            self.open_level_choice(p)
+
+    def open_level_choice(self, p):
+        """LEVEL_CHOICES different items (never boss items), preferring ones nobody holds; better odds when higher."""
+        bias = min(0.25, 0.015 * (p.level - 1))
+        offers, seen = [], set()
+        for _ in range(C.LEVEL_CHOICES):
+            for _try in range(20):
+                rar = roll_rarity(self, bias, p)
+                iid = random_item(rar, self)
+                if iid not in seen:
+                    break
+            seen.add(iid)
+            offers.append((iid, rar))
+        p.boon_choice = dict(kind="level", level=p.level - p.level_bank + 1, offers=offers, left=p.level_bank)
+        self.sound.play("item", pos=p.pos)
+
+    def choose_level_item(self, p, iid):
+        p.boon_choice = None
+        p.level_bank = max(0, p.level_bank - 1)
+        p.inv = max(p.inv, 1.0)
+        self.give_item(iid, p)
+
     def boon_value(self, bid, ri, level=0):
         from .ui import boon_value
         return boon_value(bid, ri, level)
@@ -970,6 +1037,9 @@ class Run(World):
     def choose_boon(self, player, index):
         bc = player.boon_choice
         if not bc or not (0 <= index < len(bc["offers"])):
+            return
+        if bc.get("kind") == "level":
+            self.choose_level_item(player, bc["offers"][index][0])
             return
         bid, ri = bc["offers"][index]
         self.apply_boon(player, bid, ri)
@@ -1221,6 +1291,8 @@ class Run(World):
         killer.kills += 1
         self.stats["kills"] += 1
         self.emit("kill", killer, key=e.key, elite=bool(e.elite))
+        if not e.boss:
+            self.give_xp(self.kill_xp(e))
         self.fx.burst(e.pos, (255, 255, 255), 10, 200)
         self.fx.burst(e.pos, (230, 60, 80), 14, 260, 0.6, 5)
         self.sound.play("kill", 0.04, e.pos)
@@ -1346,6 +1418,7 @@ class Run(World):
         if not any(not p.dead and not p.downed for p in self.players):
             self.over = "dead"
             return
+        self.open_banked_levels()
 
         # interaction (each player acts on what is nearest to them, in their own room)
         for p in [q for q in self.players if not q.dead and not q.downed]:

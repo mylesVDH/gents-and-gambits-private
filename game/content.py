@@ -551,6 +551,21 @@ DIFF_LABELS = [(1.0, "CHILL", (120, 220, 140)), (1.6, "WARM", (190, 220, 100)), 
                (5.8, "MELTDOWN", (210, 50, 140)), (7.2, "UNHINGED", (160, 60, 220)),
                (9.0, "ALLES OR NOTHING", (255, 255, 255))]
 
+# --------------------------------------------------------------------------- levels
+# Items come from levelling up: every kill gives XP (the enemy's spawn cost; elites x XP_ELITE, minions x XP_MINION),
+# and every level lets you pick one of LEVEL_CHOICES items. Each level needs XP_GROWTH times the XP of the last.
+# Big moments give a share of the current level instead (XP_SHARE), so they stay worth it at any level.
+XP_BASE, XP_GROWTH = 18, 1.15
+LEVEL_CHOICES = 3
+XP_ELITE, XP_MINION = 2.5, 0.25
+XP_SHARE = dict(boss=0.6, treasure=0.5, challenge=0.75, altar=0.4, slots=0.35, chest=0.25)
+
+
+def need_xp(level):
+    """XP from this level to the next."""
+    return int(round(XP_BASE * XP_GROWTH ** (max(1, level) - 1)))
+
+
 # --------------------------------------------------------------------------- meta (the mirror)
 META_UPGRADES = [
     dict(id="vitality", branch="SURVIVAL", name="Vitality", desc="+5 max HP", costs=[10, 20, 35, 50, 70]),

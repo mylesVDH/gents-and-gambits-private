@@ -596,6 +596,8 @@ def draw_boon_choice(surf, run, mouse, sel=None):
     a = run.assets
     p = run.player
     bc = p.boon_choice
+    if bc.get("kind") == "level":
+        return draw_level_choice(surf, run, mouse, sel)
     g = C.GODS[bc["god"]]
     T.dim(surf, T.BG_DEEP, 236)
     T.text(surf, T.display(46), "CHOOSE AN UPGRADE", (W // 2, 54), T.GOLD, "midtop")
@@ -666,6 +668,56 @@ def draw_boon_choice(surf, run, mouse, sel=None):
     T.box(surf, accept, (tuple(min(255, c + 18) for c in T.GOLD) if hover else T.GOLD) if can else T.SURF,
           T.GOLD if can else T.LINE_HI, 2)
     label = f"ACCEPT {C.BOONS[offers[active][0]]['name'].upper()}" if can else "PICK AN UPGRADE"
+    f = T.display(18)
+    T.text(surf, f, T.fit(f, label, accept.width - 20), accept.center, T.BG if can else T.MUTED, "center")
+    return {"cards": cards, "accept": accept, "active": active}
+
+
+def draw_level_choice(surf, run, mouse, sel=None):
+    """LEVEL UP: three item cards to pick one from (same layout and input as the upgrade cards)."""
+    a = run.assets
+    p = run.player
+    bc = p.boon_choice
+    blue = (120, 230, 255)
+    T.dim(surf, T.BG_DEEP, 236)
+    T.text(surf, T.display(46), "LEVEL UP!", (W // 2, 54), blue, "midtop")
+    sub = f"Level {bc.get('level', p.level)} · pick one item"
+    if bc.get("left", 1) > 1:
+        sub += f" · {bc['left'] - 1} more to pick after this"
+    T.text(surf, T.body(16), sub, (W // 2, 112), T.TEXT_2, "midtop")
+    offers = bc["offers"]
+    n = len(offers)
+    cw, gap = 360, 24
+    x0 = W // 2 - (n * cw + (n - 1) * gap) // 2
+    cards = [pygame.Rect(x0 + i * (cw + gap), 160, cw, 380) for i in range(n)]
+    hover_i = next((i for i, r in enumerate(cards) if r.collidepoint(mouse)), None)
+    active = sel if sel is not None else hover_i
+    for i, (iid, _rar) in enumerate(offers):
+        d = C.ITEMS[iid]
+        col = RARITY_COL.get(d["rarity"], T.LINE_HI)
+        r = cards[i].move(0, -8 if i == active else 0)
+        T.box(surf, r, T.SURF, T.GOLD if i == active else T.LINE, 3)
+        head = pygame.Rect(r.x + 3, r.y + 3, r.width - 6, 48)
+        pygame.draw.rect(surf, tuple(c // 5 for c in col), head)
+        T.caps(surf, "ITEM", (head.x + 16, head.centery), col, 13, 0.12, "midleft")
+        held = p.items.get(iid, 0)
+        if held:
+            T.caps(surf, f"YOU HAVE {held}", (head.right - 16, head.centery), T.TEXT, 12, 0.12, "midright")
+        from .entities import draw_item_icon
+        draw_item_icon(surf, a, iid, (r.x + 18 + 42, head.bottom + 22 + 42), 84)
+        T.text(surf, T.display(26), T.fit(T.display(26), d["name"], r.width - 36), (r.x + 18, head.bottom + 122),
+               T.TEXT)
+        for j, ln in enumerate(T.wrap(T.body(16), d["desc"], r.width - 36)[:5]):
+            T.text(surf, T.body(16), ln, (r.x + 18, head.bottom + 162 + j * 21), T.TEXT_2)
+        pygame.draw.line(surf, T.LINE, (r.x + 3, r.bottom - 44), (r.right - 4, r.bottom - 44))
+        T.text(surf, T.body(14, True), d["rarity"].title(), (r.x + 18, r.bottom - 22), col, "midleft")
+        T.text(surf, T.body(14), f"Press {i + 1}", (r.right - 18, r.bottom - 22), T.MUTED, "midright")
+    fy = 580
+    accept = pygame.Rect(x0 + n * cw + (n - 1) * gap - 300, fy, 300, 52)
+    can = active is not None
+    T.box(surf, accept, (tuple(min(255, c + 18) for c in T.GOLD) if accept.collidepoint(mouse) else T.GOLD)
+          if can else T.SURF, T.GOLD if can else T.LINE_HI, 2)
+    label = f"TAKE {C.ITEMS[offers[active][0]]['name'].upper()}" if can else "PICK AN ITEM"
     f = T.display(18)
     T.text(surf, f, T.fit(f, label, accept.width - 20), accept.center, T.BG if can else T.MUTED, "center")
     return {"cards": cards, "accept": accept, "active": active}
