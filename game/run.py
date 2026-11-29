@@ -164,6 +164,8 @@ class Run(World):
 
     def target_player(self, pos=None):
         alive = self.alive_players()
+        playing = [p for p in alive if not p.boon_choice]  # co-op: leave someone who is picking alone
+        alive = playing or alive
         if not alive:
             return None
         if pos is None:
@@ -1051,7 +1053,7 @@ class Run(World):
             p.wind = True  # this life revives at the card's HP (see Player.on_lethal)
         p.recalc()
         p.boon_choice = None
-        p.inv = max(p.inv, 0.8)
+        p.inv = max(p.inv, 1.0)  # a second to get your bearings after the picker
         g = C.GODS[d["god"]]
         p.item_toast = [d["name"], d["desc"].format(v=p.boons[bid][0]), g["color"], 3.0]
         self.sound.play("item", pos=p.pos)

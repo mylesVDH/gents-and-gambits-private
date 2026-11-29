@@ -349,8 +349,9 @@ class Player:
         if self.downed or self.dead:
             self.vel = V()
             return
-        if self.boon_choice:
-            self.vel *= 0.8
+        if self.boon_choice:  # picking an upgrade / item: nothing touches you (no hits, chill or knockback)
+            self.vel = V()
+            self.chill_t = 0.0
             return
         if self.caffeine_t > 0:
             self.caffeine_t -= dt

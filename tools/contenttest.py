@@ -371,12 +371,43 @@ def sources(app):
     return all(res.values())
 
 
+def picker_safe(app):
+    """In an upgrade / level picker you can't be hurt, chilled or knocked about, enemies go for a teammate instead,
+    and you get 1 s of invulnerability after you pick."""
+    random.seed(1)
+    s = Session.solo(app)
+    roster = s.roster() + [dict(pid=1, name="B", char="mika", upgrades={})]
+    run = Run(app, roster, 1, {"start_floor": 1}, 0)
+    a, b = run.players
+    a.god = b.god = False
+    b.pos = a.pos + V(400, 0)
+    res = {}
+    for kind in ("upgrade", "level"):
+        a.inv = 0
+        if kind == "upgrade":
+            run.open_boon_choice("frost", a)
+        else:
+            a.level_bank = 1
+            run.open_level_choice(a)
+        hp = a.hp
+        res[f"{kind}: no damage"] = a.hurt(30, run) is False and a.hp == hp
+        a.chill_t, a.vel = 1.5, V(900, 0)
+        a.update(1 / 60, run, {})
+        res[f"{kind}: no chill or knockback"] = a.chill_t == 0 and a.vel.length() < 1
+        res[f"{kind}: enemies go for the teammate"] = run.target_player(a.pos + V(5, 0)) is b
+        run.choose_boon(a, 0)
+        res[f"{kind}: 1 s invulnerable after"] = a.inv >= 1.0 and not a.boon_choice
+    for k, v in res.items():
+        print(f"  {k:38s} {'OK' if v else 'FAIL'}")
+    return all(res.values())
+
+
 def main():
     app = A.fresh_app("content")
     good = True
     for name, fn in (("actives", actives), ("synergies", synergies), ("daily", daily),
                      ("new content", new_content), ("levels", levels),
-                     ("item sources", sources)):
+                     ("item sources", sources), ("picker safety", picker_safe)):
         print(name.upper())
         try:
             r = fn(app)
