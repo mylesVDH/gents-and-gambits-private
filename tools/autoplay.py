@@ -420,7 +420,9 @@ def bosses(n_players):
         roster = s.roster()
         for i in range(1, n_players):
             roster.append(dict(pid=i, name=f"Bot{i}", char=C.CHARACTERS[i % 9]["id"], upgrades={}))
-        run = Run(app, roster, 1, {"boss": bid, "god": True, "items": 4}, 0)
+        # a build that fits the boss's floor: 4 items, +3 per floor (a late boss against a floor-1 build never ends)
+        fi = next((i for i, f in enumerate(C.FLOORS) if bid in f["bosses"]), len(C.FLOORS) - 1)
+        run = Run(app, roster, 1, {"boss": bid, "god": True, "items": 4 + 3 * fi}, 0)
         bot = Bot()
         app.set_scene(GameScene(app, run, s, autopilot=bot))
         others = {i: Bot() for i in range(1, n_players)}

@@ -402,7 +402,7 @@ ENEMIES = {
     "ripped": E(sprite="StreurPack1/Ripped apart", name="Ripped Streur", ai="splitter", hp=85, speed=95, dmg=13,
                 height=62, cost=3),
     "trash": E(sprite="StreurPack1/Trash Streur", name="Trash Streur", ai="garbage", hp=180, speed=65, dmg=22,
-               height=70, cost=5),
+               height=70, cost=5, cap=2),
     "whitestreur": E(sprite="StreurPack1/White Streur", name="White Streur", ai="teleporter", hp=55, speed=0,
                      dmg=12, height=62, cost=3),
     # ---- The Void (NULLSCAPE). Heavy hitters; cap = most alive at once (per room, scales in co-op)
@@ -504,21 +504,24 @@ FLOORS = [
                   "pinkstreur", "ripped", "trash", "whitestreur", "zwarte"],
          bosses=["maikel", "arnoud", "mikamaid"]),
     # Floor 4: Vault guards end subs 1-2 (VAULT_GUARDS), Golden Arnoud ends sub 3.
-    dict(name="The Golden Vault", style="vault", music="floor3", rooms=15, floor=(70, 60, 36), floor2=(78, 67, 40), wall=(150, 120, 50),
+    # cost_mult: it borrows Streur Storm's tankiest enemies (Trash Streur, Lighthouse), so a room buys a few less
+    dict(name="The Golden Vault", style="vault", cost_mult=1.25, music="floor3", rooms=15, floor=(70, 60, 36), floor2=(78, 67, 40), wall=(150, 120, 50),
          enemies=["trash", "lighthouse", "esvandavid", "catboy", "zwarte", "elven", "bluestreur", "backpack",
                   "sonion", "triplet", "yuhaned", "jason", "ripped", "whitestreur", "gentleman", "skibidi"],
          bosses=["golden"]),
     # Floor 5, the last: inspired by NULLSCAPE. Subs 1-2 end in pylon survival rooms, sub 3 is THE CELESTIAL
     # (game/celestial.py); then Ali Shalileh. Its "bosses" list is unused.
     # cost_mult: its enemies cost twice the usual, so rooms were half empty; this fills them like other floors
-    dict(name="The Void", music="void", rooms=14, style="void", cost_mult=0.6, floor=(16, 8, 26), floor2=(22, 12, 34), wall=(10, 4, 18),
+    dict(name="The Void", music="void", rooms=14, style="void", cost_mult=0.5, floor=(16, 8, 26), floor2=(22, 12, 34), wall=(10, 4, 18),
          enemies=["baby", "icbm", "mart", "guardian", "vbaby", "vbicbm", "vbguardian"],  # NULLSCAPE's enemies (+ Operator, a per-player event) (game/void_enemies.py); more to come
          bosses=["arnoud", "maikel", "blaas"]),
     # Floor 6, the last and hardest: Ali Shalileh's ballroom (Bach is his favourite). Subs 1-2 end in a tough boss,
     # sub 3's boss door opens onto THE FINAL ENCOUNTER with Ali. hard_hp/hard_dmg = extra on top of depth scaling.
     # Its enemies are its own (game/ballroom_enemies.py).
     dict(name="The Ball Room", style="ballroom", music="ballroom", rooms=16, floor=(222, 210, 186),
-         floor2=(34, 28, 30), wall=(64, 30, 18), hard_hp=1.1, hard_dmg=1.3, elite_bonus=0.08,
+         # cost_mult: its musicians cost 6-9 each, so rooms were thin and they rarely got a note in; more of them,
+         # each hitting a little softer (hard_dmg was 1.3): the danger comes from how many, not from single hits
+         floor2=(34, 28, 30), wall=(64, 30, 18), hard_hp=1.1, hard_dmg=1.15, elite_bonus=0.08, cost_mult=0.55,
          enemies=["drummer", "ballet", "harp", "keyboard", "bass", "mozart", "pianist", "trumpet"],
          bosses=["golden", "dealer", "blaas", "arnoud", "mikamaid"]),
 ]

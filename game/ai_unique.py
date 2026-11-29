@@ -494,9 +494,10 @@ def ai_garbage(self, dt, run):
         self.steer(d.normalize() * self.speed, dt)
     self.shoot_t -= dt
     if self.shoot_t <= 0:
-        self.shoot_t = random.uniform(2.3, 2.9)
+        # a bag every 2.8-3.4 s (was 2.3-2.9) and a shorter puddle (2.5 s, was 4): it carried the Golden Vault
+        self.shoot_t = random.uniform(2.8, 3.4)
         lob_at(self, self.tpos(), 1.0, 13, split=4, color=(40, 40, 45),
-               haz=(50, 10 * run.dmg_mult(), 4.0, "poison", (120, 140, 60)))
+               haz=(50, 10 * run.dmg_mult(), 2.5, "poison", (120, 140, 60)))
 
 
 def ai_teacher(self, dt, run):

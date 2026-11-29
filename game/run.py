@@ -1297,7 +1297,9 @@ class Run(World):
                 p.active_cd = 0
                 p.dash_charges = p.stats["dash"]
                 self.toast("Cooldowns reset!", (255, 120, 120), p)
+        prev, runlog.SOURCE = runlog.SOURCE, e  # a death burst is put down to the enemy that burst
         e.on_death(self)
+        runlog.SOURCE = prev
 
     # =============================================================== update
     def update(self, dt, inputs):

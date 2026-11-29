@@ -15,10 +15,13 @@ BOSS_LAND_R = 135  # Mario's and David Mario's jumps hit this far from where the
 BOSS_EASE = 0.8  # regular bosses: HP and damage x0.8
 
 # ---------------------------------------------------------------- resistance
-# Every enemy and boss blocks a share of each hit (RES %). On top of that a boss never loses more than a few percent
-# of its max HP to a single hit, so no build one-shots a boss; damage past that only counts HIT_OVERFLOW.
+# Every enemy and boss blocks a share of each hit (RES %). Ali's final and The Celestial also never lose more than a
+# few percent of their max HP to a single hit (damage past that only counts HIT_OVERFLOW); regular bosses are held
+# back by the per-second cap in run.py instead.
 RES_CAP = 60
-HIT_CAP = 0.08                                            # regular bosses: 8% of max HP per hit at most
+# Regular bosses have no per-hit cap any more (it was 8%): with the per-second cap (run.BOSS_RATE) it never mattered
+# (1 grey number in ~6000 boss hits, measured with real late builds). Ali's final and The Celestial keep theirs.
+HIT_CAP = None
 HIT_CAP_KEY = {"boss:ali_final": 0.05, "boss:celestial": 0.06}
 HIT_OVERFLOW = 0.10
 RES_PER_FLOOR, RES_ELITE, RES_LOOP = 2, 15, 5
@@ -68,6 +71,11 @@ def hit_cap(e):
     if not e.boss:
         return None
     return HIT_CAP_KEY.get(e.key, HIT_CAP)
+
+
+# A boss deep in the run is at least as tough as a floor-3 boss: bosses from early floors also turn up later (Vault
+# guards, Maikel-Blaas and the Dealer in the Ball Room) and their own base HP made them a few seconds' work there.
+BOSS_MIN_HP = {2: 2300, 3: 2300, 4: 2300, 5: 2300}
 
 
 class Enemy:
@@ -647,7 +655,9 @@ class Boss(Enemy):
         # which are their own classes)
         # late floors: regular bosses get the late-floor HP growth twice (late builds melted them at the damage cap)
         late = run.late_hp() if hasattr(run, "late_hp") else 1.0
-        self.hp = self.max_hp = bd["hp"] * run.hp_mult() * late * (1 + 0.25 * run.loop) * run.coop_boss_scale() *             BOSS_EASE
+        base = max(bd["hp"], BOSS_MIN_HP.get(getattr(run, "floor_idx", 0), 0) * (0.5 if bd.get("partner") or
+                                                                               bid == "davidmario" else 1.0))
+        self.hp = self.max_hp = base * run.hp_mult() * late * (1 + 0.25 * run.loop) * run.coop_boss_scale() *             BOSS_EASE
         self.dmg = bd.get("dmg", 14) * run.dmg_mult() * BOSS_EASE
         self.radius = bd["height"] * 0.32
         self.spawn_t = 1.2
