@@ -72,6 +72,9 @@ mute button.
 
 - 9 playable characters, 22 guns, 57 passive items, 16 actives, 18 item synergies, 36 boons from 6 "gods"
 - **Modes:** Normal and **Daily** (the same dungeon for everyone today)
+- **Levels:** kills and bosses give XP (shared in co-op); every level-up you pick one of 3 items once the room is
+  clear, and each level takes more XP. That's the main way to get items: shops and floor-end bosses are the extras,
+  while chests, treasure and challenge rooms, the blood altar and the slots give XP and coins
 - **5 floors x 3 subfloors:** The Classroom, David's Domain, Streur Storm, **The Void** (NULLSCAPE-inspired;
   floor art done, its enemies/boss are placeholders for now), The Golden Vault. Every subfloor ends in a boss, so
   you beat **3 bosses per floor** (F1-1 -> F1-2 -> F1-3 -> F2-1 ...). Difficulty rises with depth, not with time.

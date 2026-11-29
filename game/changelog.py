@@ -1,6 +1,13 @@
 """Update log shown on the main menu (newest first). Add an entry at the top for every release."""
 
 UPDATES = [
+    dict(version="0.15", date="2026-11-29", title="Level Up",
+         notes=["Levels: every kill and every boss gives XP (bigger enemies and elites give more). Each level-up you pick one of 3 items, and each level takes more XP than the last",
+                "The pick opens once your room is clear, never in the middle of a fight; several level-ups are picked one after another. A blue XP bar under your HP shows your level, with a +1 while a pick is waiting",
+                "Levelling up is the main way to get items now: shops and the boss items from each floor's last boss are the extras. Chests, treasure rooms, challenge rooms, the blood altar and the slot machine give XP and coins instead of items",
+                "Co-op: XP is shared like gold, so everyone levels together, and each player picks their own item",
+                "While you pick an upgrade or an item you can't be hurt, chilled or pushed, enemies go after your teammates instead, and you get a second of invulnerability when you close it",
+                "The Firework Pack also fires when you level up (chests are rare now)"]),
     dict(version="0.14", date="2026-11-29", title="More To Find",
          notes=["10 new items: Eraser, Thermos, Highlighter, Stapler, Lunchbox, Metronome, Fidget Spinner, Umbrella, Valedictorian Sash and the Time-Out Card",
                 "5 new synergies: Study Group, Packed Lunch, Spin Class, In Rhythm and Rainy Day (18 in all)",

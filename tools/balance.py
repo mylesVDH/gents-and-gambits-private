@@ -44,7 +44,8 @@ from game.util import V  # noqa: E402
 
 def snapshot(run):
     p = run.player
-    return dict(floor=run.floor_idx, sub=run.sub, t=round(run.time), items=dict(p.items), order=list(p.item_order),
+    return dict(floor=run.floor_idx, sub=run.sub, t=round(run.time), level=getattr(p, "level", 1),
+                items=dict(p.items), order=list(p.item_order),
                 boons=copy.deepcopy(p.boons), slots=dict(p.slots), weapons=[w.id for w in p.weapons], cur=p.cur,
                 active=p.active, gold=p.gold, char=p.char["id"], meta=dict(p.meta))
 
@@ -77,6 +78,9 @@ def track_items():
     def give_item(self, iid, player, quiet=False):
         src = "other"
         for fr in inspect.stack()[1:8]:
+            if fr.function == "choose_level_item":
+                src = "level"
+                break
             me = fr.frame.f_locals.get("self")
             if isinstance(me, EN.Pedestal):
                 src = getattr(me, "origin", None) or (f"group:{me.group}" if me.group is not None else
@@ -120,6 +124,10 @@ def progress(char, seed, minutes, meta):
             boss_in = None
         if getattr(run, "_room_ref", None) is not run.room:
             run._room_ref, run._room_t = run.room, run.time
+        elif run.time - run._room_t > 90 and run.room.cleared and run.room.doors and                 getattr(run, "_nudges", 0) < 20:  # the bot's pathing got stuck in a cleared room: walk it out
+            run._nudges = getattr(run, "_nudges", 0) + 1
+            run.player.pos = bot.door_point(random.choice(list(run.room.doors)))
+            run._room_t = run.time
         elif run.time - run._room_t > 300:  # a room this long is a stuck bot or a stuck room: say which
             r = run.room
             print(f"STUCK F{run.floor_idx + 1}-{run.sub + 1} room {r.pos} {r.kind} cleared={r.cleared} "
@@ -247,7 +255,8 @@ def report(char, seed, minutes, secs, meta, saved=None):
             bhp = bd["hp"] * run.hp_mult() * run.late_hp() * run.coop_boss_scale() * BOSS_EASE
             bres = base_resist("boss:" + bid, floor_idx=fi, final=bool(bd.get("final"))) / 100
             boss_t = bhp / max(1e-6, dps1 * (1 - bres))
-        rows.append(dict(stage=f"F{fi + 1}-{sn['sub'] + 1}", t=sn["t"], items=sum(sn["items"].values()),
+        rows.append(dict(stage=f"F{fi + 1}-{sn['sub'] + 1}", t=sn["t"], lvl=sn.get("level", 1),
+                         items=sum(sn["items"].values()),
                          boons=sum(b[1] for b in sn["boons"].values()), gun=run.player.weapon.id,
                          dmg=round(p.damage_mult(), 2), rate=round(s["firerate"], 2), proj=s["proj"],
                          crit=round(s["crit"], 2), dps1=round(dps1), dps5=round(dps5),
@@ -262,11 +271,11 @@ def report(char, seed, minutes, secs, meta, saved=None):
 def show(rows, info):
     print(f"\n== {info['char']}: run {info['over'] or 'stopped'} at {info['time']} s game time"
           f"{' (final beaten)' if info['final'] else ''}, {info['secs']} s real")
-    hdr = (f"{'stage':6} {'t':>5} {'itm':>3} {'upg':>3} {'gun':10} {'dmg':>4} {'rate':>4} {'prj':>3} {'crit':>4} "
+    hdr = (f"{'stage':6} {'t':>5} {'lvl':>3} {'itm':>3} {'upg':>3} {'gun':10} {'dmg':>4} {'rate':>4} {'prj':>3} {'crit':>4} "
            f"{'dps1':>6} {'dps5':>6} {'ttk':>5} {'boss':>8} {'fight':>5} {'ehp':>5} {'rgn':>4} {'hits':>5}")
     print(hdr)
     for r in rows:
-        print(f"{r['stage']:6} {r['t']:>5} {r['items']:>3} {r['boons']:>3} {r['gun'][:10]:10} {r['dmg']:>4} "
+        print(f"{r['stage']:6} {r['t']:>5} {r.get('lvl', 1):>3} {r['items']:>3} {r['boons']:>3} {r['gun'][:10]:10} {r['dmg']:>4} "
               f"{r['rate']:>4} {r['proj']:>3} {r['crit']:>4} {r['dps1']:>6} {r['dps5']:>6} {r['ttk']:>5} "
               f"{'' if r['boss_t'] is None else r['boss_t']:>8} {'' if r['fight'] is None else r['fight']:>5} "
               f"{r['ehp']:>5} {r['regen']:>4} {r['hits']:>5}")
