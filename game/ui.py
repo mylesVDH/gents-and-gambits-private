@@ -417,7 +417,10 @@ def draw_map_screen(surf, run, mouse=(0, 0), scroll=0):
         if tag:
             T.text(L, T.body(12), T.fit(T.body(12), tag, view.width - 12 - nr.right - 6), (nr.right + 6, y + 2),
                    tag_col)
-        lines = T.wrap(fd, desc, view.width - 14 - (ic.right + 12))[:2]
+        width = view.width - 14 - (ic.right + 12)
+        lines = T.wrap(fd, desc, width)
+        if len(lines) > 3:  # three lines at most; say so when there was more
+            lines = lines[:2] + [T.fit(fd, lines[2] + " " + lines[3], width)]
         for j, ln in enumerate(lines):
             T.text(L, fd, ln, (ic.right + 12, y + 19 + j * 17), T.TEXT_2)
         return y + max(40, 22 + 17 * len(lines)) + 6
@@ -628,8 +631,17 @@ def draw_boon_choice(surf, run, mouse, sel=None):
         val = boon_value(bid, ri, owned[1] if owned else 0)
         val_txt = d["desc"].format(v=f"{owned[0]:g} → {owned[0] + val:g}" if owned else f"{val:g}")
         fy = ic.bottom + 56
-        for j, ln in enumerate(T.wrap(T.body(16), val_txt, r.width - 36)[:3]):
-            T.text(surf, T.body(16), ln, (r.x + 18, fy + j * 22), T.TEXT_2)
+        for j, ln in enumerate(T.wrap(T.body(16), val_txt, r.width - 36)[:4]):
+            T.text(surf, T.body(16), ln, (r.x + 18, fy + j * 21), T.TEXT_2)
+        # what the slot means, beside the portrait
+        hint = {"attack": "Attack upgrade: changes every shot. You hold one at a time.",
+                "dash": "Dash upgrade: happens every time you dash. You hold one at a time.",
+                "special": "Special upgrade: changes your special ability. You hold one at a time.",
+                "passive": "Passive: always on. You can hold as many as you like."}.get(d["slot"])
+        if hint:
+            hx = ic.right + 14
+            for j, ln in enumerate(T.wrap(T.body(13), hint, r.right - hx - 14)[:4]):
+                T.text(surf, T.body(13), ln, (hx, ic.y + 4 + j * 18), T.MUTED)
         note = None
         if owned:
             note = f"Level up → Lv {owned[1] + 1}"

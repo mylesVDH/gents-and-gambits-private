@@ -219,6 +219,15 @@ def new_content(app):
     pk = run.make_pickup(me.pos, "coin", 5)
     run.collect(pk, me)
     res["md_lucky"] = me.gold - g0 == 10
+    # Second Wind: one extra life at exactly the HP on its card (it used to add 40% on top)
+    run, me, e = fresh_fight(app)
+    run.apply_boon(me, "gr_defy", 0)
+    me.inv, me.hp = 0, 5  # (picking an upgrade gives a moment of invulnerability)
+    me.hurt(50, run)
+    first = not me.dead and abs(me.hp - me.max_hp * me.boon("gr_defy") / 100) < 1
+    me.inv, me.hp = 0, 5
+    me.hurt(50, run)
+    res["gr_defy"] = first and me.dead and me.boon("gr_defy") == 20
     # Recess: enemy bullets at half speed
     run, me, e = fresh_fight(app)
     me.active, me.active_cd = "recess", 0

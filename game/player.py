@@ -803,7 +803,11 @@ class Player:
             return
         if self.defiance > 0:
             self.defiance -= 1
-            frac = (0.4 + self.boon("gr_defy") / 100) if "gr_defy" in self.boons else 0.4
+            if getattr(self, "wind", False):  # Second Wind's life goes first, at exactly the HP its card says
+                self.wind = False
+                frac = self.boon("gr_defy") / 100
+            else:  # the Mirror's Death Defiance
+                frac = 0.4
             self.hp = self.max_hp * min(1.0, frac)
             self.revive_fx(run, "DEATH DEFIANCE!")
             return

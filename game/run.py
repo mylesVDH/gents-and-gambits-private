@@ -988,6 +988,7 @@ class Run(World):
         p.boons[bid] = [cur[0] + val, cur[1] + 1, max(cur[2], ri)]
         if bid == "gr_defy":
             p.defiance += 1
+            p.wind = True  # this life revives at the card's HP (see Player.on_lethal)
         p.recalc()
         p.boon_choice = None
         p.inv = max(p.inv, 0.8)
