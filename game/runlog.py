@@ -113,7 +113,7 @@ class RunLog:
             damage={k: [round(v[0]), v[1]] for k, v in sorted(self.damage.items(), key=lambda kv: -kv[1][0])},
             downs=self.downs, rooms=self.rooms,
             builds=[dict(char=p.char["id"], items=dict(p.items), active=getattr(p, "active", None),
-                         boons=sorted(p.boons)) for p in run.players])
+                         boons=sorted(p.boons), level=getattr(p, "level", 1)) for p in run.players])
 
     def write(self, meta_path):
         """Add this run to the log file (keeping the last KEEP runs). A loop starts the log over (reset)."""

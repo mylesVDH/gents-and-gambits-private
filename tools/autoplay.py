@@ -383,7 +383,9 @@ def coop(n_players, minutes, god, shots, opts=None, label="coop"):
     cinfo = ""
     if isinstance(clients[0][0].scene, ClientGameScene):
         w = clients[0][0].scene.cw
-        cinfo = f"client sees players={len(w.players)} enemies={len(w.enemies)} bullets={len(w.bullets)}"
+        me = w.player
+        cinfo = (f"client sees players={len(w.players)} enemies={len(w.enemies)} bullets={len(w.bullets)} "
+                 f"level={getattr(me, 'level', '?')} (host lv {run.players[1].level})")
     host = hs.host
     out_kb = sum(c.bytes_out for c in host.clients.values()) / 1024
     secs = max(1.0, run.time)

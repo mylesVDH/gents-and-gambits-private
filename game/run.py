@@ -982,6 +982,7 @@ class Run(World):
                 self.fx.text(p.pos - V(0, 95), "LEVEL UP!", (120, 230, 255), 30, 1.2)
                 self.fx.ring(p.pos, 90, (120, 230, 255), 0.5)
                 self.sound.play("item", pos=p.pos)
+                self.on_chest_open(p.pos, p)  # the Firework Pack celebrates (chests are rare now)
 
     def give_level_share(self, frac):
         """A big moment (boss, treasure, challenge...): this share of each player's current level."""

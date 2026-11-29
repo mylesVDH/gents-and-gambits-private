@@ -129,7 +129,7 @@ ITEMS = {
     "sneakers": dict(name="Sneakers", rarity="common", desc="+14% move speed", stats=dict(speed=0.14)),
     "bandaid": dict(name="Band-Aid", rarity="common", desc="Heal 10 HP shortly after getting hurt (every 6 s at most)"),
     "ruler": dict(name="Steel Ruler", rarity="common", desc="+30% damage to enemies above 90% HP (half on bosses)"),
-    "fireworks": dict(name="Firework Pack", rarity="common", desc="Opening chests launches homing fireworks"),
+    "fireworks": dict(name="Firework Pack", rarity="common", desc="Levelling up or opening a chest launches homing fireworks"),
     "cinnamon": dict(name="Cinnamon Roll", rarity="common", desc="Kills drop small healing orbs",
                      icon="StreurPack1/Cinnamon Rolls"),
     "gum": dict(name="Gum Bomb", rarity="common", desc="9% chance on hit to stick a bomb (180% dmg)"),

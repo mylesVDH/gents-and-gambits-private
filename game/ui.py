@@ -50,11 +50,23 @@ def _hp_block(surf, run, p):
         pts = [(cx, cy - 11), (cx + 9, cy - 6), (cx + 7, cy + 10), (cx - 7, cy + 10), (cx - 9, cy - 6)]
         pygame.draw.polygon(surf, T.PINK, pts)
         pygame.draw.polygon(surf, (255, 221, 244), pts, 2)
+    # XP bar: kills fill it; every level is an item pick ("+1" while a pick is waiting)
+    need = getattr(p, "need", None) or C.need_xp(getattr(p, "level", 1))
+    xb = pygame.Rect(hp.x, hp.bottom + 4, hp.width - 58, 7)
+    pygame.draw.rect(surf, T.BG, xb)
+    pygame.draw.rect(surf, (120, 230, 255), (xb.x, xb.y, int(xb.width * min(1.0, getattr(p, "xp", 0) / need)), xb.h))
+    pygame.draw.rect(surf, (60, 110, 140), xb, 1)
+    lv = f"LV {getattr(p, 'level', 1)}"
+    lr = T.text(surf, T.body(13, True), lv, (xb.right + 8, xb.centery), (120, 230, 255), "midleft")
+    if getattr(p, "level_bank", 0) > 0:
+        pulse = 0.5 + 0.5 * math.sin(pygame.time.get_ticks() / 140)
+        T.text(surf, T.body(13, True), f"+{p.level_bank}", (lr.right + 5, xb.centery),
+               (255, int(200 + 40 * pulse), 90), "midleft")
     res = [(T.GOLD, "circle", p.gold), ((207, 199, 220), "square", p.keys), ((140, 200, 255), "blank", p.blanks),
            (T.VIOLET, "diamond", p.essence)]
     if p.defiance:
         res.append((T.RED, "heart", p.defiance))
-    x, y = hp.x, hp.bottom + 10
+    x, y = hp.x, hp.bottom + 15
     f = T.body(16, True)
     for col, shape, val in res:
         c = (x + 7, y + 10)

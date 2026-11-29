@@ -29,7 +29,12 @@ HINTS = [
                             "to shoot." if pad else
                             f"Move with {c.move_label(pad)}, aim with the mouse and hold {c.label('fire', pad)} "
                             "to shoot.")),
-    ("boon", lambda w, me: bool(me.boon_choice),
+    ("level", lambda w, me: bool(me.boon_choice) and me.boon_choice.get("kind") == "level",
+     lambda c, pad, w, me: ("Level up! Kills fill the blue bar under your HP, and every level you pick one item. "
+                            "Point at it with the left stick and press A." if pad else
+                            "Level up! Kills fill the blue bar under your HP, and every level you pick one item. "
+                            "Click it twice, or press 1, 2 or 3.")),
+    ("boon", lambda w, me: bool(me.boon_choice) and me.boon_choice.get("kind") != "level",
      lambda c, pad, w, me: ("Pick one upgrade: point at it with the left stick and press A." if pad else
                             "Pick one upgrade: click it twice, or press 1, 2 or 3.")),
     ("downed", lambda w, me: getattr(me, "downed", False),

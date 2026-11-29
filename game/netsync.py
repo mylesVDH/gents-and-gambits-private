@@ -121,7 +121,7 @@ def me_snapshot(p):
         "weapons": [[w.id, w.mag_left, w.mag_size(p), w.ammo, round(max(0, w.reload_t), 2), w.starter]
                     for w in p.weapons],
         "toasts": p.toasts, "itoast": p.item_toast, "flash": p.screen_flash, "boon": p.boon_choice,
-        "hs": p.hit_shield,
+        "hs": p.hit_shield, "lv": [p.level, round(p.xp, 1), C.need_xp(p.level), p.level_bank],
         "op": [getattr(p, "op_state", ""), round(getattr(p, "op_t", 0.0), 2), bool(getattr(p, "op_move", False))],
     }
 
@@ -170,6 +170,7 @@ class PlayerView(Player):
         self.facing, self.aim = 1, 0.0
         self.downed = self.dead = False
         self.boon_choice = None
+        self.level, self.xp, self.need, self.level_bank = 1, 0.0, 1, 0
         self.toasts, self.item_toast, self.screen_flash = [], None, None
         self.kills = 0
         self.hit_shield = 0
@@ -416,6 +417,7 @@ class ClientWorld(World):
         v.toasts, v.item_toast, v.screen_flash = me["toasts"], me["itoast"], me["flash"]
         v.boon_choice = me["boon"]
         v.hit_shield = me.get("hs", 0)
+        v.level, v.xp, v.need, v.level_bank = me.get("lv", [1, 0.0, 1, 0])
         v.op_state, v.op_t, v.op_move = me.get("op", ["", 0.0, False])
 
     # --------------------------------------------------------------- update
