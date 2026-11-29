@@ -252,6 +252,13 @@ def new_content(app):
     return all(res.values())
 
 
+def pick(run, p, i):
+    """Choose in a picker as a player would, after its short input lock."""
+    if p.boon_choice:
+        p.boon_choice["opened"] = -99.0
+    run.choose_boon(p, i)
+
+
 def levels(app):
     """Player levels: kills give XP, a level-up banks a pick, the picker opens once the room is clear and offers 3
     different non-boss items; two banked levels are picked one after the other; minions give a quarter."""
@@ -276,18 +283,18 @@ def levels(app):
     res["3 different non-boss items"] = len(set(offers)) == 3 and all(
         C.ITEMS[i]["rarity"] != "boss" for i in offers)
     n0 = sum(me.items.values())
-    run.choose_boon(me, 1)
+    pick(run, me, 1)
     res["pick gives that item"] = sum(me.items.values()) == n0 + 1 and me.items.get(offers[1]) and \
         not me.boon_choice and me.level_bank == 0
     run.give_xp(C.need_xp(2) + C.need_xp(3))
     res["two levels bank two picks"] = me.level == 4 and me.level_bank == 2
     for _ in range(3):
         run.update(1 / 60, {})
-    run.choose_boon(me, 0)
+    pick(run, me, 0)
     for _ in range(3):
         run.update(1 / 60, {})
     res["second pick follows"] = bool(me.boon_choice) and me.boon_choice.get("kind") == "level"
-    run.choose_boon(me, 0)
+    pick(run, me, 0)
     res["bank empty"] = me.level_bank == 0
     # kill XP: spawn cost, minions a quarter
     run, me, e = fresh_fight(app)
@@ -395,7 +402,7 @@ def picker_safe(app):
         a.update(1 / 60, run, {})
         res[f"{kind}: no chill or knockback"] = a.chill_t == 0 and a.vel.length() < 1
         res[f"{kind}: enemies go for the teammate"] = run.target_player(a.pos + V(5, 0)) is b
-        run.choose_boon(a, 0)
+        pick(run, a, 0)
         res[f"{kind}: 1 s invulnerable after"] = a.inv >= 1.0 and not a.boon_choice
     for k, v in res.items():
         print(f"  {k:38s} {'OK' if v else 'FAIL'}")

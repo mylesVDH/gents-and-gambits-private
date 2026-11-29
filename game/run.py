@@ -953,7 +953,7 @@ class Run(World):
             r = random.random() + 0.05 * favor + 0.03 * p.stats["luck"]
             ri = 3 if r > 0.985 else 2 if r > 0.9 else 1 if r > 0.66 else 0
             offers.append((bid, ri))
-        p.boon_choice = dict(god=god, offers=offers)
+        p.boon_choice = dict(god=god, offers=offers, opened=self.time)
         self.sound.play("item", pos=p.pos)
 
     # ================================================================ levels
@@ -1014,7 +1014,8 @@ class Run(World):
                     break
             seen.add(iid)
             offers.append((iid, rar))
-        p.boon_choice = dict(kind="level", level=p.level - p.level_bank + 1, offers=offers, left=p.level_bank)
+        p.boon_choice = dict(kind="level", level=p.level - p.level_bank + 1, offers=offers, left=p.level_bank,
+                             opened=self.time)
         self.sound.play("item", pos=p.pos)
 
     def choose_level_item(self, p, iid):
@@ -1031,6 +1032,8 @@ class Run(World):
         bc = player.boon_choice
         if not bc or not (0 <= index < len(bc["offers"])):
             return
+        if self.time - bc.get("opened", -99.0) < 0.5:  # a picker that just opened ignores clicks/keys for a moment
+            return                                      # (1-3 swap guns, A dashes: no item taken unread)
         if bc.get("kind") == "level":
             self.choose_level_item(player, bc["offers"][index][0])
             return
