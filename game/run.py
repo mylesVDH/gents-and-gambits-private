@@ -51,7 +51,7 @@ class Run(World):
         self.meta = app.meta
         self.options = dict(options or {})
         self.log = RunLog(self)  # damage by source, deaths, time per room -> runlog.jsonl
-        self.mode = self.options.get("mode", "normal")  # normal | daily (one seed for everyone today) | rush
+        self.mode = self.options.get("mode", "normal")  # normal | daily (one seed for everyone today)
         if self.options.get("seed") is not None:
             random.seed(self.options["seed"])
         self.difficulty = difficulty
@@ -148,7 +148,8 @@ class Run(World):
 
     def enemy_bullet_speed(self):
         perma = max((p.boon("fr_perma") for p in self.players), default=0)
-        return (1 - min(0.5, perma / 100)) * (1 + 0.04 * self.loop)
+        recess = 0.5 if self.time < getattr(self, "recess_until", -1.0) else 1.0
+        return (1 - min(0.5, perma / 100)) * (1 + 0.04 * self.loop) * recess
 
     def target_player(self, pos=None):
         alive = self.alive_players()
@@ -197,11 +198,7 @@ class Run(World):
         if seed is not None:  # the daily run: this floor is the same for everyone, however the run went so far
             keep = random.getstate()
             random.seed(f"{seed}:{self.loop}:{self.floor_idx}:{self.sub}")
-        if self.mode == "rush":  # boss rush: a start room with rewards, then the boss
-            from .dungeon import rush_floor
-            self.rooms = rush_floor(size, boss_size)
-        else:
-            self.rooms = generate_floor(n_rooms, self.floor_idx, size, boss_size, treasure=self.sub != 1)
+        self.rooms = generate_floor(n_rooms, self.floor_idx, size, boss_size, treasure=self.sub != 1)
         if self.sub == 0 or not self.boss_order:
             pool = list(self.floor_def["bosses"])
             random.shuffle(pool)
@@ -230,30 +227,6 @@ class Run(World):
         self.emit("floor", None, floor=self.floor_idx)
         if self.floor_idx == 0 and self.sub == 0 and self.loop == 0 and not self.options.get("boss"):
             self.room.interactables.append(BoonOrb(V(ROOM.centerx, ROOM.centery - 60), random.choice(gods)))
-        if self.mode == "rush":
-            self.rush_rewards()
-
-    def rush_rewards(self):
-        """Boss rush: no rooms to clear between bosses, so the start room hands out what they would have: a choice
-        of two items (one each), an upgrade, hearts and some gold; a gun or an active item now and then."""
-        c = V(ROOM.centerx, ROOM.centery - 40)
-        room = self.room
-        for i in range(2):
-            rar = roll_rarity(self, 0.2 + 0.05 * self.floor_idx)
-            room.interactables.append(Pedestal(c + V(-260 + i * 120, 0), "item", random_item(rar, self), group="rush"))
-        if self.floor_idx + self.sub > 0 or self.loop:
-            room.interactables.append(BoonOrb(c + V(200, 0), random.choice(list(C.GODS))))
-        extra = random.random()
-        if extra < 0.3:
-            owned = {w.id for p in self.players for w in p.weapons}
-            choices = [w for w in C.FOUND_WEAPONS if w not in owned] or C.FOUND_WEAPONS
-            room.interactables.append(Pedestal(c + V(0, 170), "weapon", random.choice(choices)))
-        elif extra < 0.55:
-            room.interactables.append(Pedestal(c + V(0, 170), "active", random.choice(list(C.ACTIVES))))
-        for _ in range(1 + len(self.players) // 2):
-            room.pickups.append(self.make_pickup(c + V(0, 90), "heart"))
-        for _ in range(4 + self.floor_idx):
-            room.pickups.append(self.make_pickup(c + V(0, 90), "coin", 5))
 
     def place_players(self, center, axis=V(1, 0)):
         n = len(self.players)
@@ -447,6 +420,11 @@ class Run(World):
         first = not room.visited
         room.visited = True
         self.log.room_enter(room)
+        for p in self.players:
+            if p.items.get("umbrella"):  # the Umbrella opens again in every room
+                p.umbrella = 2 if p.has_syn("rainy_day") else 1
+            if first and p.items.get("thermos") and p.alive:
+                p.heal((6 if p.has_syn("packed_lunch") else 3) * p.stacks["thermos"], self)
         if came_from is not None:
             d = OPP[came_from]
             if d == "N":
@@ -709,6 +687,10 @@ class Run(World):
                 if gain > 0:
                     p.gold += gain
                     self.fx.text(p.pos - V(0, 80), f"+${gain} interest", GOLD, 22)
+        for p in self.players:
+            if p.items.get("lunchbox") and p.alive and \
+                    random.random() < (0.5 if p.has_syn("packed_lunch") else 0.25) * min(1.5, p.stacks["lunchbox"]):
+                room.pickups.append(self.make_pickup(c + V(random.uniform(-40, 40), 50), "heart"))
         n = len(self.players)
         if self.dealer_fight:
             self.dealer_fight = False
@@ -725,7 +707,8 @@ class Run(World):
                 p.essence += 10 + 5 * self.floor_idx
             # boss items only from a floor's last boss (6 a run, not 18): the earlier bosses give an upgrade orb,
             # hearts and coins. A boss item nobody holds yet comes first.
-            pool = [b for b in C.ITEM_POOLS["boss"] if not any(b in q.items for q in self.players)] or                 list(C.ITEM_POOLS["boss"])
+            pool = [b for b in C.ITEM_POOLS["boss"] if not any(b in q.items for q in self.players)]
+            pool = pool or list(C.ITEM_POOLS["boss"])
             random.shuffle(pool)
             if getattr(self, "last_boss", "") == "celestial":
                 pool = ["blossom"]
@@ -914,8 +897,9 @@ class Run(World):
     def collect(self, pk, p):
         k = pk.kind
         if k == "coin":
+            lucky = any(random.random() < q.boon("md_lucky") / 100 for q in self.players)
             for q in self.players:  # gold is shared: everyone gets the coin (RoR2 style)
-                gain = max(1, int(round(pk.value * q.stats["gold"])))
+                gain = max(1, int(round(pk.value * q.stats["gold"] * (2 if lucky else 1))))
                 q.gold += gain
             self.stats["gold_earned"] += pk.value
             self.sound.play("coin", 0.04, pk.pos)
@@ -1045,11 +1029,24 @@ class Run(World):
         if p is not None:
             e.last_src = p
             if p.items.get("ruler") and e.hp >= e.max_hp * 0.9:
-                dmg *= 1 + 0.5 * p.stacks["ruler"] * (0.5 if e.boss else 1.0)
+                dmg *= 1 + 0.3 * p.stacks["ruler"] * (0.5 if e.boss else 1.0)
             if e.chill_t > 0 and p.slots["attack"] == "fr_attack":
                 dmg *= 1 + p.boon("fr_attack") / 100
             if e.chill_t > 0 and p.has_syn("deep_freeze"):
                 dmg *= 1.25
+            if e.burn_t > 0 and p.boon("inf_kindling"):
+                dmg *= 1 + p.boon("inf_kindling") / 100
+            if not crit and e.chill_t > 0 and p.boon("fr_brittle") and not dot and \
+                    random.random() < p.boon("fr_brittle") / 100 * proc:
+                crit = True
+                dmg *= 2.0 + (p.stats["critdmg"] - 1.0)
+            if p.items.get("highlighter") and not dot:  # mark it: everyone hits it harder for a while
+                study = p.has_syn("study_group")
+                e.mark_until = self.time + (6.0 if study else 3.0)
+                e.mark = max(getattr(e, "mark", 0.0) if self.time < getattr(e, "mark_until", 0) else 0.0,
+                             (0.12 if study else 0.08) * min(1.5, p.stacks["highlighter"]))
+        if self.time < getattr(e, "mark_until", -1.0):
+            dmg *= 1 + getattr(e, "mark", 0.0)
         from .enemies import resistance, hit_cap, HIT_OVERFLOW
         res = resistance(e, self)
         if res:  # RES blocks a share of every hit
@@ -1144,6 +1141,9 @@ class Run(World):
             self.leech_heal(p, 2)
         if p.slots["attack"] == "md_attack" and roll(p.boon("md_attack") / 100 * proc, luck):
             self.room.pickups.append(self.make_pickup(e.pos, "coin", 1))
+        if it.get("stapler") and not e.boss and roll(0.08 * it["stapler"] * proc, luck):
+            e.stun_t = max(e.stun_t, 0.6)
+            self.fx.text(e.pos - V(0, e.height * 0.7), "STAPLED", (220, 220, 230), 18, 0.5)
         if it.get("icepack") and roll(0.15 * it["icepack"] * proc, luck):
             e.chill_t = max(e.chill_t, 2.5)
         chain = 0
@@ -1251,6 +1251,8 @@ class Run(World):
         if p is not None:
             it = p.stacks
             m = p.damage_mult()
+            if it.get("eraser"):
+                self.clear_enemy_bullets(e.pos, 70 + 40 * it["eraser"])
             if it.get("cinnamon"):
                 self.room.pickups.append(self.make_pickup(e.pos, "orb", 6 * it["cinnamon"]))
             if it.get("hallpass"):

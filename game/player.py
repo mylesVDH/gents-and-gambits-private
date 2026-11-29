@@ -82,7 +82,7 @@ class Weapon:
             return False
         d = self.d
         rate = p.stats["firerate"] * (2.0 if p.overclock_t > 0 else 1.0) * (1 + 0.12 * p.caffeine_stacks) * \
-            (1.5 if getattr(p, "espresso_t", 0) > 0 else 1.0)
+            (1.5 if getattr(p, "espresso_t", 0) > 0 else 1.0) * p.metronome_mult()
         self.cool = d["delay"] / rate
         if not p.free_ammo_t > 0:
             self.mag_left -= 1
@@ -102,8 +102,18 @@ class Weapon:
                     random.uniform(-d["spread"], d["spread"]) / 2))
         muzzle = p.pos + vec_from_angle(ang, 26) + V(0, -10)
         base = len(shots) - (extra * 2 if d.get("ring") else extra)  # the gun's own shots come first
+        spins = {}
+        if d.get("curve"):  # Curveball: two shots swing out and curve back in to meet right at the cursor
+            dist = max(120.0, min(700.0, p.pos.distance_to(getattr(p, "aim_pos", p.pos + V(300, 0)))))
+            phi = d["curve"]
+            w = 2 * d["speed"] * p.stats["shot_speed"] * math.sin(phi) / dist  # turn rate that closes the arc there
+            shots[0], shots[1] = ang - phi, ang + phi
+            spins = {0: w, 1: -w}
         for i, a in enumerate(shots):
-            run.bullets.append(p.make_bullet(run, muzzle, a, d, extra=i >= base))
+            b = p.make_bullet(run, muzzle, a, d, extra=i >= base)
+            if i in spins:
+                b.spin = spins[i]
+            run.bullets.append(b)
         heavy = d["dmg"] >= 50
         run.sound.play("shoot_heavy" if heavy else "shoot", 0.05, p.pos)
         if heavy:
@@ -214,6 +224,9 @@ class Player:
             s["luck"] += 1
             s["gold"] += b("ch_luck") / 100
         s["firerate"] += b("ch_mayhem") / 100
+        if "ch_theory" in self.boons:  # the bounce comes once, however often it is picked
+            s["bounce"] += 1
+            s["shot_speed"] += b("ch_theory") / 100
         if self.slots.get("attack") == "bw_attack":
             s["pierce"] += 1
         s["armor"] = min(ARMOR_CAP, s["armor"])  # was 0.75, then 0.5
@@ -235,6 +248,13 @@ class Player:
 
     def has_syn(self, sid):
         return sid in getattr(self, "synergies", ())
+
+    def metronome_mult(self):
+        """Metronome: up to +15% fire rate (+25% with In Rhythm) after 3 s of firing without a break."""
+        if not self.items.get("metronome"):
+            return 1.0
+        top = 0.25 if self.has_syn("in_rhythm") else 0.15
+        return 1 + top * min(1.0, getattr(self, "fire_hold", 0.0) / 3.0)
 
     def damage_mult(self):
         m = self.stats["dmg"]
@@ -289,7 +309,10 @@ class Player:
                    streak=d.get("streak", False), fade=d.get("fade", False),
                    knock=180 if self.slots["attack"] == "bw_attack" else 0, proc=proc, src=self)
         if volcano:
-            b.explode_mult = 0.45 * proc ** 0.5  # Volcano Project: a small pop, not a second bullet's worth
+            b.explode_mult = 0.25 * proc ** 0.5  # Volcano Project: a small pop for crowds, not a second bullet
+        if d.get("rev"):
+            b.rev = d["rev"]  # boomerang: turns round and comes back
+
         if crit:
             b.size += 1
         return b
@@ -348,6 +371,7 @@ class Player:
                 self.heal(10 * self.stacks.get("bandaid", 0), run)
 
         aim = inp.get("aim", self.pos + V(1, 0))
+        self.aim_pos = V(aim)
         if V(aim).distance_to(self.pos) > 1:
             self.aim = angle_to(self.pos, aim)
         self.facing = 1 if math.cos(self.aim) >= 0 else -1
@@ -395,6 +419,7 @@ class Player:
             self.switch((self.cur - 1) % len(self.weapons), run)
         if "reload" in pressed:
             self.weapon.start_reload(self, run)
+        self.fire_hold = getattr(self, "fire_hold", 0.0) + dt if inp.get("fire") else 0.0
         if inp.get("fire") and self.dash_t <= 0:
             w = self.weapon
             if w.empty():
@@ -442,6 +467,13 @@ class Player:
         self.dash_t = 0.15 + 0.07 * bl
         self.inv = max(self.inv, 0.22 + 0.3 * bl)
         run.sound.play("dash", pos=self.pos)
+        if self.items.get("fidget"):  # a ring of bullets (twice with Spin Class)
+            n = int(round(8 * self.stacks["fidget"]))
+            for w in range(2 if self.has_syn("spin_class") else 1):
+                for i in range(n):
+                    a = math.tau * (i + 0.5 * w) / n
+                    run.bullets.append(self.bullet(self.pos, a, 650, 12 * self.damage_mult(), (200, 230, 255), 6,
+                                                   420, proc=0.3))
         sd = self.slots["dash"]
         if sd == "bw_dash":
             run.clear_enemy_bullets(self.pos, self.boon("bw_dash"))
@@ -623,6 +655,36 @@ class Player:
                     q.hit_shield = max(q.hit_shield, 1)
                     run.fx.ring(q.pos, 60, (255, 120, 220), 0.5)
             run.sound.play("item", pos=self.pos)
+        elif a == "fieldtrip":  # blink toward the cursor (up to 320 px), never into a wall
+            from .settings import ROOM as _R
+            d = V(aim) - self.pos
+            if d.length() > 320:
+                d.scale_to_length(320)
+            start = V(self.pos)
+            for k in range(10, -1, -1):
+                to = start + d * (k / 10)
+                to.x = max(_R.left + self.radius, min(_R.right - self.radius, to.x))
+                to.y = max(_R.top + self.radius, min(_R.bottom - self.radius, to.y))
+                if not any(o.collidepoint(to) for o in run.room.obstacles + getattr(run.room, "pits", [])):
+                    break
+            run.fx.burst(self.pos, (180, 230, 255), 14, 200)
+            self.pos = to
+            self.inv = max(self.inv, 0.35)
+            run.fx.burst(self.pos, (180, 230, 255), 14, 200)
+            run.sound.play("dash", pos=self.pos)
+        elif a == "recess":  # enemy bullets at half speed for 5 s (new ones too)
+            run.recess_until = run.time + 5.0
+            for b in run.bullets:
+                if b.owner == "enemy":
+                    b.vel *= 0.5
+            run.fx.ring(self.pos, 600, (255, 240, 160), 0.6)
+            run.sound.play("blank", pos=self.pos)
+        elif a == "squadron":  # 8 homing paper planes
+            for i in range(8):
+                ang = self.aim + (i - 3.5) * 0.18
+                run.bullets.append(self.bullet(self.pos, ang, 520, 60 * m, (240, 240, 255), 7, 1500, homing=2.5,
+                                               proc=0.5))
+            run.sound.play("shoot", pos=self.pos)
         elif a == "lostfound":  # every pickup in the room flies to you, plus some coins
             for pk in run.room.pickups:
                 if pk.alive:
@@ -651,6 +713,7 @@ class Player:
     def heal(self, amount, run, quiet=False):
         if amount <= 0 or self.dead or self.downed:
             return
+        amount *= 1 + self.boon("gr_halo") / 100
         before = self.hp
         self.hp = min(self.max_hp, self.hp + amount)
         if not quiet and self.hp - before >= 1:
@@ -661,6 +724,13 @@ class Player:
         if self.dead or self.downed or dmg <= 0 or self.boon_choice or self.god:
             return False
         if self.inv > 0 or self.dash_t > 0 or self.sick_t > 0:
+            return False
+        if not soft and getattr(self, "umbrella", 0) > 0:  # Umbrella: the first hit in a room
+            self.umbrella -= 1
+            self.inv = 0.8
+            run.fx.ring(self.pos, 60, (150, 200, 255), 0.35)
+            run.fx.text(self.pos - V(0, 70), "UMBRELLA", (170, 210, 255), 22)
+            run.sound.play("blank", pos=self.pos)
             return False
         if not soft and self.hit_shield > 0:
             self.hit_shield -= 1
@@ -676,6 +746,8 @@ class Player:
                 self.inv = 0.4
                 return False
         dmg *= (1 - self.stats["armor"])
+        if self.hp < self.max_hp * 0.3 and self.boon("bw_stand"):
+            dmg *= 1 - min(0.5, self.boon("bw_stand") / 100)
         log = getattr(run, "log", None)
         if log is not None:  # what hurt us, for the run log (the enemy / attack acting right now if not given)
             log.hurt(self, runlog.label(source if source is not None else runlog.SOURCE), dmg, soft)
@@ -710,6 +782,15 @@ class Player:
         return True
 
     def on_lethal(self, run):
+        floor_key = (run.floor_idx, getattr(run, "loop", 0))
+        if self.items.get("timeout") and getattr(self, "timeout_used", None) != floor_key:
+            self.timeout_used = floor_key
+            self.hp = self.max_hp * 0.3
+            for e in run.enemies:
+                if not e.dead:
+                    e.stun_t = max(e.stun_t, 1.0 if e.boss else 3.0)
+            self.revive_fx(run, "TIME OUT!")
+            return
         if self.items.get("spare"):
             self.items["spare"] -= 1
             if not self.items["spare"]:

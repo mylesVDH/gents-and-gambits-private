@@ -36,7 +36,7 @@ class Session:
         self.local_pid = 0
         self.players = {}  # pid -> dict(pid, name, char, ready, upgrades)
         self.difficulty = app.meta.difficulty
-        self.run_mode = "normal"  # normal | daily | rush (the host picks; clients see it)
+        self.run_mode = "normal"  # normal | daily (the host picks; clients see it)
         self.options = {}
         self.in_game = False
         self.inputs = {}
@@ -296,7 +296,7 @@ class Session:
         self.players = players
         self.difficulty = int(m.get("difficulty", self.difficulty))
         rm = m.get("run_mode", "normal")
-        self.run_mode = rm if rm in ("normal", "daily", "rush") else "normal"
+        self.run_mode = rm if rm in ("normal", "daily") else "normal"
 
     def _on_input(self, pid, m):
         try:

@@ -217,6 +217,8 @@ class Enemy:
             # co-op tempo: enemies and regular bosses act faster with more players (not The Celestial or Ali's
             # final: their attack timings are choreographed)
             tempo = run.coop_tempo() if hasattr(run, "coop_tempo") and self.key not in TEMPO_EXEMPT else 1.0
+            if self.elite == "swift":
+                tempo *= 1.3
             self.think(dt * slow * tempo, run)
             self.elite_update(dt, run)
             self.route_around(run)
@@ -530,6 +532,12 @@ class Enemy:
             for i in range(2):
                 p = self.pos + V(-25 + 50 * i, 0)
                 m = Enemy(run, self.eid, p, scale=0.6, minion=True)
+                m.spawn_t = 0.05
+                m.knock = V(-300 + 600 * i, random.uniform(-200, 200))
+                run.enemies.append(m)
+        if self.elite == "brood" and not self.minion and self.ai not in _XDRAW:
+            for i in range(2):  # two small, plain copies
+                m = Enemy(run, self.eid, self.pos + V(-25 + 50 * i, 0), scale=0.6, minion=True)
                 m.spawn_t = 0.05
                 m.knock = V(-300 + 600 * i, random.uniform(-200, 200))
                 run.enemies.append(m)

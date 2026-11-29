@@ -43,10 +43,18 @@ WEAPONS = {
                    speed=2400, range=1500, ammo=40, size=8, color=(255, 210, 40), pierce=99, streak=True),
     "frostgun": dict(name="Freeze Ray", dmg=9, delay=0.09, mag=40, reload=1.3, spread=6, pellets=1,
                      speed=700, range=600, ammo=400, size=6, color=(160, 230, 255), chill=1.0),
+    # rev: seconds until the shot turns round and flies back (it can hit again on the way back)
+    "boomerang": dict(name="Boomerang Ruler", dmg=18, delay=0.36, mag=5, reload=1.1, spread=2, pellets=1,
+                      speed=720, range=1100, ammo=150, size=8, color=(230, 200, 120), pierce=3, rev=0.42),
+    "paperplane": dict(name="Paper Plane Launcher", dmg=36, delay=0.40, mag=6, reload=1.2, spread=10, pellets=1,
+                       speed=460, range=1300, ammo=160, size=7, color=(240, 240, 255), homing=1.6),
+    # curve: two shots swing out this far (rad) to either side and curve back in to meet at the cursor
+    "curveball": dict(name="Curveball Pitcher", dmg=10, delay=0.2, mag=16, reload=1.1, spread=0, pellets=2,
+                      speed=760, range=1100, ammo=300, size=7, color=(255, 140, 140), curve=0.35),
 }
 FOUND_WEAPONS = ["minigun", "rocket", "railgun", "crossbow", "ricochet", "triple", "starcannon",
                  "zapper", "golden", "frostgun", "shotgun", "smg", "laser", "bubble", "sniper", "flamer",
-                 "beehive"]
+                 "beehive", "boomerang", "paperplane", "curveball"]
 
 # --------------------------------------------------------------------------- characters
 CHARACTERS = [
@@ -125,6 +133,12 @@ ITEMS = {
     "granola": dict(name="Granola Bar", rarity="common", desc="+20 max HP", stats=dict(max_hp=20)),
     "rubberband": dict(name="Rubber Band", rarity="common", desc="+20% shot speed and range",
                        stats=dict(shot_speed=0.2, range=0.2)),
+    "eraser": dict(name="Eraser", rarity="common", desc="Kills wipe out enemy bullets close to the enemy"),
+    "thermos": dict(name="Thermos", rarity="common", desc="+15 max HP. Heal 3 HP when you walk into a new room",
+                    stats=dict(max_hp=15)),
+    "highlighter": dict(name="Highlighter", rarity="common",
+                        desc="Hits mark enemies for 3s: marked enemies take 8% more damage from everyone"),
+    "stapler": dict(name="Stapler", rarity="common", desc="8% chance on hit to staple an enemy in place (not bosses)"),
     # uncommon
     "charger": dict(name="Phone Charger", rarity="uncommon", desc="25% chance on hit: chain lightning"),
     "planes": dict(name="Paper Planes", rarity="uncommon", desc="10% chance on hit: homing missile (300%)"),
@@ -144,6 +158,11 @@ ITEMS = {
                      stats=dict(mag=0.3), icon="StreurPack1/Backpack"),
     "piggy": dict(name="Piggy Bank", rarity="uncommon", desc="+35% gold", stats=dict(gold=0.35)),
     "icepack": dict(name="Ice Pack", rarity="uncommon", desc="15% chance on hit to chill enemies"),
+    "lunchbox": dict(name="Lunchbox", rarity="uncommon", desc="Clearing a room: 25% chance to drop a heart"),
+    "metronome": dict(name="Metronome", rarity="uncommon",
+                      desc="Keep firing: fire rate builds up to +15% over 3s (resets when you stop)"),
+    "fidget": dict(name="Fidget Spinner", rarity="uncommon", desc="Dashing fires a ring of 8 bullets"),
+    "umbrella": dict(name="Umbrella", rarity="uncommon", desc="Blocks the first hit you take in every room"),
     # legendary
     "sock": dict(name="Lucky Sock", rarity="legendary", desc="+1 luck: all chance effects roll again",
                  stats=dict(luck=1)),
@@ -157,6 +176,11 @@ ITEMS = {
                          stats=dict(pierce=2, dmg=0.1, shot_speed=0.4)),
     "goldcalc": dict(name="Golden Calculator", rarity="legendary", desc="+15% damage, +25% crit damage",
                      stats=dict(dmg=0.15, critdmg=0.25)),
+    "sash": dict(name="Valedictorian Sash", rarity="legendary",
+                 desc="+8% damage, +8% fire rate, +5% crit, +10 max HP",
+                 stats=dict(dmg=0.08, firerate=0.08, crit=0.05, max_hp=10)),
+    "timeout": dict(name="Time-Out Card", rarity="legendary",
+                    desc="Once per floor: a hit that would take you down instead freezes every enemy for 3s and leaves you at 30% HP"),
     # boss items
     "tie": dict(name="Marcel's Tie", rarity="boss", desc="+30 max HP, take 8% less damage",
                 stats=dict(max_hp=30, armor=0.08)),
@@ -192,6 +216,9 @@ ACTIVES = {
                       desc="Q: you and teammates near you block the next hit"),
     "lostfound": dict(name="Lost & Found", rarity="active", cd=45,
                       desc="Q: every pickup in the room flies to you, plus some coins"),
+    "fieldtrip": dict(name="Field Trip", rarity="active", cd=12, desc="Q: blink toward the cursor (a short hop)"),
+    "recess": dict(name="Recess", rarity="active", cd=30, desc="Q: enemy bullets move at half speed for 5s"),
+    "squadron": dict(name="Paper Squadron", rarity="active", cd=26, desc="Q: 8 homing paper planes"),
 }
 
 # --------------------------------------------------------------------------- synergies
@@ -217,6 +244,14 @@ SYNERGIES = [
     dict(id="snack_time", name="Snack Time", items=("cinnamon", "juicebox"), desc="Healing orbs heal twice as much"),
     dict(id="interest", name="Compound Interest", items=("piggy", "goldtooth"),
          desc="Gold Tooth goes up to +40% damage"),
+    dict(id="study_group", name="Study Group", items=("highlighter", "glasses"),
+         desc="Marks last 6s and add 12% instead of 8%"),
+    dict(id="packed_lunch", name="Packed Lunch", items=("lunchbox", "thermos"),
+         desc="Room clears drop a heart half the time; new rooms heal 6 HP"),
+    dict(id="spin_class", name="Spin Class", items=("fidget", "sneakers"), desc="Your dash ring fires twice"),
+    dict(id="in_rhythm", name="In Rhythm", items=("metronome", "energy"), desc="The Metronome builds up to +25%"),
+    dict(id="rainy_day", name="Rainy Day", items=("umbrella", "teddy"),
+         desc="The Umbrella blocks the first two hits in a room"),
 ]
 SYN_BY_ID = {s["id"]: s for s in SYNERGIES}
 
@@ -249,6 +284,8 @@ BOONS = {
     "inf_fury": dict(god="inferno", slot="passive", name="Fury", v=5, desc="+{v}% damage"),
     "inf_combust": dict(god="inferno", slot="passive", name="Combustion", v=30,
                         desc="Burning foes explode for {v} on death"),
+    "inf_kindling": dict(god="inferno", slot="passive", name="Kindling", v=8,
+                         desc="+{v}% damage to burning enemies"),
     "inf_special": dict(god="inferno", slot="special", name="Infernal Special", v=25,
                         desc="Special: +{v}% damage, burns"),
     "fr_attack": dict(god="frost", slot="attack", name="Frostbite Rounds", v=10,
@@ -258,10 +295,13 @@ BOONS = {
     "fr_shatter": dict(god="frost", slot="passive", name="Shatter", v=4,
                        desc="Chilled foes burst into {v} icicles"),
     "fr_ward": dict(god="frost", slot="passive", name="Glacial Ward", v=20, desc="+{v} max HP"),
+    "fr_brittle": dict(god="frost", slot="passive", name="Brittle", v=10,
+                       desc="+{v}% crit chance against chilled enemies"),
     "gr_attack": dict(god="grace", slot="attack", name="Blessed Rounds", v=8, desc="{v}% chance on hit: heal 2"),
     "gr_regen": dict(god="grace", slot="passive", name="Sanctuary", v=0.4, desc="+{v} HP regen/s"),
     "gr_dash": dict(god="grace", slot="dash", name="Halo Dash", v=6, desc="Dash grants {v} barrier"),
     "gr_mercy": dict(god="grace", slot="passive", name="Mercy", v=6, desc="Heal {v}% HP on room clear"),
+    "gr_halo": dict(god="grace", slot="passive", name="Halo", v=20, desc="+{v}% healing from everything"),
     "gr_defy": dict(god="grace", slot="passive", name="Second Wind", v=30,
                     desc="+1 Death Defiance (revive {v}% HP)", unique=True),
     "md_attack": dict(god="midas", slot="attack", name="Golden Rounds", v=6,
@@ -271,17 +311,21 @@ BOONS = {
                         desc="Gain {v}% of your gold per room"),
     "md_bribe": dict(god="midas", slot="passive", name="Bribery", v=12, desc="Prices -{v}%"),
     "md_jackpot": dict(god="midas", slot="passive", name="Jackpot", v=4, desc="+{v}% crit chance"),
+    "md_lucky": dict(god="midas", slot="passive", name="Lucky Coin", v=15, desc="{v}% of coins are worth double"),
     "bw_attack": dict(god="bulwark", slot="attack", name="Shield Rounds", v=5,
                       desc="+1 pierce, knockback, +{v}% dmg"),
     "bw_dash": dict(god="bulwark", slot="dash", name="Iron Dash", v=90, desc="Dash erases bullets ({v}px)"),
     "bw_plate": dict(god="bulwark", slot="passive", name="Plate Armor", v=5, desc="Take {v}% less damage"),
     "bw_thorns": dict(god="bulwark", slot="passive", name="Thorns", v=8, desc="When hit, fire {v} bullets"),
     "bw_fortify": dict(god="bulwark", slot="passive", name="Fortify", v=15, desc="+{v} max shield"),
+    "bw_stand": dict(god="bulwark", slot="passive", name="Last Stand", v=15,
+                     desc="Below 30% HP you take {v}% less damage"),
     "ch_attack": dict(god="chaos", slot="attack", name="Wild Rounds", v=20, desc="{v}% chance: hits split in 3"),
     "ch_dash": dict(god="chaos", slot="dash", name="Prank Dash", v=45, desc="Dash leaves exploding decoy ({v})"),
     "ch_cards": dict(god="chaos", slot="passive", name="Card Trick", v=4, desc="+1 projectile, +{v}% fire rate"),
     "ch_luck": dict(god="chaos", slot="passive", name="Lucky Break", v=10, desc="+1 luck, +{v}% gold"),
     "ch_mayhem": dict(god="chaos", slot="passive", name="Mayhem", v=7, desc="+{v}% fire rate"),
+    "ch_theory": dict(god="chaos", slot="passive", name="Chaos Theory", v=15, desc="+1 bounce, +{v}% shot speed"),
 }
 
 # --------------------------------------------------------------------------- enemies
@@ -470,6 +514,8 @@ ELITES = {
     "overloading": dict(name="Overloading", color=(120, 160, 255)),
     "malachite": dict(name="Malachite", color=(70, 200, 120)),
     "gilded": dict(name="Gilded", color=(255, 210, 60)),
+    "swift": dict(name="Swift", color=(120, 255, 225)),   # moves and acts 30% faster
+    "brood": dict(name="Brood", color=(215, 125, 255)),   # splits in two small ones when it dies
 }
 
 DIFFICULTIES = [

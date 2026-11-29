@@ -608,7 +608,7 @@ class ResultScene(Scene):
         sess = self.session
         fl = C.FLOORS[min(self.floor, len(C.FLOORS) - 1)]
         depth = f"F{self.floor + 1}-{self.sub + 1}" + (f" · LOOP {self.loop}" if self.loop else "")
-        depth = {"daily": "DAILY · ", "rush": "BOSS RUSH · "}.get(getattr(self, "mode", "normal"), "") + depth
+        depth = {"daily": "DAILY · "}.get(getattr(self, "mode", "normal"), "") + depth
         if self.victory:
             kicker, title, col = f"RUN COMPLETE · {depth} · {fl['name'].upper()}", "ALLES IS YOURS", T.GOLD
             sub = "Everything has a price. You paid it."

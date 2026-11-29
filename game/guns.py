@@ -183,6 +183,22 @@ def _draw(wid, s, accent):
         pygame.draw.circle(s, (230, 250, 255), (54, 13), 4)
         pygame.draw.circle(s, (60, 110, 160), (54, 13), 4, 1)
         _grip(s, 16, 18, (60, 110, 160), 6, 8, 2)
+    elif wid == "boomerang":  # a bent steel ruler on a handle
+        _grip(s, 10, 13, (60, 60, 70), 8, 12, 3)
+        _poly(s, (230, 200, 120), [(12, 8), (40, 4), (58, 10), (56, 14), (40, 9), (14, 14)], (120, 90, 40))
+        for x in range(18, 54, 5):  # the ruler's marks
+            pygame.draw.line(s, (120, 90, 40), (x, 8 - (x - 18) // 9), (x, 10 - (x - 18) // 9), 1)
+    elif wid == "paperplane":  # a folded-paper launcher with a plane on the rail
+        _grip(s, 12, 13, (90, 70, 110), 8, 12, 3)
+        _r(s, (200, 200, 215), 12, 8, 36, 6, 1)
+        _poly(s, (245, 245, 255), [(30, 2), (60, 7), (30, 10), (36, 7)], (150, 150, 170))
+        pygame.draw.line(s, (150, 150, 170), (36, 7), (60, 7), 1)
+    elif wid == "curveball":  # a pitching sling with a ball in the cup
+        _grip(s, 12, 13, WOOD, 8, 12, 3)
+        _r(s, WOOD_HI, 12, 8, 26, 6, 2, WOOD)
+        pygame.draw.arc(s, (255, 140, 140), (34, 2, 22, 18), -1.2, 1.2, 3)
+        pygame.draw.circle(s, (250, 250, 250), (50, 11), 5)
+        pygame.draw.arc(s, (220, 60, 60), (46, 7, 8, 8), -1.5, 1.5, 1)
     else:  # any weapon without its own model: a generic gun in its colour
         _grip(s, 12, 13, DARK, 8, 12, 3)
         _r(s, STEEL, 12, 7, 30, 8, 2)
@@ -193,7 +209,8 @@ def _draw(wid, s, accent):
 # how long each gun is in the hand (px)
 GUN_LEN = {"pistol": 36, "revolver": 40, "golden": 42, "smg": 42, "zapper": 44, "bubble": 44, "frostgun": 44,
            "laser": 46, "flamer": 46, "beehive": 46, "ricochet": 46, "starcannon": 48, "crossbow": 48,
-           "shotgun": 50, "triple": 50, "rocket": 54, "minigun": 54, "sniper": 58, "railgun": 58}
+           "shotgun": 50, "triple": 50, "rocket": 54, "minigun": 54, "sniper": 58, "railgun": 58,
+           "boomerang": 48, "paperplane": 50, "curveball": 46}
 
 _CACHE = {}
 

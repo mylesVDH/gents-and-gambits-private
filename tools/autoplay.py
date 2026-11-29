@@ -216,7 +216,7 @@ class Bot:
                         (isinstance(it, Pedestal) and (not it.price or w.price(it.price, p) <= p.gold)) or
                         (isinstance(it, Chest) and (not it.cost_gold or w.price(it.cost_gold, p) <= p.gold)
                          and (not it.cost_key or p.keys >= it.cost_key)) or
-                        (isinstance(it, Shrine) and it.wins < 2 and w.price(it.cost, p) <= p.gold))]
+                        (isinstance(it, Shrine) and it.wins < 1 and w.price(it.cost, p) <= p.gold))]
             portal = [it for it in targets if isinstance(it, Portal)]
             non_portal = [it for it in targets if not isinstance(it, Portal)]
             if non_portal and self.room_time < 15:

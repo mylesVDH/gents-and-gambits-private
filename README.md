@@ -70,12 +70,12 @@ mute button.
 
 ## Content
 
-- 9 playable characters, 18 guns, 47 passive items, 13 actives, 13 item synergies, 30 boons from 6 "gods"
-- **Modes:** Normal, **Daily** (the same dungeon for everyone today) and **Boss Rush** (boss after boss)
+- 9 playable characters, 22 guns, 57 passive items, 16 actives, 18 item synergies, 36 boons from 6 "gods"
+- **Modes:** Normal and **Daily** (the same dungeon for everyone today)
 - **5 floors x 3 subfloors:** The Classroom, David's Domain, Streur Storm, **The Void** (NULLSCAPE-inspired;
   floor art done, its enemies/boss are placeholders for now), The Golden Vault. Every subfloor ends in a boss, so
   you beat **3 bosses per floor** (F1-1 -> F1-2 -> F1-3 -> F2-1 ...). Difficulty rises with depth, not with time.
-- ~40 enemy types, 5 elite affixes, 12 bosses (incl. **Mika Maid**, **David van Meow**, the standalone **Maikel-Blaas**
+- ~40 enemy types, 7 elite affixes, 12 bosses (incl. **Mika Maid**, **David van Meow**, the standalone **Maikel-Blaas**
   and the secret Blackjack Dealer); boss arenas are 30% bigger than the floor's rooms
 - **Final boss: ALI SHALILEH - ENRAGED**, the owner of ALLES, waiting at the heart of the Golden Vault after
   F5-3. He talks, then **enrages**: the Vault transforms into his arena (pulsing red, grid, cracks, embers, his face

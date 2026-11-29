@@ -1119,13 +1119,13 @@ class LobbyScene(MenuScene):
                        size=30, primary=True)
 
     def draw_mode(self, surf, r):
-        """NORMAL / DAILY / BOSS RUSH (the host picks, clients see the choice)."""
+        """NORMAL / DAILY (the host picks, clients see the choice)."""
         s = self.session
         T.box(surf, r)
         T.caps(surf, "MODE", (r.x + 16, r.y + 14), T.MUTED, 12)
         can = s.mode != "client"
-        modes = [("normal", "NORMAL"), ("daily", "DAILY"), ("rush", "BOSS RUSH")]
-        bw = (r.width - 32 - 12) // 3
+        modes = [("normal", "NORMAL"), ("daily", "DAILY")]
+        bw = (r.width - 32 - 6) // 2
         for i, (key, label) in enumerate(modes):
             self.ui.button(surf, pygame.Rect(r.x + 16 + i * (bw + 6), r.y + 38, bw, 36), label,
                            lambda k=key: s.set_run_mode(k), enabled=can or s.run_mode == key,
@@ -1137,8 +1137,6 @@ class LobbyScene(MenuScene):
             if best and best.get("day") == daily_seed():
                 deep = "the end" if best.get("victory") else f"F{best['floor'] + 1}-{best['sub'] + 1}"
                 desc += " " + i18n.tr(f"Your best today: {deep}.")
-        elif s.run_mode == "rush":
-            desc = "Boss after boss. A start room with rewards before each one, no other rooms."
         else:
             desc = "The full run: rooms, shops, shrines and a boss at the end of every subfloor."
         for i, ln in enumerate(T.wrap(T.body(13), desc, r.width - 32)[:3]):

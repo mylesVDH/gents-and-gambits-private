@@ -1,4 +1,4 @@
-"""New content: every active item, the item synergies, daily runs (same floors for everyone) and boss rush.
+"""New content: every active item, the item synergies and daily runs (same floors for everyone).
 
     python tools/contenttest.py
 """
@@ -100,29 +100,154 @@ def daily(app):
     return same and same2 and differs
 
 
-def rush(app):
-    run, sc = new_run(app, {"mode": "rush", "god": True}, seed=3)
-    kinds = sorted(r.kind for r in run.rooms.values())
-    rewards = [type(i).__name__ for i in run.room.interactables]
-    print(f"  floor: {kinds}, start room: {rewards}, pickups {len(run.room.pickups)}")
-    ok = kinds == ["boss", "start"] and rewards.count("Pedestal") >= 2
-    bosses = 0
-    for f in range(60 * 60 * 6):
-        app.step(1 / 60, [])
-        if run.over or not isinstance(app.scene, GameScene):
-            break
-        bosses = run.stats["bosses"]
-        if bosses >= 4:
-            break
-    print(f"  bot beat {bosses} bosses in {run.time:.0f}s (now F{run.floor_idx + 1}-{run.sub + 1}, rooms per floor "
-          f"{len(run.rooms)})")
-    return ok and bosses >= 2
+def fresh_fight(app, extra_items=(), boons=None):
+    """A sealed room on F2 with one plain enemy standing still, and the player holding these items."""
+    from game.enemies import Enemy
+    run, sc = new_run(app, {"start_floor": 1, "god": True})
+    me = run.player
+    me.god = False
+    for iid in extra_items:
+        run.give_item(iid, me, quiet=True)
+    for bid, v in (boons or {}).items():
+        me.boons[bid] = [v, 1, 0]
+    me.recalc()
+    run.room.interactables, run.room.obstacles, run.room.pits = [], [], []
+    run.room.cleared, run.room.waves_left, run.room.trickle = False, 0, 0
+    run.enemies = []
+    e = Enemy(run, "default", me.pos + V(250, 0), None)
+    e.spawn_t, e.active, e.resist = 0, True, 0
+    e.hp = e.max_hp = 10 ** 6
+    run.enemies.append(e)
+    return run, me, e
+
+
+def new_content(app):
+    """v0.14's items, upgrades and elites each do what their card says."""
+    from game.entities import Bullet
+    from game.enemies import Enemy
+    res = {}
+    # Eraser: a kill wipes nearby enemy bullets
+    run, me, e = fresh_fight(app, ["eraser"])
+    run.bullets.append(Bullet(e.pos + V(30, 0), V(0, 0), 5, "enemy", (255, 0, 0), 6, 900))
+    e.hp = 1
+    run.damage_enemy(e, 50, src=me)
+    res["eraser"] = not any(b.alive and b.owner == "enemy" for b in run.bullets)
+    # Highlighter: hits mark the enemy, and marked enemies take +8% (compared with no Highlighter)
+    run, me, e = fresh_fight(app)
+    hp = e.hp
+    run.damage_enemy(e, 100, src=me)
+    plain = hp - e.hp
+    run, me, e = fresh_fight(app, ["highlighter"])
+    hp = e.hp
+    run.damage_enemy(e, 100, src=me)
+    res["highlighter"] = abs((hp - e.hp) / plain - 1.08) < 0.01 and run.time < e.mark_until
+    # Stapler: some hits pin the enemy
+    run, me, e = fresh_fight(app, ["stapler"])
+    for _ in range(200):
+        run.on_hit_procs(e, 10, False, 1.0, None, me)
+    res["stapler"] = e.stun_t > 0
+    # Thermos: +15 HP, and a new room heals 3
+    run, me, e = fresh_fight(app, ["thermos"])
+    me.hp = 50
+    room = next(r for r in run.rooms.values() if not r.visited and r.kind == "combat")
+    run.enter_room(room, "N")
+    res["thermos"] = me.max_hp == 115 and abs(me.hp - 53) < 0.01
+    # Umbrella: the first hit in a room is blocked, the second one lands
+    run, me, e = fresh_fight(app, ["umbrella"])
+    run.enter_room(next(r for r in run.rooms.values() if not r.visited), "N")
+    a = me.hurt(10, run)
+    me.inv = 0
+    b = me.hurt(10, run)
+    res["umbrella"] = (a is False) and (b is True)
+    # Time-Out Card: once per floor
+    run, me, e = fresh_fight(app, ["timeout"])
+    me.hp = 5
+    me.hurt(50, run)
+    saved = not me.dead and abs(me.hp - me.max_hp * 0.3) < 1 and e.stun_t > 2
+    me.inv, me.hp = 0, 5
+    me.hurt(50, run)
+    res["timeout"] = saved and me.dead
+    # Fidget Spinner: a dash fires a ring
+    run, me, e = fresh_fight(app, ["fidget"])
+    n0 = len(run.bullets)
+    me.start_dash(run, V(1, 0))
+    res["fidget"] = len(run.bullets) - n0 == 8
+    # Metronome: +15% fire rate after 3 s of firing
+    run, me, e = fresh_fight(app, ["metronome"])
+    me.fire_hold = 3.5
+    res["metronome"] = abs(me.metronome_mult() - 1.15) < 1e-6
+    # Lunchbox: room clears sometimes drop a heart
+    random.seed(4)
+    hearts = 0
+    for i in range(40):
+        run, me, e = fresh_fight(app, ["lunchbox"])
+        random.seed(100 + i)  # (fresh_fight seeds the same run every time)
+        run.enemies = []
+        run.room.reward = "gold"
+        run.clear_room()
+        hearts += sum(1 for pk in run.room.pickups if pk.kind == "heart")
+    res["lunchbox"] = 4 <= hearts <= 20
+    # Valedictorian Sash
+    run, me, e = fresh_fight(app, ["sash"])
+    res["sash"] = abs(me.stats["dmg"] - 1.08) < 1e-6 and me.max_hp == 110
+    # upgrades
+    run, me, e = fresh_fight(app, boons={"inf_kindling": 10})
+    hp = e.hp
+    run.damage_enemy(e, 100, src=me)
+    plain = hp - e.hp
+    e.burn_t = 2.0
+    hp = e.hp
+    run.damage_enemy(e, 100, src=me)
+    res["inf_kindling"] = abs((hp - e.hp) / plain - 1.10) < 0.01
+    run, me, e = fresh_fight(app, boons={"fr_brittle": 100})
+    e.chill_t = 2.0
+    hp = e.hp
+    run.damage_enemy(e, 100, src=me)
+    res["fr_brittle"] = (hp - e.hp) > 150
+    run, me, e = fresh_fight(app, boons={"gr_halo": 20})
+    me.hp = 50
+    me.heal(10, run)
+    res["gr_halo"] = abs(me.hp - 62) < 0.01
+    run, me, e = fresh_fight(app, boons={"bw_stand": 20})
+    me.hp = 20
+    me.hurt(10, run)
+    res["bw_stand"] = abs(me.hp - 12) < 0.01
+    run, me, e = fresh_fight(app, boons={"ch_theory": 15})
+    res["ch_theory"] = me.stats["bounce"] == 1 and abs(me.stats["shot_speed"] - 1.15) < 1e-6
+    run, me, e = fresh_fight(app, boons={"md_lucky": 100})
+    g0 = me.gold
+    pk = run.make_pickup(me.pos, "coin", 5)
+    run.collect(pk, me)
+    res["md_lucky"] = me.gold - g0 == 10
+    # Recess: enemy bullets at half speed
+    run, me, e = fresh_fight(app)
+    me.active, me.active_cd = "recess", 0
+    sp = run.enemy_bullet_speed()
+    me.use_active(run, me.pos + V(100, 0))
+    res["recess"] = abs(run.enemy_bullet_speed() - sp * 0.5) < 1e-6
+    # Field Trip: a blink toward the cursor
+    run, me, e = fresh_fight(app)
+    me.active, me.active_cd = "fieldtrip", 0
+    p0 = V(me.pos)
+    me.use_active(run, me.pos + V(0, 200))
+    res["fieldtrip"] = 150 < me.pos.distance_to(p0) < 330
+    # elites
+    run, me, e = fresh_fight(app)
+    b = Enemy(run, "default", me.pos + V(300, 100), "brood")
+    b.spawn_t, b.active = 0, True
+    run.enemies.append(b)
+    run.kill_enemy(b, src=me)
+    res["brood"] = sum(1 for x in run.enemies if x.minion and not x.dead) >= 2
+    for k, v in res.items():
+        print(f"  {k:13s} {'OK' if v else 'FAIL'}")
+    return all(res.values())
 
 
 def main():
     app = A.fresh_app("content")
     good = True
-    for name, fn in (("actives", actives), ("synergies", synergies), ("daily", daily), ("boss rush", rush)):
+    for name, fn in (("actives", actives), ("synergies", synergies), ("daily", daily),
+                     ("new content", new_content)):
         print(name.upper())
         try:
             r = fn(app)

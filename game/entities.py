@@ -78,6 +78,8 @@ class Bullet:
             self.rev = 0.0
             self.vel *= -1
             self.range = max(self.range, 1200)
+            if self.owner == "player":  # on the way back it may hit the same enemies again (bosses once)
+                self.hit_ids = set(getattr(self, "boss_hits", ()))
         if self.delay > 0:  # stop in the air, then fly at the nearest player
             self.delay -= dt
             self.vel *= max(0.0, 1 - 6 * dt)
@@ -727,12 +729,12 @@ class Shrine(Interactable):
         self.user = None
 
     def prompt(self, run, player):
-        if self.wins >= 2:
+        if self.wins >= 1:
             return "The slots are broken."
         return f"[E] Pull the lever  -  ${run.price(self.cost, player)}  (chance for an item)"
 
     def interact(self, run, player):
-        if self.wins >= 2 or self.spin > 0:
+        if self.wins >= 1 or self.spin > 0:
             return
         price = run.price(self.cost, player)
         if player.gold < price:
