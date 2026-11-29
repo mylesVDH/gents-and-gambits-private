@@ -35,12 +35,14 @@ WEAPONS = {
                      speed=950, range=1300, ammo=300, size=5, color=(200, 200, 255), bounce=3),
     "triple": dict(name="Triple Barrel", dmg=12, delay=0.3, mag=9, reload=1.1, spread=16, pellets=3,
                    speed=850, range=650, ammo=240, size=6, color=(255, 200, 200)),
-    "starcannon": dict(name="Star Cannon", dmg=14, delay=0.45, mag=6, reload=1.3, spread=360, pellets=10,
-                       speed=600, range=520, ammo=150, size=7, color=(255, 255, 120), ring=True),
+    # one star at the target that bursts into `shards` where it hits or runs out (was a 360-degree ring of 10)
+    "starcannon": dict(name="Star Cannon", dmg=46, delay=0.48, mag=6, reload=1.2, spread=3, pellets=1,
+                       speed=640, range=620, ammo=150, size=10, color=(255, 255, 120), shards=8, shard_dmg=0.3),
     "zapper": dict(name="Lightning Gun", dmg=10, delay=0.12, mag=25, reload=1.2, spread=4, pellets=1,
                    speed=1100, range=700, ammo=350, size=5, color=(170, 200, 255), chain=1.0),
-    "golden": dict(name="Golden Gun", dmg=220, delay=0.5, mag=1, reload=1.3, spread=0, pellets=1,
-                   speed=2400, range=1500, ammo=40, size=8, color=(255, 210, 40), pierce=99, streak=True),
+    # the jackpot gun: the strongest shot in the game, but short on ammo and the rarest find (FOUND_WEIGHT)
+    "golden": dict(name="Golden Gun", dmg=160, delay=0.5, mag=1, reload=1.3, spread=0, pellets=1,
+                   speed=2400, range=1500, ammo=30, size=8, color=(255, 210, 40), pierce=99, streak=True),
     "frostgun": dict(name="Freeze Ray", dmg=9, delay=0.09, mag=40, reload=1.3, spread=6, pellets=1,
                      speed=700, range=600, ammo=400, size=6, color=(160, 230, 255), chill=1.0),
     # rev: seconds until the shot turns round and flies back (it can hit again on the way back)
@@ -55,6 +57,14 @@ WEAPONS = {
 FOUND_WEAPONS = ["minigun", "rocket", "railgun", "crossbow", "ricochet", "triple", "starcannon",
                  "zapper", "golden", "frostgun", "shotgun", "smg", "laser", "bubble", "sniper", "flamer",
                  "beehive", "boomerang", "paperplane", "curveball"]
+FOUND_WEIGHT = {"golden": 0.35}  # how often a gun turns up compared with the others (1 by default)
+
+
+def roll_found_weapon(exclude=()):
+    """A gun to find: one nobody holds if possible, the Golden Gun rarely."""
+    import random
+    pool = [w for w in FOUND_WEAPONS if w not in exclude] or list(FOUND_WEAPONS)
+    return random.choices(pool, weights=[FOUND_WEIGHT.get(w, 1.0) for w in pool])[0]
 
 # --------------------------------------------------------------------------- characters
 CHARACTERS = [
@@ -141,7 +151,7 @@ ITEMS = {
     "stapler": dict(name="Stapler", rarity="common", desc="8% chance on hit to staple an enemy in place (not bosses)"),
     # uncommon
     "charger": dict(name="Phone Charger", rarity="uncommon", desc="25% chance on hit: chain lightning"),
-    "planes": dict(name="Paper Planes", rarity="uncommon", desc="10% chance on hit: homing missile (300%)"),
+    "planes": dict(name="Paper Planes", rarity="uncommon", desc="8% chance on hit: homing missile (200%)"),
     "caffeine": dict(name="Caffeine Pills", rarity="uncommon", desc="+5% crit. Crits boost fire rate briefly",
                      stats=dict(crit=0.05)),
     "stinkbomb": dict(name="Stink Bomb", rarity="uncommon", desc="Enemies explode on death"),
@@ -164,7 +174,7 @@ ITEMS = {
     "fidget": dict(name="Fidget Spinner", rarity="uncommon", desc="Dashing fires a ring of 8 bullets"),
     "umbrella": dict(name="Umbrella", rarity="uncommon", desc="Blocks the first hit you take in every room"),
     # legendary
-    "sock": dict(name="Lucky Sock", rarity="legendary", desc="+1 luck: all chance effects roll again",
+    "sock": dict(name="Lucky Sock", rarity="legendary", desc="+1 luck: every chance effect is 50% likelier",
                  stats=dict(luck=1)),
     "volcano": dict(name="Volcano Project", rarity="legendary", desc="All bullets explode"),
     "compass": dict(name="Compass Set", rarity="legendary", desc="Kills fire 3 homing needles"),
@@ -238,7 +248,7 @@ SYNERGIES = [
     dict(id="ricochet", name="Ricochet Lab", items=("bouncy", "pencil"), desc="+1 bounce, +1 pierce",
          stats=dict(bounce=1, pierce=1)),
     dict(id="deep_freeze", name="Deep Freeze", items=("icepack", "bluepaint"),
-         desc="Chilled enemies take 25% more damage"),
+         desc="Chilled enemies take 15% more damage"),
     dict(id="chemistry", name="Chemistry Class", items=("gum", "stinkbomb"), desc="Your explosions are 40% bigger"),
     dict(id="wildfire", name="Wildfire", items=("lighter", "volcano"), desc="Your explosions set enemies on fire"),
     dict(id="snack_time", name="Snack Time", items=("cinnamon", "juicebox"), desc="Healing orbs heal twice as much"),
@@ -386,7 +396,7 @@ ENEMIES = {
     "sack": E(sprite="StreurPack1/In the sack", name="Sack Streur", ai="burrow", hp=80, speed=0, dmg=15, height=62,
               cost=3),
     "lighthouse": E(sprite="StreurPack1/Lighthouse", name="Lighthouse", ai="beacon", hp=110, speed=0, dmg=11,
-                    height=70, cost=4),
+                    height=70, cost=4, cap=2),
     "pinkstreur": E(sprite="StreurPack1/Pink Streur", name="Pink Streur", ai="lovespiral", hp=65, speed=70, dmg=11,
                     height=62, cost=3),
     "ripped": E(sprite="StreurPack1/Ripped apart", name="Ripped Streur", ai="splitter", hp=85, speed=95, dmg=13,
@@ -433,6 +443,12 @@ ENEMIES = {
 # The whole game is about twice as hard as it used to be: every enemy and boss (not The Celestial) gets this much
 # more HP and damage, and rooms spawn this many more enemies.
 HARDER = dict(hp=1.4, dmg=1.4, budget=1.2)
+# ... but it builds up over the first floors instead of hitting from the very first room: on F1-1 it is HARDER_START,
+# and it reaches HARDER after HARDER_RAMP subfloors (F3-1). From LATE_FROM on, enemy HP grows LATE_HP more per subfloor,
+# so late enemies keep up with late builds (regular bosses too; not The Celestial or Ali's final).
+HARDER_START = dict(hp=1.15, dmg=1.15, budget=1.0)
+HARDER_RAMP = 6
+LATE_FROM, LATE_HP = 8, 0.05
 
 # --------------------------------------------------------------------------- bosses
 BOSSES = {
@@ -482,7 +498,8 @@ FLOORS = [
          enemies=["davides", "esvandavid", "sonion", "catboy", "zwarte", "dmario", "jason", "triplet", "skibidi",
                   "yuhaned", "princess", "gentleman"],
          bosses=["ginkel", "shalileh", "blaas", "vanmeow"]),
-    dict(name="Streur Storm", music="floor2", rooms=13, floor=(62, 44, 52), floor2=(70, 50, 58), wall=(120, 70, 90),
+    # cost_mult: its enemies are the tankiest for their price, so a room buys fewer of them
+    dict(name="Streur Storm", music="floor2", rooms=13, cost_mult=1.3, floor=(62, 44, 52), floor2=(70, 50, 58), wall=(120, 70, 90),
          enemies=["streur", "backpack", "bluestreur", "cinnamon", "elven", "greenstreur", "sack", "lighthouse",
                   "pinkstreur", "ripped", "trash", "whitestreur", "zwarte"],
          bosses=["maikel", "arnoud", "mikamaid"]),
@@ -493,7 +510,8 @@ FLOORS = [
          bosses=["golden"]),
     # Floor 5, the last: inspired by NULLSCAPE. Subs 1-2 end in pylon survival rooms, sub 3 is THE CELESTIAL
     # (game/celestial.py); then Ali Shalileh. Its "bosses" list is unused.
-    dict(name="The Void", music="void", rooms=14, style="void", floor=(16, 8, 26), floor2=(22, 12, 34), wall=(10, 4, 18),
+    # cost_mult: its enemies cost twice the usual, so rooms were half empty; this fills them like other floors
+    dict(name="The Void", music="void", rooms=14, style="void", cost_mult=0.6, floor=(16, 8, 26), floor2=(22, 12, 34), wall=(10, 4, 18),
          enemies=["baby", "icbm", "mart", "guardian", "vbaby", "vbicbm", "vbguardian"],  # NULLSCAPE's enemies (+ Operator, a per-player event) (game/void_enemies.py); more to come
          bosses=["arnoud", "maikel", "blaas"]),
     # Floor 6, the last and hardest: Ali Shalileh's ballroom (Bach is his favourite). Subs 1-2 end in a tough boss,

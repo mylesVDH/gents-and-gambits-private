@@ -645,7 +645,9 @@ class Boss(Enemy):
         super().__init__(run, "_boss_" + bid, pos)
         # BOSS_EASE: every regular boss has 20% less HP and hits 20% softer (not Ali's final or The Celestial,
         # which are their own classes)
-        self.hp = self.max_hp = bd["hp"] * run.hp_mult() * (1 + 0.25 * run.loop) * run.coop_boss_scale() * BOSS_EASE
+        # late floors: regular bosses get the late-floor HP growth twice (late builds melted them at the damage cap)
+        late = run.late_hp() if hasattr(run, "late_hp") else 1.0
+        self.hp = self.max_hp = bd["hp"] * run.hp_mult() * late * (1 + 0.25 * run.loop) * run.coop_boss_scale() *             BOSS_EASE
         self.dmg = bd.get("dmg", 14) * run.dmg_mult() * BOSS_EASE
         self.radius = bd["height"] * 0.32
         self.spawn_t = 1.2

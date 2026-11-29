@@ -1156,7 +1156,7 @@ class LobbyScene(MenuScene):
                 c = coop_scaling(n)
                 txt = (f"Co-op: enemies +{round((c['hp'] - 1) * 100)}% HP, +{round((c['dmg'] - 1) * 100)}% damage, "
                        f"x{c['count']:g} as many, {round((c['tempo'] - 1) * 100)}% faster · "
-                       f"bosses +{round((c['boss_hp'] - 1) * 100)}% HP")
+                       f"bosses +{round((c['boss_hp'] - 1) * 100)}% HP · prices +{round((c['count'] - 1) * 100)}%")
                 f = T.body(13)
                 T.text(surf, f, T.fit(f, txt, rd.x - sq.right - 40), (sq.right + 20, sq.centery), T.ORANGE, "midleft")
         pings = s.pings()

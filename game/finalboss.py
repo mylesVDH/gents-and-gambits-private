@@ -127,7 +127,7 @@ class AliBoss(Enemy):
         self.engine = engine
         self.bid = "ali_final"
         self.name = "ALI SHALILEH - ENRAGED"
-        self.hp = self.max_hp = 2600 * run.hp_mult() * run.coop_boss_scale() * (1 + 0.25 * run.loop)
+        self.hp = self.max_hp = 2600 * run.hp_mult(late=False) * run.coop_boss_scale() * (1 + 0.25 * run.loop)
         self.dmg = 20 * run.diff_mult  # touching him (his WALTZ dash) hits for the same flat 20
         self.radius = 52
         self.spawn_t = 0.0

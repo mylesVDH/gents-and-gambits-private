@@ -81,7 +81,7 @@ class Weapon:
             self.start_reload(p, run)
             return False
         d = self.d
-        rate = p.stats["firerate"] * (2.0 if p.overclock_t > 0 else 1.0) * (1 + 0.12 * p.caffeine_stacks) * \
+        rate = p.stats["firerate"] * (2.0 if p.overclock_t > 0 else 1.0) * (1 + 0.07 * p.caffeine_stacks) * \
             (1.5 if getattr(p, "espresso_t", 0) > 0 else 1.0) * p.metronome_mult()
         self.cool = d["delay"] / rate
         if not p.free_ammo_t > 0:
@@ -312,6 +312,8 @@ class Player:
             b.explode_mult = 0.25 * proc ** 0.5  # Volcano Project: a small pop for crowds, not a second bullet
         if d.get("rev"):
             b.rev = d["rev"]  # boomerang: turns round and comes back
+        if d.get("shards"):  # Star Cannon: bursts into shards where it hits
+            b.shards, b.shard_dmg = d["shards"], d.get("shard_dmg", 0.35)
 
         if crit:
             b.size += 1

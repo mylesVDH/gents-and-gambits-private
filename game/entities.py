@@ -151,6 +151,13 @@ class Bullet:
                 run.explode(self.pos, self.explode, self.dmg, "enemy", (255, 80, 120))
         else:
             run.fx.burst(self.pos, self.color, 3, 90, 0.2, 2)
+        if self.owner == "player" and getattr(self, "shards", 0):  # Star Cannon: a burst of shards
+            for i in range(self.shards):
+                a = math.tau * i / self.shards + random.uniform(-0.1, 0.1)
+                sh = Bullet(self.pos, vec_from_angle(a, 520), self.dmg * self.shard_dmg, "player", self.color,
+                            5, 260, proc=0.25, src=self.src)
+                sh.hit_ids = set(self.hit_ids)  # not the enemy the star just hit
+                run.bullets.append(sh)
         if self.owner == "enemy" and self.split:
             for i in range(self.split):
                 a = math.tau * i / self.split + random.uniform(-0.1, 0.1)

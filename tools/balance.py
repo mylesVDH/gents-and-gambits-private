@@ -142,6 +142,21 @@ def progress(char, seed, minutes, meta):
     return snaps, fights, run
 
 
+def load_build(p, snap, endless=True):
+    """Give a player the items, upgrades and guns of a saved build (endless: found guns never run dry)."""
+    p.items = dict(snap["items"])
+    p.item_order = list(snap["order"])
+    p.boons = copy.deepcopy(snap["boons"])
+    p.slots = dict(snap["slots"])
+    p.weapons = [Weapon(w, starter=(i == 0)) for i, w in enumerate(snap["weapons"])]
+    p.cur = min(snap["cur"], len(p.weapons) - 1)
+    p.recalc()
+    for w in p.weapons:
+        w.ammo = None if endless else w.max_ammo(p)  # measuring damage, not ammo
+    p.hp = p.max_hp
+    return p
+
+
 def floor_enemies(fi):
     pool = C.FLOORS[fi]["enemies"]
     return [e for e in pool if e in C.ENEMIES]
@@ -152,17 +167,7 @@ def probe(app, snap, secs, group):
     fi, sub = snap["floor"], snap["sub"]
     roster = [dict(pid=0, name="P", char=snap["char"], upgrades=snap["meta"])]
     run = Run(app, roster, 1, {"start_floor": fi, "start_sub": sub, "god": True}, 0)
-    p = run.player
-    p.items = dict(snap["items"])
-    p.item_order = list(snap["order"])
-    p.boons = copy.deepcopy(snap["boons"])
-    p.slots = dict(snap["slots"])
-    p.weapons = [Weapon(w, starter=(i == 0)) for i, w in enumerate(snap["weapons"])]
-    p.cur = min(snap["cur"], len(p.weapons) - 1)
-    for w in p.weapons:
-        w.ammo = None  # the probe measures damage, not ammo
-    p.recalc()
-    p.hp = p.max_hp
+    p = load_build(run.player, snap)
     run.room.interactables = []
     run.room.obstacles = []
     run.room.pits = []
@@ -216,8 +221,8 @@ def report(char, seed, minutes, secs, meta, saved=None):
     t0 = time.time()
     if saved:
         snaps, fights = saved["snaps"], saved.get("fights", {})
-        prun = type("R", (), dict(over=saved["info"].get("over"), time=saved["info"].get("time", 0),
-                                  final_beaten=saved["info"].get("final", False)))()
+        prun = type("R", (), dict(over=saved.get("over"), time=saved.get("time", 0),
+                                  final_beaten=saved.get("final", False)))()
     else:
         snaps, fights, prun = progress(char, seed, minutes, meta)
     papp = A.fresh_app("bal_probe")
@@ -239,7 +244,7 @@ def report(char, seed, minutes, secs, meta, saved=None):
         boss_t = None
         if bid:
             bd = C.BOSSES[bid]
-            bhp = bd["hp"] * run.hp_mult() * run.coop_boss_scale() * BOSS_EASE
+            bhp = bd["hp"] * run.hp_mult() * run.late_hp() * run.coop_boss_scale() * BOSS_EASE
             bres = base_resist("boss:" + bid, floor_idx=fi, final=bool(bd.get("final"))) / 100
             boss_t = bhp / max(1e-6, dps1 * (1 - bres))
         rows.append(dict(stage=f"F{fi + 1}-{sn['sub'] + 1}", t=sn["t"], items=sum(sn["items"].values()),

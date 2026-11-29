@@ -21,7 +21,9 @@ def label(src):
     lb = getattr(src, "log_label", None)
     if lb is not None:
         return lb()
-    name = getattr(src, "name", None) or type(src).__name__
+    name = getattr(src, "name", None)
+    if not isinstance(name, str) or not name:  # some room objects have a name() method instead (pedestals)
+        name = type(src).__name__
     if getattr(src, "boss", False) and getattr(src, "gen", None) is not None and getattr(src, "last_atk", None):
         from .boss_moves import attack_name
         return f"{name}: {attack_name(src.last_atk).rstrip('.')}"

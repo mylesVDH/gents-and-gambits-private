@@ -117,6 +117,10 @@ class World:
         player = player or self.player
         bribe = player.boon("md_bribe") if player is not None else 0
         mult = (1 + 0.25 * self.floor_idx + 0.5 * self.loop) * (1 - min(0.6, bribe / 100))
+        # co-op: every player gets every coin and rooms send more enemies, so each player earns about that much more
+        # gold: prices go up by the same factor (each player keeps roughly solo spending power)
+        from .run import coop_scaling
+        mult *= coop_scaling(len(self.players))["count"]
         return max(1, int(base * mult))
 
     def nearest_interactable(self, player):

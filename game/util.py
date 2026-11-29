@@ -77,14 +77,15 @@ def random_room_point(margin=60, avoid=None, avoid_dist=0, obstacles=(), tries=4
     return V(ROOM.center)
 
 
+LUCK_BONUS = 0.5  # each point of luck makes a chance effect 50% likelier
+
+
 def roll(chance, luck=0):
-    """RoR2-style luck: roll again (luck) times and keep the best."""
+    """A chance effect. Luck makes it likelier: +50% per point (luck 2 = twice as likely). It used to roll again per
+    point, which made luck 2 almost triple every proc item."""
     if chance <= 0:
         return False
-    for _ in range(1 + max(0, int(luck))):
-        if random.random() < chance:
-            return True
-    return False
+    return random.random() < chance * (1 + LUCK_BONUS * max(0, int(luck)))
 
 
 def draw_text(surf, font, text, pos, color=(255, 255, 255), anchor="topleft", shadow=True):

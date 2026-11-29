@@ -438,7 +438,15 @@ def ai_burrow(self, dt, run):
         d = self.tpos() - self.pos
         if d.length() > 4:
             self.steer(d.normalize() * 150, dt)
-        if self.st > 1.8 or d.length() < 20:
+        if self.st > 1.8 or d.length() < 75:  # surfaces a step away from you, not right under you
+            self.state, self.st = "rising", 0.0
+            self.vel = V()
+    elif self.state == "rising":  # the ground cracks for half a second before it bursts out (time to step back)
+        self.alpha = 110
+        self.vel *= 0.5
+        if int(self.st * 12) % 2 == 0:
+            run.fx.ring(self.pos, 55 + 50 * self.st, (220, 170, 110), 0.08)
+        if self.st > 0.5:
             self.state, self.st = "idle", 0.0
             self.alpha = 255
             run.fx.add_shake(3)
@@ -459,9 +467,10 @@ def ai_beacon(self, dt, run):
         return
     self.shoot_t -= dt
     if self.shoot_t <= 0:
-        self.shoot_t = random.uniform(3.0, 4.0)
-        rot = random.choice([-1.1, 1.1])
-        self.beam = Beam(self.pos, self.aim() - rot * 0.8, 900, 16, self.dmg, 3.0, "enemy", telegraph=0.9, rot=rot,
+        # slower and shorter than it was (1.1 rad/s for 3 s, every 3-4 s): you can outrun the sweep now
+        self.shoot_t = random.uniform(4.0, 5.0)
+        rot = random.choice([-0.75, 0.75])
+        self.beam = Beam(self.pos, self.aim() - rot * 0.8, 900, 16, self.dmg, 2.4, "enemy", telegraph=0.9, rot=rot,
                          follow=self, color=(255, 240, 150))
         run.beams.append(self.beam)
 

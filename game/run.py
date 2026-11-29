@@ -126,12 +126,23 @@ class Run(World):
         """Difficulty grows with depth (floor + subfloor), not with time."""
         return 1 + self.stage() * 0.18 * self.diff_mult + self.loop * 1.6
 
-    def hp_mult(self, harder=True):
-        """harder=False leaves out C.HARDER (The Celestial keeps her old HP)."""
-        return self.coef ** 0.92 * self.floor_def.get("hard_hp", 1.0) * (C.HARDER["hp"] if harder else 1.0)
+    def harder(self, key):
+        """The extra difficulty (C.HARDER) as it builds up: C.HARDER_START on F1-1, all of it from F3-1 (and in loops)."""
+        k = 1.0 if self.loop else min(1.0, self.stage() / C.HARDER_RAMP)
+        lo = C.HARDER_START[key]
+        return lo + (C.HARDER[key] - lo) * k
+
+    def late_hp(self):
+        """Late floors: enemy HP grows a little faster, to keep up with late builds."""
+        return 1 + C.LATE_HP * max(0, self.stage() + C.SUBFLOORS * 6 * self.loop - C.LATE_FROM)
+
+    def hp_mult(self, harder=True, late=True):
+        """harder=False leaves out C.HARDER and the late-floor growth (The Celestial keeps her old HP);
+        late=False leaves out only the late growth (Ali's final: his five phases are timed on their own)."""
+        return self.coef ** 0.92 * self.floor_def.get("hard_hp", 1.0) *             (self.harder("hp") * (self.late_hp() if late else 1.0) if harder else 1.0)
 
     def dmg_mult(self):
-        return ((1 + (self.coef - 1) * 0.28) * self.floor_def.get("hard_dmg", 1.0) * C.HARDER["dmg"] *
+        return ((1 + (self.coef - 1) * 0.28) * self.floor_def.get("hard_dmg", 1.0) * self.harder("dmg") *
                 self.coop()["dmg"])
 
     def coop(self):
@@ -447,7 +458,8 @@ class Run(World):
                 self.toast("CHALLENGE: elites keep coming. Survive them for a rare reward.", (255, 140, 80))
             else:
                 f = self.floor_idx
-                self.start_trickle(room, random.choice([[1, 2], [2], [2, 3], [2, 3]][min(3, f)]) + (1 if self.loop else 0))
+                # waves per room: F1 1-2, F2-F3 2, from F4 2-3
+                self.start_trickle(room, random.choice([[1, 2], [2], [2], [2, 3]][min(3, f)]) + (1 if self.loop else 0))
                 self.sound.play("door")
 
     def populate(self, room):
@@ -470,7 +482,7 @@ class Run(World):
             goods.append(("item", random_item(rar, self), prices[rar]))  # one item for sale (was two)
             goods.append(("heal", None, 40))
             goods.append(random.choice([("key", None, 35), ("blank", None, 35)]))
-            goods.append(random.choice([("weapon", random.choice(C.FOUND_WEAPONS), 85),
+            goods.append(random.choice([("weapon", C.roll_found_weapon(), 85),
                                         ("active", random.choice(list(C.ACTIVES)), 95),
                                         ("ammo", None, 25)]))
             for _ in range(min(2, (n - 1) // 2)):
@@ -491,8 +503,9 @@ class Run(World):
             room.interactables.append(Fountain(c))
         elif room.kind == "armory":
             owned = {w.id for p in self.players for w in p.weapons}
-            pool = [w for w in C.FOUND_WEAPONS if w not in owned] or list(C.FOUND_WEAPONS)
-            random.shuffle(pool)
+            pool = []
+            while len(pool) < max(2, n + 1):  # different guns, the Golden Gun rarely
+                pool.append(C.roll_found_weapon(set(owned) | set(pool)))
             k = max(2, n + 1)
             for i in range(k):
                 dx = (i - (k - 1) / 2) * 140
@@ -501,7 +514,7 @@ class Run(World):
             self.toast("The armory: one weapon each.", (140, 190, 255))
 
     def wave_budget(self):
-        b = (5 + self.floor_idx * 3 + self.coef * 2.6) * random.uniform(0.85, 1.15) * C.HARDER["budget"]
+        b = (5 + self.floor_idx * 3 + self.coef * 2.6) * random.uniform(0.85, 1.15) * self.harder("budget")
         return b * self.coop()["count"]
 
     def start_trickle(self, room, waves):
@@ -755,8 +768,7 @@ class Run(World):
             room.pickups.append(self.make_pickup(c, "essence", random.randint(4, 7)))
         elif r == "weapon":
             owned = {w.id for p in self.players for w in p.weapons}
-            choices = [w for w in C.FOUND_WEAPONS if w not in owned] or C.FOUND_WEAPONS
-            room.interactables.append(Pedestal(c, "weapon", random.choice(choices)))
+            room.interactables.append(Pedestal(c, "weapon", C.roll_found_weapon(owned)))
         elif r == "key":
             room.pickups.append(self.make_pickup(c, "key"))
         elif r == "blank":
@@ -935,7 +947,7 @@ class Run(World):
             a = random.uniform(0, math.tau)
             self.bullets.append(Bullet(pos, vec_from_angle(a, 500), 25 * p.damage_mult(), "player",
                                        random.choice([(255, 90, 90), (90, 255, 140), (120, 160, 255)]), 5, 900,
-                                       homing=2.0, explode=50, proc=0.2, src=p))
+                                       homing=2.0, explode=50, proc=0.0, src=p))
 
     # ================================================================ boons
     def open_boon_choice(self, god, player):
@@ -1015,7 +1027,9 @@ class Run(World):
         if side == "player":
             for e in list(self.enemies):
                 if e.active and not e.dead and e.pos.distance_to(pos) < radius + e.radius:
-                    self.damage_enemy(e, dmg, crit=crit, color=color, proc=0.3, burn=burn, src=src)
+                    # explosions don't roll on-hit effects (a blast that hits 5 enemies could set off a chain
+                    # reaction of bombs and lightning)
+                    self.damage_enemy(e, dmg, crit=crit, color=color, proc=0.0, burn=burn, src=src)
         else:
             for p in self.alive_players():
                 if p.pos.distance_to(pos) < radius + p.radius:
@@ -1033,7 +1047,7 @@ class Run(World):
             if e.chill_t > 0 and p.slots["attack"] == "fr_attack":
                 dmg *= 1 + p.boon("fr_attack") / 100
             if e.chill_t > 0 and p.has_syn("deep_freeze"):
-                dmg *= 1.25
+                dmg *= 1.15
             if e.burn_t > 0 and p.boon("inf_kindling"):
                 dmg *= 1 + p.boon("inf_kindling") / 100
             if not crit and e.chill_t > 0 and p.boon("fr_brittle") and not dot and \
@@ -1153,17 +1167,17 @@ class Run(World):
             chain = max(chain, 2)
         if chain:
             self.chain_lightning(e, dmg * 0.8, chain, src=p)
-        if it.get("planes") and roll(0.1 * proc, luck):
+        if it.get("planes") and roll(0.08 * proc, luck):
             a = random.uniform(0, math.tau)
-            self.bullets.append(Bullet(p.pos, vec_from_angle(a, 550), min(1200, dmg * 3 * it["planes"]),
-                                       "player", (255, 255, 255), 6, 1400, homing=3.0, proc=0.5, src=p))
+            self.bullets.append(Bullet(p.pos, vec_from_angle(a, 550), min(600, dmg * 2 * it["planes"]),
+                                       "player", (255, 255, 255), 6, 1400, homing=3.0, proc=0.0, src=p))
         if it.get("gum") and roll(0.09 * it["gum"] * proc, luck):
             self.hazards.append(Hazard(e.pos, 70, 0, 0, "player", "bomb", (255, 120, 200), fuse=1.0,
                                        burst=dmg * 1.8, src=p))
         if p.slots["attack"] == "ch_attack" and bullet is not None and roll(p.boon("ch_attack") / 100 * proc, luck):
             for i in range(3):
                 b = Bullet(e.pos, vec_from_angle(random.uniform(0, math.tau), 650), dmg * 0.5, "player",
-                           (220, 120, 255), 4, 400, proc=0.3, src=p)
+                           (220, 120, 255), 4, 400, proc=0.0, src=p)
                 b.hit_ids.add(id(e))
                 self.bullets.append(b)
         if crit:
@@ -1185,7 +1199,7 @@ class Run(World):
                 break
             hit.add(id(nxt))
             pts.append(V(nxt.pos))
-            self.damage_enemy(nxt, dmg, color=color, proc=0.2, src=src)
+            self.damage_enemy(nxt, dmg, color=color, proc=0.0, src=src)  # lightning doesn't set off more
             cur = nxt
         if len(pts) > 1:
             self.zaps.append([pts, 0.18, color])
@@ -1270,14 +1284,14 @@ class Run(World):
                 for i in range(int(3 * it["compass"])):
                     a = random.uniform(0, math.tau)
                     self.bullets.append(Bullet(e.pos, vec_from_angle(a, 600), 30 * m, "player", (230, 230, 255), 4,
-                                               1000, homing=3.0, proc=0.3, streak=True, src=p))
+                                               1000, homing=3.0, proc=0.0, streak=True, src=p))
             if p.boon("inf_combust") and e.burn_t > 0:
                 self.explode(e.pos, 95, p.boon("inf_combust") * m, "player", (255, 100, 40), src=p)
             if p.boon("fr_shatter") and e.chill_t > 0:
                 k = int(p.boon("fr_shatter"))
                 for i in range(k):
                     self.bullets.append(Bullet(e.pos, vec_from_angle(math.tau * i / k, 700), 15 * m, "player",
-                                               (180, 230, 255), 5, 500, proc=0.2, streak=True, src=p))
+                                               (180, 230, 255), 5, 500, proc=0.0, streak=True, src=p))
             if it.get("detention") and e.elite:
                 p.special_cd = 0
                 p.active_cd = 0
@@ -1348,7 +1362,9 @@ class Run(World):
             with self.in_room(room):
                 for it in room.interactables:
                     if it.alive:
+                        runlog.SOURCE = it  # a room object that attacks (the Scrapmaw) is named in the run log
                         it.update(dt, self)
+                runlog.SOURCE = None
                 room.interactables = [i for i in room.interactables if i.alive]
                 if room is not self.room:  # pickups in rooms away from the group
                     for pk in room.pickups:
