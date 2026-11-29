@@ -4,7 +4,7 @@
 
 A god-mode bot plays a whole solo run, taking everything it finds. At the start of every subfloor its build (items,
 upgrades, guns) is copied into a sealed test room on that subfloor, where it fires at dummies for a few seconds:
-    dps1   damage per second on one dummy (no RES, no boss caps): what a boss sees before its caps
+    dps1   damage per second on one dummy (no RES, no boss caps, never dies): what a boss sees before its caps
     dps5   the same, summed over a pack of 5 dummies (pierce, explosions, chains, procs count here)
     ttk    seconds to kill that floor's average enemy (its HP and RES), from dps1
     boss   seconds for the subfloor's boss with no caps (HP x RES); the game's boss caps keep a fight at ~22 s+
@@ -179,6 +179,7 @@ def probe(app, snap, secs, group):
         off = V(0, 0) if i == 0 else V((i % 2) * 40 - 20, (i - 2.5) * 46)
         e = Enemy(run, eid, p.pos + V(dist, 0) + off, None)
         e.resist = 0
+        e.max_hp = 1e9  # a dummy never dies: on-kill items would otherwise chain every frame and inflate DPS
         e.spawn_t = 0
         e.active = True
         dummies.append(e)
@@ -193,7 +194,7 @@ def probe(app, snap, secs, group):
             e.stun_t = 1.0
             e.active = True
             e.dead = False
-            e.hp = e.max_hp * 0.6  # below the Steel Ruler's 90% line, like most of a fight
+            e.hp = e.max_hp * 0.6  # below the Steel Ruler's 90% line, like most of a fight (and never 0)
             e.pos = V(home)
             if e not in run.enemies:
                 run.enemies.append(e)
@@ -210,9 +211,15 @@ def boss_for(fi, sub):
     return f["bosses"][min(sub, len(f["bosses"]) - 1)]
 
 
-def report(char, seed, minutes, secs, meta):
+def report(char, seed, minutes, secs, meta, saved=None):
+    """saved: a previous --json output for this character: re-test its builds instead of playing again."""
     t0 = time.time()
-    snaps, fights, prun = progress(char, seed, minutes, meta)
+    if saved:
+        snaps, fights = saved["snaps"], saved.get("fights", {})
+        prun = type("R", (), dict(over=saved["info"].get("over"), time=saved["info"].get("time", 0),
+                                  final_beaten=saved["info"].get("final", False)))()
+    else:
+        snaps, fights, prun = progress(char, seed, minutes, meta)
     papp = A.fresh_app("bal_probe")
     rows = []
     for sn in snaps:
@@ -244,7 +251,7 @@ def report(char, seed, minutes, secs, meta):
                          fight=fights.get(f"{fi}-{sn['sub']}"), ehp=round(ehp), regen=round(s["regen"], 1),
                          hits=round(ehp / max(1e-6, avg_dmg), 1)))
     return rows, dict(char=char, over=prun.over, time=round(prun.time), final=bool(prun.final_beaten),
-                      secs=round(time.time() - t0))
+                      secs=round(time.time() - t0), snaps=snaps, fights=fights)
 
 
 def show(rows, info):
@@ -268,13 +275,15 @@ def main():
     ap.add_argument("--probe", type=float, default=6)
     ap.add_argument("--meta", default="", help="mirror upgrades, e.g. vitality=5,might=5")
     ap.add_argument("--json", default=None)
+    ap.add_argument("--reprobe", default=None, help="a previous --json file: re-test its builds, no new run")
     a = ap.parse_args()
     meta = {k: int(v) for k, v in (kv.split("=") for kv in a.meta.split(",") if kv)}
     out = {}
     from collections import Counter
     for i, ch in enumerate(a.chars.split(",")):
         ITEM_LOG.clear()
-        rows, info = report(ch, a.seed + i, a.minutes, a.probe, meta)
+        saved = json.load(open(a.reprobe, encoding="utf-8"))[ch]["info"] if a.reprobe else None
+        rows, info = report(ch, a.seed + i, a.minutes, a.probe, meta, saved)
         show(rows, info)
         src = Counter(x["src"] for x in ITEM_LOG)
         rar = Counter(x["rarity"] for x in ITEM_LOG)

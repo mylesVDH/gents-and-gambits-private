@@ -533,6 +533,7 @@
 "Fast and frantic. Special: Overclock - double fire rate for {0}s.": "又快又疯。特技：超频 - {0} 秒内射速翻倍。",
 "Feeling Blue": "蓝色忧郁",
 "Feeling lucky?": "今天手气好吗？",
+"Fewer items again: shrines (slots) are one of the special rooms that only turn up on some subfloors and pay out once, bonus and locked chests are rarer, and shop prices rise {0}% per floor (was {1}%)": "道具再少一些：神龛（老虎机）现在是只在部分子层出现的特殊房间之一，而且只会中一次；额外宝箱和上锁宝箱更少；商店价格每层上涨 {0}%（原为 {1}%）",
 "Fewer items again: shrines (slots) are one of the special rooms that only turn up on some subfloors, and they pay out once": "道具再少一些：神龛（老虎机）现在是只在部分子层出现的特殊房间之一，而且只会中一次",
 "Fewer items: boss items only from each floor's last boss ({0} a run, was {1}), a treasure room on a floor's first and last subfloor, item rooms and bonus chests rarer, shops sell one item and charge more on deeper floors": "道具更少：Boss 道具只在每层最后一个 Boss 掉落（每局 {0} 个，原为 {1} 个），宝藏房只在每层的第一和最后一个子层出现，道具房和额外宝箱更少，商店只卖一件道具，越深的楼层越贵",
 "Fewer stutters: making a floor is {0}x faster, The Celestial's sounds load before her fight, and the rooms next door are prepared while you're still in yours": "更少卡顿：生成楼层快了 {0} 倍，天体的音效会在战斗前加载好，隔壁的房间会在你还在当前房间时就准备好",

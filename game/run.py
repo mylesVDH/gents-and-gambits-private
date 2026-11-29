@@ -465,7 +465,7 @@ class Run(World):
             goods = []
             rar = roll_rarity(self, 0.15)
             # items cost more the deeper the shop (gold income grows with the floor too)
-            k = 1 + 0.3 * self.floor_idx
+            k = 1 + 0.4 * self.floor_idx
             prices = {"common": int(65 * k), "uncommon": int(130 * k), "legendary": int(260 * k)}
             goods.append(("item", random_item(rar, self), prices[rar]))  # one item for sale (was two)
             goods.append(("heal", None, 40))
@@ -761,13 +761,13 @@ class Run(World):
             room.pickups.append(self.make_pickup(c, "key"))
         elif r == "blank":
             room.pickups.append(self.make_pickup(c, "blank"))
-        if random.random() < 0.06:  # bonus chests are rare (0.28, then 0.14)
+        if random.random() < 0.04:  # bonus chests are rare (0.28, then 0.14, then 0.06)
             pos = random_room_point(90, c, 150, room.obstacles)
             if random.random() < 0.2:
                 room.interactables.append(Chest(pos, "large", cost_gold=55))
             else:
                 room.interactables.append(Chest(pos, "small", cost_gold=25))
-        elif random.random() < 0.05:
+        elif random.random() < 0.03:
             room.interactables.append(Chest(random_room_point(90, c, 150, room.obstacles), "small", cost_key=1))
 
     def flow_dir(self, pos):

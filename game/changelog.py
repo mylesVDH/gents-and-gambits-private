@@ -11,7 +11,7 @@ UPDATES = [
                 "Everything new was measured against what was already there: the new guns deal about what the other found guns do, and no new item adds more than the old ones of its rarity",
                 "Volcano Project's explosions are smaller (it added +56% damage to a single target); the Steel Ruler now really gives +30% (its card said so, it still gave +50%)",
                 "Boss Rush mode removed; Daily stays",
-                "Fewer items again: shrines (slots) are one of the special rooms that only turn up on some subfloors, and they pay out once",
+                "Fewer items again: shrines (slots) are one of the special rooms that only turn up on some subfloors and pay out once, bonus and locked chests are rarer, and shop prices rise 40% per floor (was 30%)",
                 "Van Ginkel dashes are easier to dodge: before Marcel's BULLDOZE and RAMPAGE and David's SWAP DASH the aim line stops following you, runs to the wall and flashes for 0.3 s (in every phase), with its edges showing how wide the dash is; they aim with less lead and charge a bit slower",
                 "Co-op: players who joined a game now see a boss's aim line too (only the host saw it before)",
                 "Boss attack names are now in Chinese too"]),

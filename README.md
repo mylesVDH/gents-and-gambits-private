@@ -120,6 +120,8 @@ game/achievements.py  achievement list + tracker
 docs/research/        research notes (The Celestial, NULLSCAPE)
 tools/autoplay.py     bot harness: solo / co-op over real sockets / boss gauntlet / floor tester
 tools/ui_smoke.py     headless check of every menu and overlay
+tools/contenttest.py  every active, synergy and new item / upgrade / elite does what its card says
+tools/balance.py      a bot plays a whole run; each floor's build is tested on dummies (power vs enemy scaling)
 ```
 
 Tests (headless):
