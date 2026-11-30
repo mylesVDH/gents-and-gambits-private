@@ -288,7 +288,7 @@ def levels(app):
     pick(run, me, 1)
     res["pick gives that item"] = sum(me.items.values()) == n0 + 1 and me.items.get(offers[1]) and \
         not me.boon_choice and me.level_bank == 0
-    run.give_xp((C.need_xp(2) + C.need_xp(3)) / run.xp_mult())
+    run.give_xp((C.need_xp(2) + C.need_xp(3) + 0.01) / run.xp_mult())  # (+0.01: float rounding)
     res["two levels bank two picks"] = me.level == 4 and me.level_bank == 2
     for _ in range(3):
         run.update(1 / 60, {})

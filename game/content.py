@@ -602,7 +602,7 @@ DIFF_LABELS = [(1.0, "CHILL", (120, 220, 140)), (1.6, "WARM", (190, 220, 100)), 
 # Items come from levelling up: every kill gives XP (the enemy's spawn cost; elites x XP_ELITE, minions x XP_MINION),
 # and every level lets you pick one of LEVEL_CHOICES items. Each level needs XP_GROWTH times the XP of the last.
 # Big moments give a share of the current level instead (XP_SHARE), so they stay worth it at any level.
-XP_BASE, XP_GROWTH = 55, 1.22
+XP_BASE, XP_GROWTH = 40, 1.14
 XP_GAIN = 1.1  # every XP gain (kills, bosses, pickups) x this
 XP_SOLO = 1.25  # ... and x this more when playing alone
 GOLD_GAIN = 0.7  # every coin picked up is worth this much (gold came too easily); fractions carry over
