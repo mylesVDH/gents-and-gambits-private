@@ -565,10 +565,99 @@ def quest_progress(app):
     res["ironbosses boss hp"] = abs(hp1["celestial"] - hp0["celestial"]) < 1e-6 and         abs(hp1["mario"] - hp0["mario"] * 1.4) < 1e-6
     Q.on_board()
     res["handicap gone after"] = Q.mod("boss_hp") == 1.0
-    # a run without a quest log ignores events
+    def fresh(*ids):
+        Q.active, Q.offers = [], [[i, "greater" if i in Q_GREATER else "main"] for i in ids]
+        return [Q.take(i) for i in ids]
+
+    from game.quests import GREATER as Q_GREATER
+    # sweep / speed / chests / survive / greater no_down
+    fresh("sweep")
+    Q.event("subfloor_end", all_cleared=True)
+    still = Q.active[0]["state"] == "active"
+    Q.on_board()
+    res["sweep done at board"] = still and Q.active[0]["state"] == "done"
+    fresh("sweep")
+    Q.event("subfloor_end", all_cleared=False)
+    res["sweep fails uncleared"] = Q.active[0]["state"] == "failed"
+    fresh("speedrun")
+    Q.event("boss_room", sub_time=100.0)
+    ok = Q.active[0]["state"] == "active"
+    Q.on_board()
+    res["speed done at board"] = ok and Q.active[0]["state"] == "done"
+    fresh("speedrun")
+    Q.event("boss_room", sub_time=200.0)
+    res["speed fails slow boss room"] = Q.active[0]["state"] == "failed"
+    fresh("speedrun")
+    run.boss_room_reached = False
+    run.subfloor_started = run.time - 100
+    Q.event("tick", dt=0.016)
+    early = Q.active[0]["state"] == "active"
+    run.subfloor_started = run.time - 160
+    Q.event("tick", dt=0.016)
+    res["tick fails speed at 150s"] = early and Q.active[0]["state"] == "failed"
+    fresh("speedrun")
+    run.boss_room_reached = True
+    Q.event("tick", dt=0.016)
+    res["tick ok once boss reached"] = Q.active[0]["state"] == "active"
+    run.subfloor_started = run.time
+    fresh("treasure")
+    for _ in range(3):
+        Q.event("chest")
+    three = Q.active[0]["state"] == "active"
+    Q.event("chest")
+    res["chests count to 4"] = three and Q.active[0]["state"] == "done"
+    fresh("bloodmoon")
+    Q.event("down")
+    res["greater no_down fails"] = Q.active[0]["state"] == "failed" and Q.mod("enemy_dmg") == 1.0
+    fresh("famine")
+    Q.on_board()
+    res["survive done at board"] = Q.active[0]["state"] == "done" and Q.mod("heal") == 1.0
+    # elite handicap: 3x the roll, capped at 0.8
+    room = run.room
+    c0 = run.elite_chance(room)
+    fresh("elitenight")
+    res["elite night 3x"] = abs(run.elite_chance(room) - min(0.8, c0 * 3)) < 1e-9 and c0 * 3 <= 0.8
+    room.kind = "challenge"
+    res["elite cap 0.8"] = run.elite_chance(room) <= 0.8 + 1e-9
+    room.kind = "combat"
+    # enemy speed handicap in steer
+    e.vel = V()
+    e.steer(V(100, 0), 1.0, rate=1.0)
+    v0 = e.vel.x
+    fresh("rush")
+    e.vel = V()
+    e.steer(V(100, 0), 1.0, rate=1.0)
+    res["rush speeds enemies"] = abs(e.vel.x - v0 * 1.2) < 1e-6
+    # count factor in co-op, Quest Master
+    fresh("elites", "exterminator", "treasure")
+    base = [q["n"] for q in Q.active]
+    s2 = Session.solo(app)
+    run2 = Run(app, s2.roster() + [dict(pid=1, name="B", char="mika", upgrades={})], 1, {"start_floor": 1}, 0)
+    run2.quests.offers = [["elites", "main"], ["exterminator", "main"]]
+    run2.quests.take("elites")
+    run2.quests.take("exterminator")
+    cnt = run2.coop()["count"]
+    res["coop count factor"] = cnt > 1 and run2.quests.active[0]["n"] == round(12 * cnt) and \
+        run2.quests.active[1]["n"] == round(250 * cnt)
+    me.items["qmaster"] = 1
+    fresh("elites", "treasure")
+    res["qmaster 0.75"] = [q["n"] for q in Q.active] == [9, 3]
+    me.items.pop("qmaster")
+    # a Greater still running when the run loops ends, handicap and all; main quests carry on
+    fresh("glass", "elites")
+    mx2 = me.max_hp
+    run.continue_loop()
+    res["loop ends greater"] = Q.active[0]["state"] == "failed" and Q.active[1]["state"] == "active" and \
+        Q.mod("max_hp") == 1.0 and me.max_hp > mx2
+    # a run without a quest log (and a player stub on one) ignores events and handicaps
     run.quests = None
-    run.quest_event("kill", elite=True)
-    res["no log: no-op"] = True
+    try:
+        run.quest_event("kill", elite=True)
+        me.heal(5, run, quiet=True)
+        me.recalc()
+        res["no log: no-op"] = True
+    except Exception:
+        res["no log: no-op"] = False
     for k, v in res.items():
         print(f"  {k:22s} {'OK' if v else 'FAIL'}")
     return all(res.values())

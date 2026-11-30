@@ -139,6 +139,14 @@ class QuestLog:
                 self._fail(q, "a room was left uncleared")
             elif kind == "boss_room" and tr == "speed" and d.get("sub_time", 0.0) > df["target"]:
                 self._fail(q, "too slow to the boss room")
+            elif kind == "tick" and tr == "speed" and not run.boss_room_reached and                     run.time - run.subfloor_started > df["target"]:
+                self._fail(q, "too slow to the boss room")
+
+    def on_loop(self):
+        """The run loops: a Greater quest still running is over, so its handicap ends (main quests carry on)."""
+        for q in self._live():
+            if q["kind"] == "greater":
+                self._fail(q, "not finished in time")
 
     def on_board(self):
         """The next board: what only had to hold until now is done; a Greater still running ran out of time."""

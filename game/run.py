@@ -203,6 +203,7 @@ class Run(World):
     # ================================================================ floors
     def start_floor(self):
         self.subfloor_started = self.time
+        self.boss_room_reached = False
         # bigger floors: about 1.6x the rooms they used to have
         n_rooms = max(9, self.floor_def["rooms"]) + self.sub + self.loop + max(0, len(self.players) - 2) // 2
         from .settings import room_size_for, boss_room_size_for, BASE_ROOM
@@ -316,6 +317,14 @@ class Run(World):
         self.fade = 0.6
         self.start_floor()
 
+    def elite_chance(self, room):
+        """Chance that a spawned enemy is an elite (Elite Night multiplies it, capped at 0.8)."""
+        chance = min(0.5, 0.03 + (self.coef - 1) * 0.06 + self.floor_def.get("elite_bonus", 0.0) +
+                     self.coop()["elite"])
+        if room.kind == "challenge":
+            chance = min(0.8, chance + 0.35)
+        return min(0.8, chance * self.quests.mod("elite"))
+
     def quest_event(self, kind, **d):
         """A quest event (host only; ignored without a quest log)."""
         q = getattr(self, "quests", None)
@@ -327,6 +336,7 @@ class Run(World):
         self.final_beaten = False
         self.final = None
         self.loop += 1
+        self.quests.on_loop()
         self.floor_idx = 0
         self.sub = 0
         self.fade = 0.6
@@ -569,11 +579,7 @@ class Run(World):
             budget = self.wave_budget() * budget_mult
         start_budget = budget
         pool = self.floor_def["enemies"]
-        elite_chance = min(0.5, 0.03 + (self.coef - 1) * 0.06 + self.floor_def.get("elite_bonus", 0.0) +
-                           self.coop()["elite"])
-        if room.kind == "challenge":
-            elite_chance = min(0.8, elite_chance + 0.35)
-        elite_chance = min(0.8, elite_chance * self.quests.mod("elite"))
+        elite_chance = self.elite_chance(room)
         n = 0
         cap = cap if cap is not None else 10 + 2 * (len(self.players) - 1)
         alive_of = {}
@@ -615,7 +621,8 @@ class Run(World):
         return order[self.sub % len(order)]
 
     def start_boss(self):
-        self.quest_event("boss_room", sub_time=self.time - getattr(self, "subfloor_started", self.time))
+        self.quest_event("boss_room", sub_time=self.time - self.subfloor_started)
+        self.boss_room_reached = True
         bid = self.forced_boss or self.stage_boss()
         self.forced_boss = None
         self.last_boss = bid
