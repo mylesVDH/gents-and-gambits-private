@@ -1491,6 +1491,7 @@
 "The Golden Vault is a harder floor: more enemies, tougher and harder-hitting rooms, and more elites",
 "The Golden Vault is no longer the hardest floor: at most {0} Trash Streurs per room, a slightly thinner room budget, and the Trash Streur throws less often with shorter puddles",
 "The Heal Gun fires green shots that home in on a hurt teammate and heal a part of their max HP. Shots at a downed teammate revive them from range, slower than standing next to them. Enemies don't touch it and no item changes it",
+"The Heal Gun's own ability cards can change it: with Antidote Rounds its shots even hit enemies",
 "The House Loses",
 "The Jester",
 "The Kid",

@@ -104,7 +104,7 @@ _card("blade_wide", "blade", "Wide Swing", "Swing arc +{v}°", (15, 30, 45))
 _card("blade_flurry", "blade", "Flurry", "Swings {v}% faster", (10, 20, 30))
 _card("blade_riposte", "blade", "Riposte", "Batted bullets deal +{v}% more damage and fly faster", (40, 80, 120))
 _card("blade_wave", "blade", "Crescent Wave", "Every third swing also sends a piercing wave for {v}% of the swing",
-      (50, 75, 100))
+      (35, 50, 70))  # trimmed from 50/75/100: it multiplies with Flurry
 
 # the card of each special that shortens its cooldown (its value is the percentage cut)
 CD_CARDS = ("fan_quick", "oc_coolant", "orb_fast", "bub_soap", "sun_siesta", "gren_pin")

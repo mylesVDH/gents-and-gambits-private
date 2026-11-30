@@ -3489,8 +3489,8 @@ def abilities_c(app):
     wv = run.bullets[0]
     base = swing_base(me)
     step(run, 60)
-    res["blade: the wave pierces and deals 100% of the swing"] = all(
-        abs((x.max_hp - x.hp) - base) < 1e-6 for x in (near, mid, edge))
+    res["blade: the wave pierces and deals 70% of the swing (Lv 3)"] = all(
+        abs((x.max_hp - x.hp) - base * 0.7) < 1e-6 for x in (near, mid, edge))
     res["blade: the wave stops at 300 px"] = beyond.hp == beyond.max_hp and not wv.alive and wv.max_range == 300
     res["blade: the wave never chains and rolls no on-hit procs"] = wv.chain == 0 and wv.proc == 0 and wv.explode == 0
     run, me = setup(top("blade_wave"))
@@ -3504,7 +3504,7 @@ def abilities_c(app):
     for _ in range(3):
         me.swing(run, 0.0, BL)
     step(run, 60)
-    res["blade: Crescent Wave Lv 1 is 50% of the swing"] = abs((x.max_hp - x.hp) - swing_base(me) * 0.5) < 1e-6
+    res["blade: Crescent Wave Lv 1 is 35% of the swing"] = abs((x.max_hp - x.hp) - swing_base(me) * 0.35) < 1e-6
 
     # --- the index ABILITIES tab draws for every character, and lists every card
     from game.lobby import IndexScene
