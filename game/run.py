@@ -250,12 +250,18 @@ class Run(World):
     def place_board(self, room, want, claim_only=False):
         """The quest board near `want`: on open floor and more than 90 px from everything else the room holds."""
         keep = [i.pos for i in room.interactables]
-        spot = self.free_spot(want)
-        for dx, dy in ((0, 0), (-120, 0), (120, 0), (0, 120), (0, -120), (-240, 60), (240, 60), (-300, -100)):
-            cand = self.free_spot(V(want) + V(dx, dy))
-            if all(cand.distance_to(k) > 110 for k in keep):
-                spot = cand
+        obs = self.room.blockers() if room is self.room else room.blockers()
+        area = ROOM.inflate(-160, -160)
+        grid = [V(x, y) for x in range(area.left, area.right + 1, 40) for y in range(area.top, area.bottom + 1, 40)]
+        grid = [g for g in grid if not any(o.inflate(120, 120).collidepoint(g) for o in obs)]
+        spot = None
+        for gap in (110, 90):  # prefer a roomy gap, never less than 90 px
+            ok = [g for g in grid if all(g.distance_to(k) > gap for k in keep)]
+            if ok:
+                spot = min(ok, key=lambda g: g.distance_to(want))
                 break
+        if spot is None:  # no clear floor at all: the farthest point from everything
+            spot = max(grid or [self.free_spot(want)], key=lambda g: min([g.distance_to(k) for k in keep] or [999]))
         return self.quests.spawn_board(room, spot, claim_only)
 
     def place_players(self, center, axis=V(1, 0)):
@@ -1104,6 +1110,7 @@ class Run(World):
             player.boon_choice = dict(kind="quests", offers=[list(o) for o in Q.offers], opened=self.time)
         else:
             player.boon_choice = None
+            player.inv = max(player.inv, 1.0)
 
     def choose_level_item(self, p, iid):
         p.boon_choice = None
@@ -1119,8 +1126,11 @@ class Run(World):
         bc = player.boon_choice
         if not bc:
             return
+        if type(index) is not int:  # a client's input is never trusted: bools and non-numbers are ignored
+            return
         if bc.get("kind") == "quests" and index == -1:  # leave the board without taking anything
             player.boon_choice = None
+            player.inv = max(player.inv, 1.0)
             return
         if not (0 <= index < len(bc["offers"])):
             return

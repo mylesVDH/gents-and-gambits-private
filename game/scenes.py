@@ -286,8 +286,11 @@ class GameScene(PlayScene):
             run.choose_boon(me, self.boon_pick)
         self.boon_pick = None
         if self.autopilot and me and me.boon_choice:
-            quest_board = me.boon_choice.get("kind") == "quests"
-            run.choose_boon(me, -1 if quest_board and not run.quests.takeable() else 0)
+            pick = 0
+            if me.boon_choice.get("kind") == "quests":
+                ok = run.quests.takeable()
+                pick = next((i for i, o in enumerate(me.boon_choice["offers"]) if o in ok), -1)
+            run.choose_boon(me, pick)
         inputs = {}
         for p in run.players:
             if p.pid == run.local_pid:

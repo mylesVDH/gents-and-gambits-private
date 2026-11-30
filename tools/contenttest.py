@@ -773,6 +773,53 @@ def quest_board(app):
     res["f5-2 no board"] = not bs
     r, bs = boss_room(5, 0)
     res["f6-1 no board"] = not bs
+    # review fixes: inv on close, bad client input, placement, ordering, claim-only, daily determinism
+    rr, _ = new_run(app, {})
+    m = rr.player
+    bd = next(i for i in rr.room.interactables if isinstance(i, QuestBoard))
+    bd.interact(rr, m)
+    m.inv = 0
+    rr.choose_boon(m, -1)
+    res["close gives inv"] = m.inv >= 1.0
+    bd.interact(rr, m)
+    for bad in ("0", 1.0, True, None, [0], {"a": 1}):
+        rr.choose_boon(m, bad)
+    res["bad client index ignored"] = m.boon_choice is not None and not rr.quests.active
+    far = [i for i in rr.room.interactables if not isinstance(i, QuestBoard)]
+    res["f1-1 board vs orb"] = far and all(bd.pos.distance_to(o.pos) > 90 for o in far)
+    r, bs = boss_room(5, 1)
+    far = [i for i in r.room.interactables if not isinstance(i, QuestBoard)]
+    res["f6-2 board clear"] = far and all(bs[0].pos.distance_to(o.pos) > 90 for o in far)
+    bs[0].interact(r, r.player)
+    res["claim-only no picker"] = r.player.boon_choice is None
+    r.quests.offers = [["elites", "main"]]
+    bs[0].interact(r, r.player)
+    res["claim-only never offers"] = r.player.boon_choice is None
+    # ordering: quest reward before level-up, one picker at a time, never mid-fight
+    m.boon_choice = None
+    m.quest_bank, m.level_bank = 1, 1
+    rr.room.cleared = True
+    from game.enemies import Enemy
+    en = Enemy(rr, "default", m.pos + V(200, 0), None)
+    rr.enemies = [en]
+    rr.open_banked_levels()
+    res["no picker mid-fight"] = m.boon_choice is None
+    rr.enemies = []
+    rr.open_banked_levels()
+    k1 = m.boon_choice and m.boon_choice["kind"]
+    first = m.boon_choice
+    rr.open_banked_levels()
+    res["reward before level"] = k1 == "quest_reward" and m.boon_choice is first
+    pick(rr, m, 0)
+    rr.open_banked_levels()
+    res["then the level-up"] = m.boon_choice is not None and m.boon_choice["kind"] == "level"
+    # daily determinism
+    offs = []
+    for _ in range(2):
+        random.seed(11 + _)
+        rd, _x = new_run(app, {"seed": "2026-11-30"})
+        offs.append([list(o) for o in rd.quests.offers])
+    res["daily same offers"] = offs[0] == offs[1] and len(offs[0]) == 4
     # the board rides the loop
     r, _ = new_run(app, {})
     r.quests.offers = [["elites", "main"]]
