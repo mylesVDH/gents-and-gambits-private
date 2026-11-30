@@ -122,6 +122,8 @@ class PlayScene(Scene):
                         self.boon_sel = i
                 if ui.get("accept") and ui["accept"].collidepoint(e.pos) and ui.get("active") is not None:
                     self.boon_pick = ui["active"]
+                if ui.get("leave") and ui["leave"].collidepoint(e.pos):
+                    self.boon_pick = -1  # the quest board's LEAVE button
                 return
             if self.show_map and e.button == 1 and not self.paused:
                 if self.map_buttons.get("close") and self.map_buttons["close"].collidepoint(e.pos):

@@ -363,8 +363,12 @@ def coop(n_players, minutes, god, shots, opts=None, label="coop"):
         a.scene.autopilot = Bot()
     downed_once = False
     revived = False
+    quest_taken = None
     for f in range(int(minutes * 3600)):
         try:
+            if f == 300 and quest_taken is None and run.quests.offers:  # a team quest for the clients to see
+                quest_taken = run.quests.offers[0][0]
+                assert run.quests.take(quest_taken)
             step_all(apps)
         except Exception:
             traceback.print_exc()
@@ -395,6 +399,31 @@ def coop(n_players, minutes, god, shots, opts=None, label="coop"):
         me = w.player
         cinfo = (f"client sees players={len(w.players)} enemies={len(w.enemies)} bullets={len(w.bullets)} "
                  f"level={getattr(me, 'level', '?')} (host lv {run.players[1].level})")
+    quest_ok = True
+    for i, (a, cs) in enumerate(clients):
+        if isinstance(a.scene, ClientGameScene):
+            qv = a.scene.cw.quest_view
+            ids = [e[0] for e in qv["a"]] if qv else None
+            good = qv is not None and (quest_taken is None or quest_taken in ids)
+            quest_ok &= good
+            from game import ui as _ui  # the client draws the M screen and the board picker from its own state
+            _ui.draw_map_screen(a.screen, a.scene.cw)
+            me = a.scene.cw.player
+            keep = me.boon_choice
+            me.boon_choice = dict(kind="quests", offers=[["elites", "main"], ["famine", "greater"]], n={"elites": 12},
+                                  opened=0.0)
+            try:
+                _ui.draw_boon_choice(a.screen, a.scene.cw, (0, 0), None)
+            finally:
+                me.boon_choice = keep
+            print(f"  client{i} quest_view={'None' if qv is None else qv['a']} taken={quest_taken} "
+                  f"{'ok' if good else 'MISSING'}")
+    if not quest_ok:
+        print("  a client does not see the team's quests")
+        for a, cs in clients:
+            cs.close()
+        hs.close()
+        return False
     host = hs.host
     out_kb = sum(c.bytes_out for c in host.clients.values()) / 1024
     secs = max(1.0, run.time)

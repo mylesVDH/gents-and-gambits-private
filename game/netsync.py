@@ -91,10 +91,10 @@ def common_snapshot(run, events):
     mk = [[r(m[0].x), r(m[0].y), r(m[1]), round(m[2], 2), ci(m[3])] for m in run.markers]
     hl = [[r(h[0].x), r(h[0].y), r(h[1].pos.x), r(h[1].pos.y), round(h[2], 2)] for h in run.heal_lines]
     zp = [[[[r(p.x), r(p.y)] for p in z[0]], round(z[1], 2), ci(z[2])] for z in run.zaps]
-    rs = [[gx, gy, int(rm.visited), int(rm.cleared), "".join(sorted(rm.locked))]
+    rs = [[gx, gy, int(rm.visited), int(rm.cleared), "".join(sorted(rm.locked)), int(getattr(rm, "quest_board", False))]
           for (gx, gy), rm in run.rooms.items()]
     return {"t": "snap", "tm": round(run.time, 2), "co": round(run.coef, 3), "fl": run.floor_idx, "lp": run.loop,
-            "rm": [run.room.gx, run.room.gy], "rs": rs, "pl": pl, "en": en, "bu": bu, "hz": hz, "bm": bm,
+            "rm": [run.room.gx, run.room.gy], "rs": rs, "qs": run.quest_view, "pl": pl, "en": en, "bu": bu, "hz": hz, "bm": bm,
             "al": al, "pk": pk, "it": it, "mk": mk, "hl": hl, "zp": zp,
             "bn": run.banner_data, "fd": round(run.fade, 2), "ev": events, "st": run.stats,
             "ov": run.over, "ff": run.final.to_net() if run.final is not None else None,
@@ -216,6 +216,7 @@ class ClientWorld(World):
         self.eviews = {}
         self.snap_age = 0.0
         self.over = None
+        self.quest_view = None
         self.room = Room(0, 0, "start")
         self.rooms = {(0, 0): self.room}
         self.it_t = {}
@@ -261,10 +262,12 @@ class ClientWorld(World):
         self.sub = s.get("sb", self.sub)
         self.stats = s.get("st", self.stats)
         self.over = s.get("ov")
-        for gx, gy, vis, clr, locked in s["rs"]:
+        self.quest_view = s.get("qs")
+        for gx, gy, vis, clr, locked, *qb in s["rs"]:
             r = self.rooms.get((gx, gy))
             if r:
                 r.visited, r.cleared, r.locked = bool(vis), bool(clr), set(locked)
+                r.quest_board = bool(qb and qb[0])
         if tuple(s["rm"]) == (99, 99):  # the final boss arena is not part of the floor map
             if self.room.kind != "final":
                 from .dungeon import Room

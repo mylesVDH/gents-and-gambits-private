@@ -73,6 +73,15 @@ assert isinstance(app.scene, MainMenu)
 app.set_scene(IndexScene(app, app.scene))
 step()
 shot("index")
+# QUESTS tab: both sub-tabs list every quest
+from game.quests import MAIN, GREATER  # noqa: E402
+app.scene.set_tab("quests")
+assert app.scene.sub == "main", app.scene.sub
+step()
+shot("index_quests")
+app.scene.set_sub("greater")
+step()
+shot("index_quests_greater")
 step(ev_key(pygame.K_ESCAPE))
 app.set_scene(AchievementsScene(app, app.scene))
 step()
@@ -140,6 +149,67 @@ for _ in range(35):  # a picker ignores keys for its first 0.5 s (no item taken 
 step(ev_key(pygame.K_2))
 step()
 assert run.player.boon_choice is None and run.player.boons
+# quest board picker: opens in the room with the board, Esc leaves without pausing, a pick takes after the lock
+from game.util import V  # noqa: E402
+board = run.quests.spawn_board(run.room, run.player.pos + V(110, 0))
+assert run.room.quest_board
+board.interact(run, run.player)
+bc = run.player.boon_choice
+assert bc and bc["kind"] == "quests" and len(bc["offers"]) == 4, bc
+for _ in range(2):
+    step()
+shot("quest_board")
+step(ev_key(pygame.K_ESCAPE))
+step()
+assert run.player.boon_choice is None and not app.scene.paused, "Esc did not close the quest board"
+assert not run.quests.active
+board.interact(run, run.player)
+step(ev_key(pygame.K_1))  # still locked: takes nothing
+step()
+assert not run.quests.active, "a quest was taken inside the input lock"
+for _ in range(35):
+    step()
+step(ev_key(pygame.K_1))
+step()
+assert len(run.quests.active) == 1, run.quests.active
+assert run.player.boon_choice and run.player.boon_choice["kind"] == "quests"
+for _ in range(35):
+    step()
+step(ev_key(pygame.K_1))
+step()
+assert len(run.quests.active) == 2, run.quests.active
+for _ in range(2):
+    step()
+shot("quest_board_full")  # the third main quest's slot is full: its card is dimmed
+assert [e[1] for e in run.quest_view["a"]] == ["main", "main"], run.quest_view
+step(ev_key(pygame.K_ESCAPE))
+step()
+assert run.player.boon_choice is None
+# the quest panel on the M screen, then every state of the panel on its own
+step(ev_key(pygame.K_TAB))
+shot("map_quests")
+step([pygame.event.Event(pygame.KEYUP, key=pygame.K_TAB, mod=0, unicode="", scancode=0)])
+from game import ui as UI  # noqa: E402
+pv = [["elites", "main", 9, 12, "active", ""], ["untouchable", "main", 0, 0, "done", ""],
+      ["bloodmoon", "greater", 0, 0, "failed", "someone went down"],
+      ["famine", "greater", 0, 0, "active", ""]]
+app.screen.fill((20, 16, 28))
+UI.draw_quest_panel(app.screen, pygame.Rect(40, 40, 300, 640), {"a": pv})
+UI.draw_quest_panel(app.screen, pygame.Rect(360, 40, 300, 300), {"a": []})
+UI.draw_quest_panel(app.screen, pygame.Rect(360, 360, 300, 320), None)
+shot("quest_panel_states")
+# a quest upgrade pick (a Greater quest's reward)
+run.player.quest_bank = 1
+run.open_quest_reward(run.player)
+step()
+step()
+shot("quest_reward")
+for _ in range(35):
+    step()
+held = sum(run.player.items.values())
+step(ev_key(pygame.K_1))
+step()
+assert run.player.boon_choice is None and sum(run.player.items.values()) == held + 1, "quest reward not taken"
 # pause + map
 step(ev_key(pygame.K_TAB))
 shot("map")

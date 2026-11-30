@@ -1011,7 +1011,7 @@ class QuestBoard(Interactable):
         run.quests.claim(run.players)
         offers = [list(o) for o in run.quests.offers]
         if offers and not self.claim_only and not player.boon_choice:
-            player.boon_choice = dict(kind="quests", offers=offers, opened=run.time)
+            player.boon_choice = run.quests.picker()
             run.sound.play("item", pos=player.pos)
 
     def draw(self, surf, off, assets):

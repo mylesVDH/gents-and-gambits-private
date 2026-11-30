@@ -163,6 +163,16 @@ class QuestLog:
                 self._fail(q, "not finished in time")
 
     # ------------------------------------------------------------------ the board
+    def view(self):
+        """What a co-op client needs to draw the quest panel and the board: plain lists, no objects."""
+        return {"a": [[q["id"], q["kind"], q["p"], q["n"], q["state"], q["why"]] for q in self.active]}
+
+    def picker(self):
+        """The board's picker for a player: the offers, and each one's target for this team (clients can't work it
+        out)."""
+        n = {o[0]: self._target((GREATER if o[1] == "greater" else MAIN)[o[0]]) for o in self.offers}
+        return dict(kind="quests", offers=[list(o) for o in self.offers], n=n, opened=self.run.time)
+
     def takeable(self):
         """The offers whose slot is free (2 main / 1 greater active)."""
         live = self._live()

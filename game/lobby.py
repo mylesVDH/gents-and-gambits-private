@@ -1993,7 +1993,7 @@ class IndexScene(MenuScene):
 
     def set_tab(self, tab):
         self.tab, self.page, self.sel = tab, 0, None
-        self.sub = {"enemies": "all", "upgrades": "items", "floors": "0"}[tab]
+        self.sub = {"enemies": "all", "upgrades": "items", "floors": "0", "quests": "main"}[tab]
 
     def set_sub(self, sub):
         self.sub, self.page = sub, 0
@@ -2064,7 +2064,8 @@ class IndexScene(MenuScene):
         m = self.app.meta
         top_bar(self, surf, "INDEX", lambda: self.app.set_scene(self.back))
         x = W - 32
-        for key, label in (("floors", "FLOORS"), ("upgrades", "UPGRADES"), ("enemies", "ENEMIES")):
+        for key, label in (("quests", "QUESTS"), ("floors", "FLOORS"), ("upgrades", "UPGRADES"),
+                           ("enemies", "ENEMIES")):
             w = 120
             x -= w
             self.ui.button(surf, pygame.Rect(x, 30, w, 38), label, lambda k=key: self.set_tab(k),
@@ -2076,6 +2077,9 @@ class IndexScene(MenuScene):
         elif self.tab == "upgrades":
             subs = [("items", f"ITEMS · {len(C.ITEMS)}"), ("actives", f"ACTIVES · {len(C.ACTIVES)}"),
                     ("synergies", f"SYNERGIES · {len(C.SYNERGIES)}"), ("boons", f"GOD UPGRADES · {len(C.BOONS)}")]
+        elif self.tab == "quests":
+            from .quests import MAIN, GREATER
+            subs = [("main", f"MAIN · {len(MAIN)}"), ("greater", f"GREATER · {len(GREATER)}")]
         else:
             subs = []
         sx = 32
@@ -2091,6 +2095,9 @@ class IndexScene(MenuScene):
         detail = pygame.Rect(grid.right + 20, top, 400, H - top - 24)
         if self.tab == "floors":
             self.draw_floors(surf, grid, detail)
+            return
+        if self.tab == "quests":
+            self.draw_quests(surf, pygame.Rect(32, top, W - 64, H - top - 24))
             return
         ents = self.enemy_entries(self.sub) if self.tab == "enemies" else self.upgrade_entries(self.sub)
         if self.tab == "enemies":
@@ -2250,6 +2257,46 @@ class IndexScene(MenuScene):
                 T.box(surf, chip, T.BG, T.LINE_HI, 1)
                 T.text(surf, T.body(13), c, chip.center, T.TEXT, "center")
                 x += w + 6
+
+    def draw_quests(self, surf, area):
+        """Every quest of the chosen kind: name, objective, fail condition, handicap (Greater) and reward."""
+        from .quests import MAIN, GREATER
+        from .ui import quest_reward_line, QUEST_RED
+        great = self.sub == "greater"
+        defs = GREATER if great else MAIN
+        T.box(surf, area)
+        col = T.ORANGE if great else T.GOLD
+        rh = (area.height - 32 - 10 * (len(defs) - 1)) // len(defs)
+        rh = min(rh, 92)
+        for i, (qid, d) in enumerate(defs.items()):
+            r = pygame.Rect(area.x + 16, area.y + 16 + i * (rh + 10), area.width - 32, rh)
+            T.box(surf, r, T.BG, T.LINE, 2)
+            pygame.draw.rect(surf, col, (r.x + 2, r.y + 2, 6, r.height - 4))
+            lw = 300
+            T.text(surf, T.display(22), T.fit(T.display(22), d["name"], lw - 20), (r.x + 24, r.y + 12), T.TEXT)
+            T.caps(surf, "GREATER QUEST" if great else "MAIN QUEST", (r.x + 24, r.y + 44), col, 11, 0.12)
+            mx = r.x + 24 + lw
+            mw = r.right - mx - 330
+            ly = r.y + 10
+            T.caps(surf, "OBJECTIVE", (mx, ly), T.MUTED, 11, 0.12)
+            ly += 16
+            base = d["desc"].format(d["target"])
+            for ln in T.wrap(T.body(14), base, mw)[:2]:
+                T.text(surf, T.body(14), ln, (mx, ly), T.TEXT)
+                ly += 18
+            if d["fail"]:
+                for ln in T.wrap(T.body(13), d["fail"], mw)[:1]:
+                    T.text(surf, T.body(13), ln, (mx, ly + 2), T.TEXT_2)
+            rx = r.right - 316
+            ry = r.y + 10
+            if d.get("handicap"):
+                T.caps(surf, "HANDICAP", (rx, ry), QUEST_RED, 11, 0.12)
+                ry += 16
+                for ln in T.wrap(T.body(13, True), d["handicap"], 300)[:2]:
+                    T.text(surf, T.body(13, True), ln, (rx, ry), QUEST_RED)
+                    ry += 17
+            for j, ln in enumerate(T.wrap(T.body(13), quest_reward_line("greater" if great else "main"), 300)[:2]):
+                T.text(surf, T.body(13), ln, (rx, r.bottom - 38 + j * 16), T.GOLD)
 
     def draw_floors(self, surf, grid, dr):
         a = self.app.assets

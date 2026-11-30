@@ -344,6 +344,10 @@ class Run(World):
             chance = min(0.8, chance + 0.35)
         return min(0.8, chance * self.quests.mod("elite"))
 
+    @property
+    def quest_view(self):
+        return self.quests.view()
+
     def quest_event(self, kind, **d):
         """A quest event (host only; ignored without a quest log)."""
         q = getattr(self, "quests", None)
@@ -1107,7 +1111,7 @@ class Run(World):
         else:
             self.sound.play("item", pos=player.pos)
         if Q.takeable():
-            player.boon_choice = dict(kind="quests", offers=[list(o) for o in Q.offers], opened=self.time)
+            player.boon_choice = Q.picker()
         else:
             player.boon_choice = None
             player.inv = max(player.inv, 1.0)
