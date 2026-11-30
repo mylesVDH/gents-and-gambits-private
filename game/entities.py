@@ -87,6 +87,8 @@ class Bullet:
                 tgt = run.target_pos(self.pos)
                 self.vel = vec_from_angle(angle_to(self.pos, tgt), 430 * run.enemy_bullet_speed())
             return
+        if self.owner == "heal":
+            self.steer_heal(dt, run)
         if self.homing and self.owner == "player":
             tgt = run.nearest_enemy(self.pos, 420, exclude=self.hit_ids)
             if tgt is not None:
@@ -138,6 +140,33 @@ class Bullet:
             else:
                 self.die(run)
 
+    def heal_target(self, p):
+        """Can this teammate be healed by this shot right now?"""
+        return p is not self.src and not p.dead and not p.boon_choice and (p.downed or p.hp < p.max_hp)
+
+    def steer_heal(self, dt, run):
+        """Heal shots bend towards the nearest hurt teammate within 700 px and a 120 degree cone ahead."""
+        sp = self.vel.length()
+        if sp < 1:
+            return
+        fwd = self.vel / sp
+        best, bd = None, 700.0
+        for p in run.players:
+            if not self.heal_target(p):
+                continue
+            to = (p.pos - V(0, 14)) - self.pos
+            d = to.length()
+            if d >= bd or d < 1:
+                continue
+            if fwd.dot(to / d) < math.cos(math.radians(60)):
+                continue
+            best, bd = to, d
+        if best is None:
+            return
+        diff = math.atan2(fwd.cross(best), fwd.dot(best))
+        turn = max(-8.0 * dt, min(8.0 * dt, diff))
+        self.vel.rotate_ip_rad(turn)
+
     def die(self, run):
         if not self.alive:
             return
@@ -169,6 +198,14 @@ class Bullet:
 
     def draw(self, surf, off):
         x, y = self.pos.x + off[0], self.pos.y + off[1]
+        if self.kind == "heal":  # a green shot with a small white cross
+            c, s = (int(x), int(y)), self.size
+            pygame.draw.circle(surf, (20, 70, 40), c, s + 2)
+            pygame.draw.circle(surf, self.color, c, s)
+            k = max(2, s - 2)
+            pygame.draw.line(surf, WHITE, (c[0] - k, c[1]), (c[0] + k, c[1]), 2)
+            pygame.draw.line(surf, WHITE, (c[0], c[1] - k), (c[0], c[1] + k), 2)
+            return
         if self.owner == "player":
             if self.streak and self.vel.length_squared() > 1:
                 tail = self.pos - self.vel.normalize() * min(42, self.max_range - self.range)

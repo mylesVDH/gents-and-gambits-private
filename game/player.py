@@ -81,6 +81,7 @@ class Weapon:
             self.start_reload(p, run)
             return False
         d = self.d
+        heal = d.get("heal")
         rate = p.stats["firerate"] * (2.0 if p.overclock_t > 0 else 1.0) * (1 + 0.07 * p.caffeine_stacks) * \
             (1.5 if getattr(p, "espresso_t", 0) > 0 else 1.0) * p.metronome_mult() * \
             (1.15 if getattr(p, "standard_t", 0) > 0 else 1.0)
@@ -88,9 +89,11 @@ class Weapon:
         if not p.free_ammo_t > 0:
             self.mag_left -= 1
         pellets = d["pellets"]
-        extra = p.stats["proj"]
+        extra = 0 if heal else p.stats["proj"]
         shots = []
-        if d.get("ring"):
+        if heal:
+            shots.append(ang)
+        elif d.get("ring"):
             n = pellets + extra * 2
             for i in range(n):
                 shots.append(ang + math.tau * i / n)
@@ -111,7 +114,7 @@ class Weapon:
             shots[0], shots[1] = ang - phi, ang + phi
             spins = {0: w, 1: -w}
         for i, a in enumerate(shots):
-            b = p.make_bullet(run, muzzle, a, d, extra=i >= base)
+            b = p.make_heal_shot(muzzle, a, d) if heal else p.make_bullet(run, muzzle, a, d, extra=i >= base)
             if i in spins:
                 b.spin = spins[i]
             run.bullets.append(b)
@@ -142,7 +145,7 @@ class Player:
         self.active_cd = 0.0
         self.boons = {}  # id -> [value, level, rarity_index]
         self.slots = {"attack": None, "dash": None, "special": None}
-        self.weapons = [Weapon(char["weapon"], starter=True)]
+        self.weapons = [Weapon(w, starter=True) for w in (char["weapons"] if "weapons" in char else [char["weapon"]])]
         self.cur = 0
         m = upgrades
         self.meta = m
@@ -293,6 +296,12 @@ class Player:
         return not self.dead and not self.downed
 
     # --------------------------------------------------------------- bullets
+    def make_heal_shot(self, pos, ang, d):
+        """A Heal Gun shot: homes in on teammates; dmg is the fraction of the target's max HP it heals. No item
+        effect (pierce, bounce, burn, chill, explode, homing on enemies...) applies to it."""
+        return Bullet(pos, vec_from_angle(ang, d["speed"] * self.stats["shot_speed"]), d["dmg"], "heal", d["color"],
+                      d["size"], d["range"], kind="heal", proc=0, src=self)
+
     def make_bullet(self, run, pos, ang, d, dmg_override=None, extra=False):
         s = self.stats
         dmg = (dmg_override if dmg_override is not None else d["dmg"]) * self.damage_mult()

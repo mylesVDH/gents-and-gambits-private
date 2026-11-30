@@ -16,6 +16,10 @@ WEAPONS = {
                    speed=540, range=1000, ammo=None, size=9, color=(140, 220, 255), bounce=3),
     "pistol": dict(name="Trusty Pistol", dmg=13, delay=0.19, mag=10, reload=0.8, spread=4, pellets=1,
                    speed=900, range=700, ammo=None, size=5, color=(255, 255, 200)),
+    "fieldpistol": dict(name="Field Pistol", dmg=11.7, delay=0.19, mag=10, reload=0.8, spread=4, pellets=1,
+                        speed=900, range=700, ammo=None, size=5, color=(255, 255, 200)),
+    "healgun": dict(name="Heal Gun", dmg=0.03, delay=0.22, mag=12, reload=1.0, spread=0, pellets=1,
+                    speed=900, range=1600, ammo=None, size=7, color=(110, 255, 150), heal=True),
     "sniper": dict(name="Sniper Rifle", dmg=75, delay=0.85, mag=4, reload=1.5, spread=0, pellets=1,
                    speed=2100, range=1400, ammo=None, size=6, color=(255, 255, 255), pierce=3, streak=True),
     "flamer": dict(name="Hair-Spray Flamer", dmg=5.5, delay=0.04, mag=90, reload=1.4, spread=18, pellets=1,
@@ -88,9 +92,10 @@ CHARACTERS = [
          weapon="bubble", special="bubble", cost=40,
          desc="Things just work out. Special: Bubble Shield eats bullets for 3s.",
          stats=dict(luck=1, gold=0.2)),
-    dict(id="david", name="David van Es", title="The Engineer", sprite="Everyoen/David van Es",
-         weapon="pistol", special="turret", cost=60,
-         desc="Builds stuff. Special: deploy a Turret that shoots for 9s.",
+    dict(id="david", name="David van Es", title="The Medic", sprite="Everyoen/David van Es",
+         weapons=["healgun", "fieldpistol"], special="medstation", cost=60,
+         desc="Co-op healer. Heal Gun: long-range shots that home in on teammates. Special: Med Station heals "
+              "everyone near it.",
          stats=dict(regen=0.8, max_hp=10)),
     dict(id="ali", name="Ali Shali", title="The Sharpshooter", sprite="Everyoen/Ali Shali",
          weapon="sniper", special="beam", cost=60,
@@ -106,6 +111,11 @@ CHARACTERS = [
          stats=dict(speed=0.08, dash=1, crit=0.05)),
 ]
 
+def starter_weapon(ch):
+    """The first weapon a character starts with (David starts with two: `weapons`)."""
+    return ch["weapons"][0] if "weapons" in ch else ch["weapon"]
+
+
 SPECIALS = {
     "fan": dict(name="Fan the Hammer", cd=6.0),
     "slam": dict(name="Desk Slam", cd=7.0),
@@ -113,6 +123,7 @@ SPECIALS = {
     "orbital": dict(name="Orbital Strike", cd=8.0),
     "bubble": dict(name="Bubble Shield", cd=11.0),
     "turret": dict(name="Turret", cd=14.0),
+    "medstation": dict(name="Med Station", cd=14.0),
     "beam": dict(name="Piercing Beam", cd=7.0),
     "sunbathe": dict(name="Sunbathe", cd=16.0),
     "grenade": dict(name="Grenade", cd=5.0),

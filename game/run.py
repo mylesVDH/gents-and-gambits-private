@@ -1669,7 +1669,9 @@ class Run(World):
         for b in self.bullets:
             if not b.alive:
                 continue
-            if b.owner == "player":
+            if b.owner == "heal":
+                self.resolve_heal_shot(b)
+            elif b.owner == "player":
                 for e in self.enemies:
                     if not e.active or e.dead or id(e) in b.hit_ids or getattr(e, "invuln", False):
                         continue
@@ -1708,6 +1710,21 @@ class Run(World):
                             p.chill_t = 2.0
                         b.alive = False
                         break
+
+    def resolve_heal_shot(self, b):
+        """A Heal Gun shot touching a teammate: heals dmg x their max HP (through Player.heal, so Famine and Halo
+        apply), or speeds up the revive of a downed one. Enemies and enemy bullets don't touch it."""
+        for p in self.players:
+            if not b.heal_target(p):
+                continue
+            if b.pos.distance_to(p.pos - V(0, 14)) < p.radius + b.size:
+                if p.downed:
+                    p.revive_t += 0.15
+                else:
+                    p.heal(b.dmg * p.max_hp, self)
+                self.fx.ring(p.pos, 50, (120, 255, 150), 0.3)
+                b.die(self)
+                return
 
     def occupied_rooms(self):
         """The group's room first, then any room a player walked into alone."""

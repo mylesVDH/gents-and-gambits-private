@@ -545,7 +545,7 @@ class ResultScene(Scene):
         mine_r = next((r for r in self.results if r["pid"] == s.local_pid), {})
         ch = next((c for c in C.CHARACTERS if c["id"] == mine_r.get("char")), C.CHARACTERS[0])
         fl = C.FLOORS[min(self.floor, len(C.FLOORS) - 1)]
-        app.meta.last_run = dict(char=ch["id"], weapon=C.WEAPONS[ch["weapon"]]["name"], floor=self.floor, sub=self.sub,
+        app.meta.last_run = dict(char=ch["id"], weapon=C.WEAPONS[C.starter_weapon(ch)]["name"], floor=self.floor, sub=self.sub,
                                  floor_name=fl["name"], victory=self.victory, time=int(self.time),
                                  kills=self.stats.get("kills", 0), bosses=self.stats.get("bosses", 0))
         app.meta.save()

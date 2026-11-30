@@ -1069,7 +1069,7 @@ class LobbyScene(MenuScene):
         a = self.app.assets
         m = self.app.meta
         ch = C.CHARACTERS[self.sel]
-        w = C.WEAPONS[ch["weapon"]]
+        w = C.WEAPONS[C.starter_weapon(ch)]
         sp = C.SPECIALS[ch["special"]]
         show = pygame.Rect(left.x, left.y, left.width, left.height - 104 - 16)
         T.box(surf, show)
@@ -1108,7 +1108,7 @@ class LobbyScene(MenuScene):
             vr = T.text(surf, T.body(14, True), T.fit(T.body(14, True), val, tw - lr.width), (lr.right, y), col)
             if label == "Weapon":  # the gun itself, next to its name
                 from .guns import gun_image
-                img = gun_image(ch["weapon"], 56)
+                img = gun_image(C.starter_weapon(ch), 56)
                 surf.blit(img, img.get_rect(midleft=(vr.right + 12, vr.centery)))
             y += 24
         if ch["id"] not in m.unlocked:
@@ -1223,7 +1223,7 @@ class LobbyScene(MenuScene):
             T.text(surf, T.body(12), role, (av.right + 10, av.y + 24), T.MUTED)
             T.text(surf, T.display(15), T.fit(T.display(15), chd["name"], cell.width - 28), (cell.x + 14, cell.y + 72),
                    T.TEXT)
-            T.text(surf, T.body(12), C.WEAPONS[chd["weapon"]]["name"], (cell.x + 14, cell.y + 92), T.MUTED)
+            T.text(surf, T.body(12), C.WEAPONS[C.starter_weapon(chd)]["name"], (cell.x + 14, cell.y + 92), T.MUTED)
             if s.online:
                 if p["pid"] == 0:
                     badge, bg, fg = "HOST", T.GOLD_DIM, T.GOLD
@@ -1293,7 +1293,7 @@ class LobbyScene(MenuScene):
             surf.blit(img, img.get_rect(center=(cell.centerx, cell.y + 38)))
             if locked:
                 T.text(surf, T.display(15), f"{ch['cost']}", (cell.centerx, cell.y + 38), T.VIOLET, "center")
-            label = C.WEAPONS[ch["weapon"]]["name"]
+            label = C.WEAPONS[C.starter_weapon(ch)]["name"]
             T.text(surf, T.body(12), T.fit(T.body(12), label, cw - 8), (cell.centerx, cell.bottom - 12),
                    T.FAINT if locked else T.TEXT_2, "center")
             self.ui.regions.append((cell, lambda i=i: self.pick(i)))
@@ -1307,7 +1307,7 @@ class LobbyScene(MenuScene):
         """Stats & abilities of the hovered character."""
         m = self.app.meta
         ch = C.CHARACTERS[i]
-        w = C.WEAPONS[ch["weapon"]]
+        w = C.WEAPONS[C.starter_weapon(ch)]
         sp = C.SPECIALS[ch["special"]]
         locked = ch["id"] not in m.unlocked
         tw, th = 420, 262

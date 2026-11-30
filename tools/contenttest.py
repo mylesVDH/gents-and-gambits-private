@@ -923,12 +923,133 @@ def quest_board(app):
     return all(res.values())
 
 
+def medic(app):
+    """David the Medic: the Heal Gun's shots home in on teammates and heal them (never hurt, never heal the shooter)."""
+    from game.enemies import Enemy
+    from game.player import REVIVE_TIME
+    res = {}
+
+    def setup(extra=None):
+        random.seed(3)
+        s = Session.solo(app)
+        roster = [dict(pid=0, name="A", char="david", upgrades={}), dict(pid=1, name="B", char="mika", upgrades={})]
+        run = Run(app, roster, 1, {"start_floor": 1}, 0)
+        run.enemies.clear()
+        run.bullets.clear()
+        a, b = run.players
+        a.god = b.god = False
+        a.pos, b.pos = V(600, 500), V(1000, 500)
+        a.aim = 0.0
+        return run, a, b
+
+    def step(run, n=1):
+        for _ in range(n):
+            for bl in run.bullets:
+                if bl.alive:
+                    bl.update(1 / 60, run)
+            run.resolve_bullets()
+            run.bullets = [bl for bl in run.bullets if bl.alive]
+
+    def shoot(run, a, n, gun=0):
+        a.cur = gun
+        for _ in range(n):
+            a.weapon.cool = 0
+            a.weapon.mag_left = a.weapon.mag_size(a)
+            a.weapon.try_fire(a, run, a.aim)
+
+    run, a, b = setup()
+    res["two guns"] = [w.id for w in a.weapons] == ["healgun", "fieldpistol"] and all(w.ammo is None for w in a.weapons)
+    res["special + title"] = a.special == "medstation" and next(
+        c for c in C.CHARACTERS if c["id"] == "david")["title"] == "The Medic"
+    res["lobby weapon"] = C.starter_weapon(next(c for c in C.CHARACTERS if c["id"] == "david")) == "healgun"
+    hg = C.WEAPONS["healgun"]
+    res["healgun values"] = (hg["name"], hg["dmg"], hg["delay"], hg["mag"], hg["reload"], hg["speed"], hg["range"],
+                             hg["size"], hg["color"], hg["heal"]) == (
+        "Heal Gun", 0.03, 0.22, 12, 1.0, 900, 1600, 7, (110, 255, 150), True)
+    # straight at B, with an enemy in the path and A hurt
+    b.hp = b.max_hp * 0.5
+    a.hp = a.max_hp * 0.5
+    en = Enemy(run, "default", V(800, 500), None)
+    run.enemies.append(en)
+    en_hp, a_hp, b_hp = en.hp, a.hp, b.hp
+    for _ in range(10):
+        shoot(run, a, 1)
+        step(run, 70)
+    gain = (b.hp - b_hp) / b.max_hp
+    res["10 shots heal ~30%"] = abs(gain - 0.30) <= 0.031
+    res["enemy untouched"] = en.hp == en_hp
+    res["shooter not healed"] = a.hp == a_hp
+    # off to the side, within the cone: homing reaches
+    run, a, b = setup()
+    b.pos = a.pos + V(300, 200)
+    b.hp = b.max_hp * 0.5
+    h0 = b.hp
+    shoot(run, a, 1)
+    step(run, 90)
+    res["homing reaches side target"] = b.hp > h0
+    # items that change bullets can't make it hurt
+    run, a, b = setup()
+    a.stats["proj"] += 1
+    a.stats["pierce"] += 2
+    a.stats["bounce"] += 2
+    a.stats["homing"] += 1
+    a.items["volcano"] = 1
+    en = Enemy(run, "default", V(800, 500), None)
+    run.enemies.append(en)
+    b.hp = b.max_hp * 0.5
+    shoot(run, a, 3)
+    heal_only = all(bl.owner == "heal" and bl.pierce == 0 and bl.bounce == 0 and not bl.explode for bl in run.bullets)
+    step(run, 90)
+    res["items can't make heal shots hurt"] = heal_only and en.hp == en.max_hp and len(run.bullets) <= 1
+    # downed teammate: revive progress
+    run, a, b = setup()
+    b.downed, b.hp, b.revive_t = True, 0, 0.0
+    for _ in range(5):
+        shoot(run, a, 1)
+        step(run, 70)
+    res["downed: 5 shots = 0.75 s"] = abs(b.revive_t - 0.75) < 1e-6 and b.hp == 0 and REVIVE_TIME > 0.75
+    # picker: ignored
+    run, a, b = setup()
+    b.hp = b.max_hp * 0.5
+    h0 = b.hp
+    b.boon_choice = dict(god="frost", offers=[], opened=0)
+    shoot(run, a, 3)
+    step(run, 120)
+    res["picker: not healed"] = b.hp == h0
+    # solo: fades, no error
+    run, a, b = setup()
+    run.players.remove(b)
+    shoot(run, a, 2)
+    step(run, 200)
+    res["solo: shots fade"] = not run.bullets
+    # famine halves healing through Player.heal
+    run, a, b = setup()
+    b.hp = b.max_hp * 0.5
+    h0 = b.hp
+    class Q:
+        def mod(self, k):
+            return 0.5 if k == "heal" else 1.0
+    run.quests = Q()
+    shoot(run, a, 1)
+    step(run, 70)
+    res["famine halves it"] = abs((b.hp - h0) - 0.5 * 0.03 * b.max_hp) < 0.01
+    # field pistol dps
+    fp, tp = C.WEAPONS["fieldpistol"], C.WEAPONS["pistol"]
+    res["field pistol 88-92% dps"] = 0.88 <= (fp["dmg"] / fp["delay"]) / (tp["dmg"] / tp["delay"]) <= 0.92
+    run, a, b = setup()
+    shoot(run, a, 1, gun=1)
+    res["field pistol hurts"] = run.bullets and run.bullets[0].owner == "player" and run.bullets[0].dmg > 0
+    for k, v in res.items():
+        print(f"  {k:38s} {'OK' if v else 'FAIL'}")
+    return all(res.values())
+
+
 def main():
     app = A.fresh_app("content")
     good = True
     for name, fn in (("actives", actives), ("synergies", synergies), ("daily", daily),
                      ("new content", new_content), ("levels", levels),
-                     ("item sources", sources), ("picker safety", picker_safe), ("quest defs", quest_defs), ("quest progress", quest_progress),
+                     ("item sources", sources), ("picker safety", picker_safe), ("medic", medic), ("quest defs", quest_defs), ("quest progress", quest_progress),
                      ("quest board", quest_board)):
         print(name.upper())
         try:
