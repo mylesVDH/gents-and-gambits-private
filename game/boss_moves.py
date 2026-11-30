@@ -555,40 +555,45 @@ def freeze_field(self, run):
 
 # ======================================================================= ARNOUD VAN BREUKELEN - the director
 def board_meeting(self, run):
-    for w in range(2):
+    for w in range(3):
         for p in targets(run):
-            for i in range(12):
-                pos = p.pos + vec_from_angle(TAU * i / 12, 260)
+            for i in range(16):
+                pos = p.pos + vec_from_angle(TAU * i / 16 + w * 0.2, 240)
                 b = self.shoot_from(pos, 0, 0, size=9, kind="card")
-                b.delay = 0.8
+                b.delay = 0.7
         run.sound.play("slots", pos=self.pos)
-        yield 1.4
+        yield 1.1
 
 
 def memo_storm(self, run):
     t = 0.0
-    while t < 3.0:
-        b = self.shoot(random.uniform(0, TAU), 190, size=8, color=(245, 245, 235))
+    while t < 4.5:
+        b = self.shoot(random.uniform(0, TAU), 215, size=8, color=(245, 245, 235))
         b.spin = random.choice([-1.3, 1.3])
-        t += 0.06
-        yield 0.06
+        t += 0.04
+        yield 0.04
 
 
 def executive_order(self, run):
     quads = [(0, 0), (1, 0), (0, 1), (1, 1)]
     safe = random.randrange(4)
-    for i, (qx, qy) in enumerate(quads):
-        cx = ROOM.left + ROOM.w * (0.25 + 0.5 * qx)
-        cy = ROOM.top + ROOM.h * (0.25 + 0.5 * qy)
-        if i == safe:
-            run.fx.text((cx, cy), "SAFE", (120, 255, 140), 40, 1.8)
-            run.fx.ring((cx, cy), 140, (120, 255, 140), 1.8)
-            continue
-        for dx in (-0.12, 0.12):
-            for dy in (-0.12, 0.12):
-                run.hazards.append(Hazard((cx + ROOM.w * dx, cy + ROOM.h * dy), 120, 0, 0, "enemy", "bomb",
-                                          (255, 70, 70), fuse=1.8, burst=self.dmg * 1.3))
-    yield 2.4
+    for rnd in range(2):  # two orders in a row: the second one moves the safe corner
+        if rnd:
+            safe = random.choice([q for q in range(4) if q != safe])
+        fuse = 1.8 if rnd == 0 else 1.5
+        for i, (qx, qy) in enumerate(quads):
+            cx = ROOM.left + ROOM.w * (0.25 + 0.5 * qx)
+            cy = ROOM.top + ROOM.h * (0.25 + 0.5 * qy)
+            if i == safe:
+                run.fx.text((cx, cy), "SAFE", (120, 255, 140), 40, fuse)
+                run.fx.ring((cx, cy), 140, (120, 255, 140), fuse)
+                continue
+            for dx in (-0.12, 0.12):
+                for dy in (-0.12, 0.12):
+                    run.hazards.append(Hazard((cx + ROOM.w * dx, cy + ROOM.h * dy), 120, 0, 0, "enemy", "bomb",
+                                              (255, 70, 70), fuse=fuse, burst=self.dmg * 1.5))
+        yield fuse + 0.4
+    yield 0.6
 
 
 def hire(self, run):
@@ -598,8 +603,8 @@ def hire(self, run):
     self.state = "windup"
     yield 0.6
     self.state = "idle"
-    for i, eid in enumerate(["streur", "elven", "bluestreur"][:max(0, 6 - alive)]):
-        pos = V(ROOM.left + ROOM.w * (0.3 + 0.2 * i), ROOM.top + 90)
+    for i, eid in enumerate(["streur", "elven", "bluestreur", "streur", "elven"][:max(0, 9 - alive)]):
+        pos = V(ROOM.left + ROOM.w * (0.2 + 0.15 * i), ROOM.top + 90)
         run.enemies.append(Enemy(run, eid, pos, minion=True))
     yield 0.4
 
