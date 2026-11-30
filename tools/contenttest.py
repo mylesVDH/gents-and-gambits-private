@@ -1840,13 +1840,179 @@ def rocket(app):
     return all(res.values())
 
 
+def doors(app):
+    """Sliding doors: offsets, geometry, placement through doors (solo and split co-op), touch, art, netsync, speed."""
+    import json
+    import time
+    import pygame
+    from game import dungeon as D
+    from game import settings as S
+    from game.netsync import floor_msg, ClientWorld
+    res = {}
+    OPPS = {"N": "S", "S": "N", "W": "E", "E": "W"}
+
+    # 1. generated floors: combat rooms slide their doors, everything else stays centred, every layout stays connected
+    n_combat = n_off = 0
+    in_range = centred = connected = True
+    for i in range(40):
+        random.seed(i)
+        fi = 1 + i % 6
+        rooms = D.generate_floor(10, fi, S.room_size_for(fi), S.boss_room_size_for(fi), treasure=True)
+        for r in rooms.values():
+            S.set_room_size(r.size)
+            if r.kind == "combat":
+                for d in r.doors:
+                    f = D.door_frac(r, d)
+                    in_range &= 0.25 <= f <= 0.75
+                    n_combat += 1
+                    n_off += abs(f - 0.5) >= 0.05
+            else:
+                centred &= all(D.door_frac(r, d) == 0.5 for d in r.doors)
+            connected &= D.layout_ok(r.obstacles + r.pits, r.door_off)
+    S.set_room_size(None)
+    res["40 floors: combat doors in [0.25, 0.75]"] = in_range and n_combat > 0
+    res[f"  off-centre doors >= 30% ({n_off}/{n_combat})"] = n_off >= 0.3 * n_combat
+    res["  every other room kind keeps centred doors"] = centred
+    res["  every room passes layout_ok with its own doors"] = connected
+
+    # 2. door_rect follows the offset along its own wall
+    S.set_room_size(S.room_size_for(3))
+    room = D.Room(0, 0, "combat")
+    ok = True
+    for d in "NSWE":
+        base = D.door_rect(d)
+        room.door_off = {d: 0.3}
+        mv = D.door_rect(d, room)
+        if d in "NS":
+            ok &= abs(mv.centerx - (S.ROOM.left + 0.3 * S.ROOM.width)) <= 1 and (mv.y, mv.w, mv.h) == (base.y, base.w, base.h)
+        else:
+            ok &= abs(mv.centery - (S.ROOM.top + 0.3 * S.ROOM.height)) <= 1 and (mv.x, mv.w, mv.h) == (base.x, base.w, base.h)
+        ok &= D.door_rect(d, None) == base and D.door_rect(d, D.Room(1, 1)) == base
+    res["door_rect moves along its wall (N S W E)"] = ok
+    room.door_off = {"N": 0.3}
+    pn, pe, pc = D.door_pos("N", room), D.door_pos("E", room, inset=5), D.door_pos("N")
+    res["door_pos is inset px inside, in front of the door"] = (
+        abs(pn.x - D.door_rect("N", room).centerx) <= 1 and pn.y == S.ROOM.top + 50
+        and pe == V(S.ROOM.right - 5, S.ROOM.centery) and pc.x == S.ROOM.centerx)
+    S.set_room_size(None)
+
+    # 3. solo: through a door lands at the matching door of the next room; the touch test follows the door
+    run, _sc = new_run(app, {"start_floor": 1, "god": True}, seed=11)
+    A = run.room
+    d = next(iter(A.doors))
+    B = run.rooms[tuple(A.doors[d])]
+    A.locked.clear()
+    B.cleared = True
+    A.door_off = {d: 0.3}
+    B.door_off = {OPPS[d]: 0.7}
+    p = run.player
+    with run.in_room(A):
+        p.pos = D.door_pos(d, A, 5)
+        touched = run.door_touched(p, A)
+        p.pos = D.door_pos(d, None, 5)  # the centre of the wall
+        centre = run.door_touched(p, A)
+        p.pos = D.door_pos(d, A, 5)
+    res["door_touched: fires at the moved door, not at the centre"] = touched == d and centre is None
+    run.check_doors()
+    with run.in_room(B):
+        want = D.door_pos(OPPS[d], B)
+        got = V(p.pos)
+    res["solo: arrives at the next room's matching (moved) door"] = run.room is B and (got - want).length() <= 2
+
+    # 4. co-op, split: two players through different doors at once each land at their own room's door
+    random.seed(5)
+    roster = [dict(pid=i, name=f"P{i}", char=C.CHARACTERS[0]["id"], upgrades={}) for i in range(2)]
+    run = Run(app, roster, 1, {"start_floor": 1, "god": True}, 0)
+    for _ in range(40):
+        if len(run.room.doors) >= 2:
+            break
+        run = Run(app, roster, 1, {"start_floor": 1, "god": True}, 0)
+    A = run.room
+    d1, d2 = list(A.doors)[:2]
+    A.locked.clear()
+    ts = {}
+    for dd, f in ((d1, 0.7), (d2, 0.2)):
+        T = run.rooms[tuple(A.doors[dd])]
+        T.cleared, T.kind, T.locked = True, "treasure", set()
+        T.door_off = {OPPS[dd]: f}
+        ts[dd] = T
+    A.door_off = {d1: 0.35, d2: 0.65}
+    p0, p1 = run.players
+    with run.in_room(A):
+        p0.pos, p1.pos = D.door_pos(d1, A, 5), D.door_pos(d2, A, 5)
+    run.check_doors()
+    run.check_doors()
+    good = run.room_of(p0) is ts[d1] and run.room_of(p1) is ts[d2]
+    for p, dd in ((p0, d1), (p1, d2)):
+        with run.in_room(ts[dd]):
+            good &= (V(p.pos) - D.door_pos(OPPS[dd], ts[dd])).length() <= 2
+    res["co-op split: each player lands at their own target door"] = good
+
+    # 5. a locked door draws at its moved rect
+    A = run.rooms[(0, 0)]
+    S.set_room_size(A.size)
+    run.room = A
+    A.cleared, A.door_off = True, {d1: 0.3}
+    A.locked = {d1}
+    surf = pygame.Surface(S.world_size())
+    surf.fill((1, 2, 3))
+    try:
+        run.draw_doors(surf, (0, 0))
+        drawn = surf.get_at(D.door_rect(d1, A).center)[:3] != (1, 2, 3)
+    except Exception:
+        traceback.print_exc()
+        drawn = False
+    res["locked door draws at its moved rect"] = drawn
+
+    # 6. netsync: door_off crosses the wire (JSON), and a row without it still rebuilds with centred doors
+    run.room = run.rooms[(0, 0)]
+    msg = json.loads(json.dumps(floor_msg(run)))
+    cw = ClientWorld(app, 0)
+    cw.apply_floor(msg)
+    same = (all(cw.rooms[k].door_off == r.door_off for k, r in run.rooms.items())
+            and any(r.door_off for r in run.rooms.values()))
+    msg["rooms"] = [row[:11] for row in msg["rooms"]]
+    try:
+        cw.apply_floor(msg)
+        legacy = all(D.door_frac(r, dd) == 0.5 for r in cw.rooms.values() for dd in r.doors)
+    except Exception:
+        traceback.print_exc()
+        legacy = False
+    res["netsync: floor message keeps door_off"] = same
+    res["netsync: a row without door_off rebuilds centred"] = legacy
+
+    # 7. speed: sliding doors cost at most 1.5x a floor's generation time
+    def gen_time(offsets):
+        best = 9e9
+        for _rep in range(2):
+            t0 = time.perf_counter()
+            for i in range(10):
+                random.seed(100 + i)
+                fi = 1 + i % 6
+                D.generate_floor(10, fi, S.room_size_for(fi), S.boss_room_size_for(fi), door_offsets=offsets)
+            best = min(best, time.perf_counter() - t0)
+        return best / 10
+    base, slid = gen_time(False), gen_time(True)
+    S.set_room_size(None)
+    print(f"  floor generation: centred {base * 1000:.1f} ms, sliding {slid * 1000:.1f} ms ({slid / base:.2f}x)")
+    res["generation <= 1.5x the centred time"] = slid <= 1.5 * base
+    random.seed(7)
+    rooms = D.generate_floor(10, 2, S.room_size_for(2), S.boss_room_size_for(2), door_offsets=False)
+    S.set_room_size(None)
+    res["door_offsets=False keeps every door centred"] = all(not r.door_off for r in rooms.values())
+
+    for k, v in res.items():
+        print(f"  {k:55s} {'OK' if v else 'FAIL'}")
+    return all(res.values())
+
+
 def main():
     app = A.fresh_app("content")
     good = True
     for name, fn in (("actives", actives), ("synergies", synergies), ("daily", daily),
                      ("new content", new_content), ("levels", levels),
                      ("item sources", sources), ("picker safety", picker_safe), ("medic", medic), ("melee", melee), ("shots", shots), ("rocket", rocket), ("quest defs", quest_defs), ("quest progress", quest_progress),
-                     ("quest board", quest_board)):
+                     ("quest board", quest_board), ("doors", doors)):
         print(name.upper())
         try:
             r = fn(app)

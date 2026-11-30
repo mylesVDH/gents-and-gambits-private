@@ -193,7 +193,7 @@ class World:
         room = self.room
         open_ = room.cleared
         for d, target in room.doors.items():
-            r = door_rect(d).move(off)
+            r = door_rect(d, room).move(off)
             tr = self.rooms.get(tuple(target))
             if tr is None:
                 continue

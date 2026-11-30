@@ -159,7 +159,7 @@ def progress(char, seed, minutes, meta):
             run._room_ref, run._room_t = run.room, run.time
         elif run.time - run._room_t > 90 and run.room.cleared and run.room.doors and                 getattr(run, "_nudges", 0) < 20:  # the bot's pathing got stuck in a cleared room: walk it out
             run._nudges = getattr(run, "_nudges", 0) + 1
-            run.player.pos = bot.door_point(random.choice(list(run.room.doors)))
+            run.player.pos = bot.door_point(random.choice(list(run.room.doors)), run.room)
             run._room_t = run.time
         elif run.time - run._room_t > 300:  # a room this long is a stuck bot or a stuck room: say which
             r = run.room

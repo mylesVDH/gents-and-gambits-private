@@ -97,9 +97,10 @@ class Bot:
         d = self._nav.dir(p.pos)
         return d if d is not None else goal - p.pos
 
-    def door_point(self, d):
-        return {"N": V(ROOM.centerx, ROOM.top + 5), "S": V(ROOM.centerx, ROOM.bottom - 5),
-                "W": V(ROOM.left + 5, ROOM.centery), "E": V(ROOM.right - 5, ROOM.centery)}[d]
+    def door_point(self, d, room=None):
+        """Just inside the door on side d of room (the current ROOM size; room None = a centred door)."""
+        from game.dungeon import door_pos
+        return V(door_pos(d, room, 5))
 
     def choose_door(self, w):
         room = w.room
@@ -286,7 +287,7 @@ class Bot:
                         self.waypoint_hit = True
                     move = self.nav(w, p, V(ROOM.center))
                 else:
-                    move = self.nav(w, p, self.door_point(self.goal_door))
+                    move = self.nav(w, p, self.door_point(self.goal_door, w.room))
         if move.length_squared() > 0:
             move = move.normalize()
         if p.pos.distance_to(self.last_pos) < 0.5 and move.length_squared() > 0:

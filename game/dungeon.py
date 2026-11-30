@@ -22,6 +22,7 @@ class Room:
         self.reward = None
         self.god = None
         self.doors = {}  # dir -> (gx, gy)
+        self.door_off = {}  # dir -> fraction along that wall (0.5 = centred); missing = centred. Combat rooms only.
         self.locked = set()  # dirs locked with a key
         self.obstacles = []     # everything solid: walls (room shape) + furniture; blocks walking AND bullets
         self.walls = []         # the part of obstacles that shapes the room (drawn as wall)
@@ -46,15 +47,39 @@ class Room:
         return self.obstacles + self.pits
 
 
-def door_rect(d):
-    cx, cy = ROOM.centerx, ROOM.centery
+def door_frac(room, d):
+    """Where the door on side d sits along its wall (0.5 = the middle)."""
+    return room.door_off.get(d, 0.5) if room is not None else 0.5
+
+
+def _door_c(d, f):
+    """The door's coordinate along its wall (x for N / S, y for W / E) at the current ROOM size."""
+    if d in "NS":
+        return ROOM.centerx if f == 0.5 else int(round(ROOM.left + f * ROOM.width))
+    return ROOM.centery if f == 0.5 else int(round(ROOM.top + f * ROOM.height))
+
+
+def door_rect(d, room=None):
+    c = _door_c(d, door_frac(room, d))
     if d == "N":
-        return pygame.Rect(cx - DOOR_W // 2, ROOM_OUTER.top, DOOR_W, WALL)
+        return pygame.Rect(c - DOOR_W // 2, ROOM_OUTER.top, DOOR_W, WALL)
     if d == "S":
-        return pygame.Rect(cx - DOOR_W // 2, ROOM.bottom, DOOR_W, WALL)
+        return pygame.Rect(c - DOOR_W // 2, ROOM.bottom, DOOR_W, WALL)
     if d == "W":
-        return pygame.Rect(ROOM_OUTER.left, cy - DOOR_W // 2, WALL, DOOR_W)
-    return pygame.Rect(ROOM.right, cy - DOOR_W // 2, WALL, DOOR_W)
+        return pygame.Rect(ROOM_OUTER.left, c - DOOR_W // 2, WALL, DOOR_W)
+    return pygame.Rect(ROOM.right, c - DOOR_W // 2, WALL, DOOR_W)
+
+
+def door_pos(d, room=None, inset=50):
+    """The spot `inset` px inside the room, in front of the door on side d (where players are put)."""
+    c = _door_c(d, door_frac(room, d))
+    if d == "N":
+        return pygame.math.Vector2(c, ROOM.top + inset)
+    if d == "S":
+        return pygame.math.Vector2(c, ROOM.bottom - inset)
+    if d == "W":
+        return pygame.math.Vector2(ROOM.left + inset, c)
+    return pygame.math.Vector2(ROOM.right - inset, c)
 
 
 def make_obstacles(kind):
@@ -215,8 +240,9 @@ class DistanceField:
         return d.normalize() if d.length_squared() > 1e-6 else None
 
 
-def layout_ok(obs):
-    """Every door is reachable from every other and there is no walled-off pocket enemies could spawn in."""
+def layout_ok(obs, offs=None):
+    """Every door is reachable from every other and there is no walled-off pocket enemies could spawn in.
+    offs: where the doors sit along their walls (like Room.door_off); None = centred."""
     step, pad = 20, 22
     cols, rows = ROOM.width // step, ROOM.height // step
 
@@ -233,7 +259,15 @@ def layout_ok(obs):
             for cy in range(y0, y1):
                 grid[cy][x0:x1] = blocked
     total = sum(map(sum, grid))
-    starts = [(cols // 2, 2), (cols // 2, rows - 3), (2, rows // 2), (cols - 3, rows // 2)]
+    if offs:
+        def cell(d, n):
+            f = offs.get(d, 0.5)
+            return n // 2 if f == 0.5 else min(n - 1, max(0, int(f * n)))
+        cx_n, cx_s, cy_w, cy_e = cell("N", cols), cell("S", cols), cell("W", rows), cell("E", rows)
+    else:
+        cx_n = cx_s = cols // 2
+        cy_w = cy_e = rows // 2
+    starts = [(cx_n, 2), (cx_s, rows - 3), (2, cy_w), (cols - 3, cy_e)]
     if not all(grid[cy][cx] for cx, cy in starts):
         return False
     seen = {starts[0]}
@@ -248,12 +282,13 @@ def layout_ok(obs):
     return all(s in seen for s in starts) and len(seen) >= total * 0.97
 
 
-def random_layout():
+def random_layout(offs=None):
     for _ in range(12):
         obs = make_obstacles(random.choice(LAYOUTS))
-        if layout_ok(obs):
+        if layout_ok(obs, offs):
             return obs
-    return make_obstacles(1)
+    obs = make_obstacles(1)
+    return obs if layout_ok(obs, offs) else []
 
 
 # --------------------------------------------------------------- room shapes (walls fill part of the room)
@@ -261,34 +296,51 @@ SHAPES = ["normal"] * 4 + ["small", "small", "hall", "tall", "plus", "lcorner", 
 _CW = 80  # half-width of the corridor kept open to every door
 
 
-def _band_h(y0, y1):
-    """A horizontal wall band with the N/S door corridor cut out."""
-    cx = ROOM.centerx
-    return [pygame.Rect(ROOM.left, y0, cx - _CW - ROOM.left, y1 - y0),
-            pygame.Rect(cx + _CW, y0, ROOM.right - cx - _CW, y1 - y0)]
+def _band_h(y0, y1, x=None):
+    """A horizontal wall band with the N/S door corridor cut out (at x; None = the middle)."""
+    cx = ROOM.centerx if x is None else x
+    bands = [pygame.Rect(ROOM.left, y0, cx - _CW - ROOM.left, y1 - y0),
+             pygame.Rect(cx + _CW, y0, ROOM.right - cx - _CW, y1 - y0)]
+    return [b for b in bands if b.w > 0 and b.h > 0]
 
 
-def _band_v(x0, x1, y0=None, y1=None):
-    """A vertical wall band with the W/E door corridor cut out."""
-    cy = ROOM.centery
+def _band_v(x0, x1, y0=None, y1=None, y=None):
+    """A vertical wall band with the W/E door corridor cut out (at y; None = the middle)."""
+    cy = ROOM.centery if y is None else y
     y0 = ROOM.top if y0 is None else y0
     y1 = ROOM.bottom if y1 is None else y1
-    return [pygame.Rect(x0, y0, x1 - x0, cy - _CW - y0), pygame.Rect(x0, cy + _CW, x1 - x0, y1 - cy - _CW)]
+    bands = [pygame.Rect(x0, y0, x1 - x0, cy - _CW - y0), pygame.Rect(x0, cy + _CW, x1 - x0, y1 - cy - _CW)]
+    return [b for b in bands if b.w > 0 and b.h > 0]
 
 
-def shape_walls(shape):
+def roll_door_offs():
+    """A fraction along each wall for every door of a combat room: uniform in [0.25, 0.75], kept so the door's
+    corridor stays at least 40 px inside the room's corners (uses the current ROOM size)."""
+    offs = {}
+    for d in "NSWE":
+        n = ROOM.width if d in "NS" else ROOM.height
+        lo = max(0.25, math.ceil((_CW + 40) / n * 100) / 100)
+        hi = min(0.75, math.floor((1 - (_CW + 40) / n) * 100) / 100)
+        offs[d] = round(random.uniform(lo, hi), 2) if hi > lo else 0.5
+    return offs
+
+
+def shape_walls(shape, offs=None):
+    """The walls of a room shape; every door corridor is cut at the door's position (offs like Room.door_off)."""
     L, T, R, B = ROOM.left, ROOM.top, ROOM.right, ROOM.bottom
     cx, cy = ROOM.centerx, ROOM.centery
+    dx = {d: _door_c(d, (offs or {}).get(d, 0.5)) for d in "NSWE"}  # N / S: x of the door, W / E: y of the door
     if shape == "small":  # a smaller room in the middle
         inner = ROOM.inflate(-random.choice([300, 380, 440]), -random.choice([150, 190]))
-        return (_band_h(T, inner.top) + _band_h(inner.bottom, B) + _band_v(L, inner.left, inner.top, inner.bottom)
-                + _band_v(inner.right, R, inner.top, inner.bottom))
+        return (_band_h(T, inner.top, dx["N"]) + _band_h(inner.bottom, B, dx["S"])
+                + _band_v(L, inner.left, inner.top, inner.bottom, dx["W"])
+                + _band_v(inner.right, R, inner.top, inner.bottom, dx["E"]))
     if shape == "hall":  # a long, low hall
         half = random.choice([130, 150])
-        return _band_h(T, cy - half) + _band_h(cy + half, B)
+        return _band_h(T, cy - half, dx["N"]) + _band_h(cy + half, B, dx["S"])
     if shape == "tall":  # a narrow, tall hall
         half = random.choice([260, 320])
-        return _band_v(L, cx - half) + _band_v(cx + half, R)
+        return _band_v(L, cx - half, y=dx["W"]) + _band_v(cx + half, R, y=dx["E"])
     if shape == "plus":  # the corners are walled off
         w, h = int(ROOM.width * 0.3), int(ROOM.height * 0.3)
         return [pygame.Rect(L, T, w, h), pygame.Rect(R - w, T, w, h), pygame.Rect(L, B - h, w, h),
@@ -338,22 +390,25 @@ def random_pits():
     return pits
 
 
-def build_room(r, shaped=True, pits=True):
-    """A combat room's geometry: a shape (walls), furniture and maybe pits - all doors stay connected."""
+def build_room(r, shaped=True, pits=True, offs=None):
+    """A combat room's geometry: a shape (walls), furniture and maybe pits - all doors (at offs, like
+    Room.door_off; None = centred) stay connected. False when no shape worked and the plain fallback was used."""
     for _ in range(16):
         shape = random.choice(SHAPES) if shaped else "normal"
-        walls = shape_walls(shape)
-        furn = [o for o in random_layout() if not any(o.inflate(50, 50).colliderect(w) for w in walls)]
+        walls = shape_walls(shape, offs)
+        furn = [o for o in random_layout(offs) if not any(o.inflate(50, 50).colliderect(w) for w in walls)]
         holes = random_pits() if (pits and random.random() < 0.45) else []
         holes = [p for p in holes if not any(p.inflate(40, 40).colliderect(x) for x in walls + furn)]
-        if layout_ok(walls + furn + holes):
+        if layout_ok(walls + furn + holes, offs):
             r.shape, r.walls, r.obstacles, r.pits = shape, walls, walls + furn, holes
-            return
-    r.shape, r.walls, r.obstacles, r.pits = "normal", [], random_layout(), []
+            return True
+    r.shape, r.walls, r.obstacles, r.pits = "normal", [], random_layout(offs), []
+    return False
 
 
-def generate_floor(n_rooms, floor_index, size=None, boss_size=None, treasure=True):
-    """size: every room's size on this floor (boss_size for its boss room); geometry is built at that size."""
+def generate_floor(n_rooms, floor_index, size=None, boss_size=None, treasure=True, door_offsets=True):
+    """size: every room's size on this floor (boss_size for its boss room); geometry is built at that size.
+    door_offsets: combat rooms get doors that sit anywhere along their wall (False: all centred)."""
     for _attempt in range(300):
         cells = {(0, 0)}
         order = [(0, 0)]
@@ -428,7 +483,17 @@ def generate_floor(n_rooms, floor_index, size=None, boss_size=None, treasure=Tru
     for r in combat:
         r.reward = random.choices(names, weights)[0]
         set_room_size(r.size)
-        build_room(r)
+        r.door_off = {}
+        if door_offsets:  # a shape that can't be built round the rolled doors: roll the doors again, then centre them
+            for _try in range(3):
+                offs = roll_door_offs()
+                if build_room(r, offs=offs):
+                    r.door_off = offs
+                    break
+            else:
+                build_room(r)
+        else:
+            build_room(r)
     for r in rooms.values():
         if r.kind == "challenge":
             set_room_size(r.size)

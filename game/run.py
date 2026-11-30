@@ -8,7 +8,7 @@ from .entities import (Bullet, Pickup, Hazard, Pedestal, Chest, Shrine, Portal, 
                        random_item, roll_rarity)
 from .enemies import Enemy, Boss
 from .player import Player, Weapon, REVIVE_TIME, SCRAP_MAX
-from .dungeon import generate_floor, OPP
+from .dungeon import generate_floor, OPP, door_pos, door_rect
 from .fx import FX
 from .world import World
 from . import content as C
@@ -459,9 +459,7 @@ class Run(World):
             p.room = None if target is self.main_room else target
         with self.in_room(target):
             entry = OPP[d]
-            pos = {"N": V(ROOM.centerx, ROOM.top + 50), "S": V(ROOM.centerx, ROOM.bottom - 50),
-                   "W": V(ROOM.left + 50, ROOM.centery), "E": V(ROOM.right - 50, ROOM.centery)}[entry]
-            p.pos, p.vel, p.dash_t = V(pos), V(), 0
+            p.pos, p.vel, p.dash_t = V(door_pos(entry, target)), V(), 0
             if not target.visited:
                 target.visited = True
                 if not hasattr(target, "group_claims"):
@@ -493,14 +491,7 @@ class Run(World):
                 p.heal((6 if p.has_syn("packed_lunch") else 3) * p.stacks["thermos"], self)
         if came_from is not None:
             d = OPP[came_from]
-            if d == "N":
-                self.place_players(V(ROOM.centerx, ROOM.top + 50))
-            elif d == "S":
-                self.place_players(V(ROOM.centerx, ROOM.bottom - 50))
-            elif d == "W":
-                self.place_players(V(ROOM.left + 50, ROOM.centery), V(0, 1))
-            else:
-                self.place_players(V(ROOM.right - 50, ROOM.centery), V(0, 1))
+            self.place_players(V(door_pos(d, room)), V(1, 0) if d in "NS" else V(0, 1))
         if first:
             self.populate(room)
         if not room.cleared and not room.started:
@@ -1808,14 +1799,15 @@ class Run(World):
     def door_touched(self, p, room):
         r = p.radius + 3
         for d in room.doors:
+            c = door_rect(d, room).center  # the door can sit anywhere along its wall
             if d == "N":
-                inside = abs(p.pos.x - ROOM.centerx) < 45 and p.pos.y - r <= ROOM.top + 1
+                inside = abs(p.pos.x - c[0]) < 45 and p.pos.y - r <= ROOM.top + 1
             elif d == "S":
-                inside = abs(p.pos.x - ROOM.centerx) < 45 and p.pos.y + r >= ROOM.bottom - 1
+                inside = abs(p.pos.x - c[0]) < 45 and p.pos.y + r >= ROOM.bottom - 1
             elif d == "W":
-                inside = abs(p.pos.y - ROOM.centery) < 45 and p.pos.x - r <= ROOM.left + 1
+                inside = abs(p.pos.y - c[1]) < 45 and p.pos.x - r <= ROOM.left + 1
             else:
-                inside = abs(p.pos.y - ROOM.centery) < 45 and p.pos.x + r >= ROOM.right - 1
+                inside = abs(p.pos.y - c[1]) < 45 and p.pos.x + r >= ROOM.right - 1
             if inside:
                 return d
         return None

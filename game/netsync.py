@@ -32,7 +32,8 @@ def floor_msg(run):
         rooms.append([gx, gy, r.kind, r.reward, r.god, {d: list(t) for d, t in r.doors.items()},
                       "".join(sorted(r.locked)), [[o.x, o.y, o.w, o.h] for o in r.obstacles],
                       [[o.x, o.y, o.w, o.h] for o in getattr(r, "walls", [])],
-                      [[o.x, o.y, o.w, o.h] for o in getattr(r, "pits", [])], list(getattr(r, "size", ()))])
+                      [[o.x, o.y, o.w, o.h] for o in getattr(r, "pits", [])], list(getattr(r, "size", ())),
+                      dict(getattr(r, "door_off", {}))])
     return {"t": "floor", "fl": run.floor_idx, "lp": run.loop, "sb": run.sub, "rooms": rooms}
 
 
@@ -249,6 +250,8 @@ class ClientWorld(World):
                 r.pits = [pygame.Rect(*o) for o in row[9]]
             if len(row) > 10 and row[10]:
                 r.size = tuple(row[10])
+            if len(row) > 11 and isinstance(row[11], dict):  # where the doors sit (older hosts don't send it)
+                r.door_off = {d: float(f) for d, f in row[11].items() if d in "NSWE"}
             self.rooms[(gx, gy)] = r
         self.room = self.rooms.get((0, 0)) or next(iter(self.rooms.values()))
         self.floor_sig = [self.floor_idx, self.loop, len(self.rooms), self.sub]
