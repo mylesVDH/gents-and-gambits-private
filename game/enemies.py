@@ -983,7 +983,8 @@ class Boss(Enemy):
         from .boss_moves import STATIC
         if self.phase >= 2 and getattr(self, "gen2", None) is None and not run.options.get("boss_attack") \
                 and random.random() < (self.stack_p3() if self.phase >= 3 else 0.25):
-            extra = [a for a in self.attacks if a != atk and a in STATIC]
+            # (never the weak-stage trigger: as the second attack its ending would cut the first one short)
+            extra = [a for a in self.attacks if a != atk and a in STATIC and a != self.weak_trigger]
             if extra:
                 self.gen2_atk = random.choice(extra)
                 self.gen2 = getattr(self, "atk_" + self.gen2_atk)(run)
@@ -1012,6 +1013,10 @@ class Boss(Enemy):
             self.name = p2["name"]
             self.sprite = p2["sprite"]
             self.attacks = list(p2["attacks"])
+            # its weak stage follows the new attack list (a phase-2 entry may name its own trigger)
+            w = p2.get("weak") or self.bd.get("weak") or {}
+            self.weak_trigger = w.get("trigger") if w.get("trigger") in self.attacks else None
+            self.since_weak = 0
         if ph == 2:
             run.banner(self.name.upper(), "phase two")
         elif self.final:

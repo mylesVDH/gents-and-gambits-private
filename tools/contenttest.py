@@ -2795,6 +2795,45 @@ def boss_weak_triggers(app):
         onsets[ph] = n
     res[f"ali: weak exactly once per phase {onsets}"] = all(v == 1 for v in onsets.values())
     run.enemies = []
+    # Maikel turns into Maikel-Blaas in phase 2: the weak trigger follows the new attack list and still comes
+    # within 3 picks
+    b = fresh("maikel")
+    st["run"].options.pop("boss_attack", None)
+    b.enter_phase(2, st["run"])
+    trig2 = b.weak_trigger
+    random.seed(11)
+    picks = [b.pick_attack(st["run"]) for _ in range(3)]
+    res[f"maikel phase 2: trigger {trig2} is in its attacks and comes within 3 picks"] = (
+        trig2 is not None and trig2 in b.attacks and trig2 in picks)
+    # ... and a phase-2 entry that names its own trigger gets it (and the count starts over)
+    p2 = C.BOSSES["maikel"]["phase2"]
+    p2["weak"] = dict(trigger="cross_lasers", secs=4, word="FROZEN!")
+    try:
+        b = fresh("maikel")
+        b.since_weak = 5
+        b.enter_phase(2, st["run"])
+        res["maikel phase 2: its own weak entry is used, count reset"] = (
+            b.weak_trigger == "cross_lasers" and b.since_weak == 0)
+    finally:
+        p2.pop("weak", None)
+    # the stacked second attack (gen2) is never the weak trigger: its ending would cut the first attack short
+    from game.boss_moves import STATIC
+    stacked, as_trig = 0, []
+    for bid, bd in C.BOSSES.items():
+        trig = bd["weak"]["trigger"]
+        b = fresh(bid)
+        b.phase = 3
+        first = [a for a in b.attacks if a != trig]
+        for i in range(200):
+            random.seed(1000 + i)
+            b.gen = b.gen2 = None
+            b.start_attack(first[i % len(first)], st["run"])
+            if b.gen2 is not None:
+                stacked += 1
+                if b.gen2_atk == trig:
+                    as_trig.append(bid)
+        b.gen = b.gen2 = None
+    res[f"phase 3: the stacked attack is never the trigger ({stacked} stacks)"] = stacked > 0 and not as_trig
     res["no trigger failures"] = not bad
     for k in bad:
         print("  FAIL", k)
