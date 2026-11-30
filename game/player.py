@@ -448,6 +448,7 @@ class Player:
                    explode=explode, crit=crit, burn=burn, chill=chill, chain=d.get("chain", 0),
                    streak=d.get("streak", False), fade=d.get("fade", False),
                    knock=180 if self.slots["attack"] == "bw_attack" else 0, proc=proc, src=self)
+        b.look = d.get("look")
         if volcano:
             b.explode_mult = 0.25 * proc ** 0.5  # Volcano Project: a small pop for crowds, not a second bullet
         if d.get("rev"):

@@ -1539,12 +1539,108 @@ def melee(app):
     return all(res.values())
 
 
+def shots(app):
+    """Every gun has its own player-shot look: set by make_bullet, cached, synced to co-op clients."""
+    import time
+    import pygame
+    from game import shots as S
+    from game import entities
+    from game import netsync as ns
+    from game.entities import Bullet
+    res = {}
+    gun_ids = [w for w in C.WEAPONS if w not in ("healgun", "blade")]
+    res["22 looks, every gun has one"] = len(S.LOOKS) == 22 and all(C.WEAPONS[w].get("look") in S.LOOKS for w in gun_ids)
+    res["fieldpistol looks like the pistol"] = C.WEAPONS["fieldpistol"]["look"] == "pistol"
+    res["heal gun and blade have none"] = not C.WEAPONS["healgun"].get("look") and not C.WEAPONS["blade"].get("look")
+    run, me, e = fresh_fight(app)
+    b = me.make_bullet(run, me.pos, 0.0, C.WEAPONS["shotgun"])
+    res["make_bullet sets the look"] = b.look == "shotgun"
+    bx = me.make_bullet(run, me.pos, 0.0, C.WEAPONS["shotgun"], extra=True)
+    res["extra projectile keeps the look"] = bx.look == "shotgun"
+    bi = me.bullet(me.pos, 0.0, 500, 5, (255, 0, 0), 5, 300)
+    res["item shot has no look"] = bi.look is None
+    ok = True
+    for lk in S.LOOKS:
+        im = S.shot_image(lk, 6, 0.3, (255, 200, 100))
+        ok &= im.get_width() > 0 and im.get_height() > 0 and S.shot_image(lk, 6, 0.3, (255, 200, 100)) is im
+    res["shot_image: every look drawn and cached"] = ok
+    # warm up, then steady state: no new surfaces, and fast
+    real_ticks = pygame.time.get_ticks
+    pygame.time.get_ticks = lambda: 5000
+    try:
+        rnd = random.Random(3)
+        scr = pygame.Surface((1280, 720))
+        bl = []
+        for i in range(600):
+            bb = Bullet((rnd.uniform(0, 1280), rnd.uniform(0, 720)), V(1, 0).rotate(rnd.uniform(0, 360)) * 500, 1,
+                        "player", (255, 200, 100), rnd.randint(4, 9))
+            bb.look = S.LOOKS[i % len(S.LOOKS)]
+            bb.range, bb.max_range = rnd.uniform(0, 300), 300
+            bl.append(bb)
+        sizes, t0 = {}, 0.0
+        for f in range(30):
+            if f == 5:
+                t0 = time.perf_counter()
+            for bb in bl:
+                bb.draw(scr, (0, 0))
+            sizes[f] = S.cache_size()
+        dt = time.perf_counter() - t0
+    finally:
+        pygame.time.get_ticks = real_ticks
+    print(f"   cache {sizes[4]} -> {sizes[29]} entries; 25 frames of 600 shots: {dt:.2f}s")
+    res["cache steady after warm-up"] = sizes[4] == sizes[29]
+    res["600 shots x 25 frames under 3 s"] = dt < 3.0
+    # co-op: the look travels in the snapshot; a legacy / unknown record still rebuilds and draws
+    run, me, e = fresh_fight(app)
+    run.bullets.append(me.make_bullet(run, me.pos, 0.0, C.WEAPONS["shotgun"]))
+    run.bullets.append(Bullet(me.pos, V(100, 0), 1, "enemy", (255, 0, 0), 6))
+    snap = ns.common_snapshot(run, [])
+    scr = pygame.Surface((400, 300))
+
+    def rebuild(sn):
+        cw = ns.ClientWorld(app, 0)
+        cw.floor_sig = sn.get("fs")
+        cw.apply_snap(dict(sn))
+        for cb in cw.bullets:
+            cb.draw(scr, (0, 0))
+        return cw.bullets
+
+    got = rebuild(snap)
+    res["client: shotgun look arrives"] = [g.look for g in got if g.owner == "player"] == ["shotgun"]
+    res["client: enemy bullet has none"] = [g.look for g in got if g.owner == "enemy"] == [None]
+    bad = dict(snap)
+    bad["bu"] = list(snap["bu"])
+    bad["bu"][9] = 99
+    res["client: unknown look code -> none"] = all(g.look is None for g in rebuild(bad))
+    old = dict(snap)
+    old["bu"] = [v for i, v in enumerate(snap["bu"]) if i % 10 != 9]
+    res["client: 9-int legacy record"] = len(old["bu"]) % 9 == 0 and all(g.look is None for g in rebuild(old))         and len(rebuild(old)) == 2
+    # enemy bullets never use the player look, with high contrast on or off
+    calls = []
+    real = S.draw_shot
+    S.draw_shot = lambda *a, **k: calls.append(1)
+    old_c = entities.CONTRAST
+    try:
+        for cv in (False, True):
+            entities.CONTRAST = cv
+            eb = Bullet((50, 50), V(1, 0), 1, "enemy", (255, 0, 0), 6)
+            eb.look = "shotgun"
+            eb.draw(scr, (0, 0))
+    finally:
+        S.draw_shot = real
+        entities.CONTRAST = old_c
+    res["enemy bullets skip draw_shot"] = not calls
+    for k, v in res.items():
+        print(f"  {k:38s} {'OK' if v else 'FAIL'}")
+    return all(res.values())
+
+
 def main():
     app = A.fresh_app("content")
     good = True
     for name, fn in (("actives", actives), ("synergies", synergies), ("daily", daily),
                      ("new content", new_content), ("levels", levels),
-                     ("item sources", sources), ("picker safety", picker_safe), ("medic", medic), ("melee", melee), ("quest defs", quest_defs), ("quest progress", quest_progress),
+                     ("item sources", sources), ("picker safety", picker_safe), ("medic", medic), ("melee", melee), ("shots", shots), ("quest defs", quest_defs), ("quest progress", quest_progress),
                      ("quest board", quest_board)):
         print(name.upper())
         try:

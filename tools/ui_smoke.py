@@ -134,6 +134,22 @@ assert run.floor_def["name"] == "The Void", run.floor_def["name"]
 for _ in range(40):
     step()
 shot("void_start")
+# every player-shot look, one bullet each, in the room
+from game import shots as _shots  # noqa: E402
+from game.entities import Bullet as _Bullet  # noqa: E402
+from game.util import V as _V  # noqa: E402
+run.bullets.clear()
+for i, lk in enumerate(_shots.LOOKS):
+    d = C.WEAPONS.get(lk) or C.WEAPONS["pistol"]
+    bx = _Bullet(run.player.pos + _V(-250 + (i % 6) * 100, -130 + (i // 6) * 85), _V(6, 0).rotate(-14), 1, "player",
+                 d["color"], d["size"], 800)
+    bx.look, bx.max_range, bx.range = lk, 800, 560
+    run.bullets.append(bx)
+for _ in range(200):  # until the floor banner is gone
+    step()
+shot("shots_all")
+assert all(bx.look in _shots.LOOKS for bx in run.bullets)
+run.bullets.clear()
 # chat: enter, type, enter
 step(ev_key(pygame.K_RETURN))
 assert app.scene.session.chat.typing

@@ -62,6 +62,9 @@ WEAPONS = {
     "curveball": dict(name="Curveball Pitcher", dmg=10, delay=0.2, mag=16, reload=1.1, spread=0, pellets=2,
                       speed=760, range=1100, ammo=300, size=7, color=(255, 140, 140), curve=0.35),
 }
+for _wid, _d in WEAPONS.items():  # which player-shot look (game/shots.py) a gun's bullets get
+    if _wid not in ("healgun", "blade"):
+        _d.setdefault("look", "pistol" if _wid == "fieldpistol" else _wid)
 FOUND_WEAPONS = ["minigun", "rocket", "railgun", "crossbow", "ricochet", "triple", "starcannon",
                  "zapper", "golden", "frostgun", "shotgun", "smg", "laser", "bubble", "sniper", "flamer",
                  "beehive", "boomerang", "paperplane", "curveball"]

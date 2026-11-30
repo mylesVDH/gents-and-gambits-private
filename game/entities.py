@@ -26,6 +26,7 @@ class Bullet:
     split = 0      # enemy bullets: shrapnel count when it dies
     lob = None     # [from, to, t, T, arc]: lobbed projectile, lands at "to"
     haz = None     # (radius, dps, life, kind, color): hazard left where a lob lands
+    look = None    # player shots: which gun's look to draw (game/shots.py); None = the plain round shot
 
     def __init__(self, pos, vel, dmg, owner, color, size=6, rng=800, pierce=0, bounce=0, homing=0.0,
                  explode=0, crit=False, burn=0, chill=0, chain=0, proc=1.0, streak=False, fade=False,
@@ -207,6 +208,10 @@ class Bullet:
             pygame.draw.line(surf, WHITE, (c[0], c[1] - k), (c[0], c[1] + k), 2)
             return
         if self.owner == "player":
+            if self.look:
+                from . import shots
+                shots.draw_shot(surf, self, x, y)
+                return
             if self.streak and self.vel.length_squared() > 1:
                 tail = self.pos - self.vel.normalize() * min(42, self.max_range - self.range)
                 pygame.draw.line(surf, self.color, (tail.x + off[0], tail.y + off[1]), (x, y), self.size)

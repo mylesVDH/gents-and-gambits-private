@@ -11,6 +11,7 @@ from .enemies import Enemy, resistance
 from .entities import Bullet, Pickup, Hazard, Beam, Turret, Decoy, MedStation, INTERACTABLE_CLASSES
 from . import celestial as _celestial  # noqa: F401  (registers the Pylon interactable)
 from . import content as C
+from . import shots
 
 KIND_CODE = {None: 0, "coin": 1, "card": 2, "rain": 3, "note": 4, "petal": 5, "shard": 6, "heal": 7}
 CODE_KIND = {v: k for k, v in KIND_CODE.items()}
@@ -79,7 +80,7 @@ def common_snapshot(run, events):
             continue
         flags = (b.owner == "player") * 1 | bool(b.streak) * 2 | bool(b.fade) * 4
         bu.extend([r(b.pos.x), r(b.pos.y), r(b.vel.x), r(b.vel.y), int(b.size), ci(b.color), flags,
-                   KIND_CODE.get(b.kind, 0), r(100 * max(0, b.range) / max(1, b.max_range))])
+                   KIND_CODE.get(b.kind, 0), r(100 * max(0, b.range) / max(1, b.max_range)), shots.LOOK_CODE.get(b.look, 0)])
     hz = [[r(h.pos.x), r(h.pos.y), r(h.radius), h.kind, ci(h.color), round(h.life, 2), round(h.fuse, 2)]
           for h in run.hazards]
     bm = [[r(b.origin.x), r(b.origin.y), round(b.angle, 3), r(b.length), r(b.width), round(b.telegraph, 2),
@@ -363,11 +364,13 @@ class ClientWorld(World):
         # bullets
         bl = []
         bu = s["bu"]
-        for i in range(0, len(bu), 9):
+        stride = 9 if len(bu) % 10 != 0 and len(bu) % 9 == 0 else 10  # 9 ints: a record from before the looks
+        for i in range(0, len(bu), stride):
             x, y, vx, vy, size, col, flags, kind, rng = bu[i:i + 9]
+            look = shots.CODE_LOOK.get(bu[i + 9]) if stride == 10 else None
             b = _new(Bullet, pos=V(x, y), vel=V(vx, vy), size=size, color=cu(col),
                      owner="player" if flags & 1 else "heal" if kind == 7 else "enemy", streak=bool(flags & 2), fade=bool(flags & 4),
-                     kind=CODE_KIND.get(kind), range=rng, max_range=100, alive=True)
+                     kind=CODE_KIND.get(kind), range=rng, max_range=100, alive=True, look=look)
             bl.append(b)
         self.bullets = bl
         self.hazards = [_new(Hazard, pos=V(x, y), radius=rad, kind=kind, color=cu(col), life=life, fuse=fuse,
