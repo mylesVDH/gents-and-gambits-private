@@ -43,6 +43,7 @@ class Zone:
         self.beaten = False
         self.doors_to = set()  # zone ids it opens onto
         self.style = "indoor"  # indoor | outdoor (grass, trees, hedges)
+        self.look = "plain"    # room type, picks the floor art (game/floorart/looks.py)
 
     @property
     def center(self):
@@ -51,7 +52,7 @@ class Zone:
     def row(self):
         return [self.id, self.kind, [self.rect.x, self.rect.y, self.rect.w, self.rect.h], [list(g) for g in self.gates],
                 int(self.gate_open), int(self.key_gate), self.reward, int(self.cleared), int(self.seen),
-                self.boss, int(self.beaten), sorted(self.doors_to), self.style]
+                self.boss, int(self.beaten), sorted(self.doors_to), self.style, self.look]
 
     @staticmethod
     def from_row(r):
@@ -61,6 +62,7 @@ class Zone:
         z.cleared, z.seen, z.boss, z.beaten = bool(r[7]), bool(r[8]), r[9], bool(r[10])
         z.doors_to = set(r[11])
         z.style = r[12] if len(r) > 12 else "indoor"
+        z.look = r[13] if len(r) > 13 else "plain"
         return z
 
 

@@ -11,6 +11,7 @@ from collections import deque
 import pygame
 
 from . import content as C
+from .floorart import looks
 from .settings import BASE_ROOM, WALL, room_size_for, boss_room_size_for
 from .tilemap import TileMap, Zone, TILE, VOID, FLOOR, WALL as T_WALL, PIT, GATE, STAIRS, WATER, BRIDGE, CRATE, CRACK
 
@@ -624,6 +625,8 @@ def _build(lay, floor_idx, rng):
             if ch and not _room_connected(m, room.r):
                 for tx, ty, old in ch:
                     m.set(tx, ty, old)
+    for z in zones:
+        z.look = looks.pick_look(floor_idx, z)
     if not _all_reachable(m, zones):
         return None
     start = zones[0]

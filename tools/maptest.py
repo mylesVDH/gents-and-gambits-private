@@ -205,6 +205,53 @@ def big_floor_fast():
 
 
 @check
+def looks_assigned():
+    from game.floorart import looks
+    from game import content as C, mapgen as G
+    seen = {fi: set() for fi in range(6)}
+    for fi in range(6):
+        d = looks.LOOKS[fi]
+        for seed in range(10):
+            for loop in (0, 1):
+                ms = [_gen(fi, loop, 1, f"l{seed}")]
+                if fi == 4:
+                    ms.append(G.generate_level(fi, C.FLOORS[fi], loop, 1, random.Random(f"l{seed}"), test_boss="celestial"))
+                for m in ms:
+                    for z in m.zones:
+                        if z.look not in looks.all_looks(fi):
+                            return False, (fi, z.kind, z.look)
+                        if z.kind == "hall" and z.look != d["hall"]:
+                            return False, (fi, "hall", z.look)
+                        if z.kind == "secret" and z.look != d["secret"]:
+                            return False, (fi, "secret", z.look)
+                        if z.kind == "pylon" and z.look != d["pylon"]:
+                            return False, (fi, "pylon", z.look)
+                        if z.kind == "boss":
+                            want = "final" if z.boss == "celestial" else d["boss"]
+                            if z.look != want:
+                                return False, (fi, "boss", z.boss, z.look)
+                        if z.kind == "combat" and z.style == "outdoor" and z.look != d["outdoor"]:
+                            return False, (fi, "outdoor", z.look)
+                        if z.kind == "combat" and z.style != "outdoor":
+                            seen[fi].add(z.look)
+    for fi in range(6):
+        if len(seen[fi]) < 2:
+            return False, (fi, seen[fi])
+    return True, None
+
+
+@check
+def looks_sync():
+    from game.tilemap import Zone
+    m = _gen(2, 0, 1, "sync")
+    for z in m.zones:
+        if Zone.from_row(z.row()).look != z.look:
+            return False, z.id
+    old = m.zones[0].row()[:13]
+    return len(old) == 13 and Zone.from_row(old).look == "plain", None
+
+
+@check
 def seed_is_deterministic():
     a, b = _gen(3, 0, 2, "x:0:3"), _gen(3, 0, 2, "x:0:3")
     return a.encode() == b.encode() and a.zone_rows() == b.zone_rows(), None
