@@ -1944,8 +1944,6 @@ class Run(World):
 
         self.update_gates(dt)
         self.update_exit()
-        if self.over or self.final is not None and isinstance(self.room, ArenaRoom):
-            return
         self.fx.update(dt)
         if self.banner_data:
             self.banner_data[2] -= dt

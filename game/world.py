@@ -226,8 +226,8 @@ class World:
         from . import roomart
         s = roomart.chunk_bg(self, lv, cx, cy, self.CHUNK_PX)
         cache[key] = s
-        if len(cache) > 200:  # forget the oldest (a zoomed-out view shows ~60 chunks)
-            for k in list(cache)[1:len(cache) - 140]:
+        if len(cache) > 120:  # forget the least recently drawn (a zoomed-out view shows ~60 chunks; ~400 KB each)
+            for k in list(cache)[1:len(cache) - 90]:
                 if k != "_level":
                     cache.pop(k, None)
         return s
