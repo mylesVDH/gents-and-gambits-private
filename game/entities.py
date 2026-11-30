@@ -620,7 +620,7 @@ class MedStation:
         if self.defib:
             from .player import REVIVE_TIME
             for p in run.players:
-                if p.downed and not p.dead and run.here(p) and p.pos.distance_to(self.pos) <= self.radius:
+                if p is not self.src and p.downed and not p.dead and run.here(p) and p.pos.distance_to(self.pos) <= self.radius:
                     # several stations add up, but never past the normal revive speed (1.0) in one frame
                     t, used = getattr(p, "defib_used", (None, 0.0))
                     used = used if t == run.time else 0.0

@@ -3380,8 +3380,9 @@ def _ab_pair(app, special="medstation"):
     run.room.interactables, run.room.obstacles, run.room.pits = [], [], []
     run.room.cleared, run.room.waves_left, run.room.trickle = False, 0, 0
     run.enemies, run.bullets, run.timers = [], [], []
-    a.pos, b.pos = V(600, 500), V(1000, 500)
-    e = Enemy(run, "default", V(800, 700), None)
+    base = V(a.pos)  # the start zone's open floor: A here, B 400 px east, the enemy 200 px south-east of A
+    b.pos = base + V(400, 0)
+    e = Enemy(run, "default", base + V(200, 200), None)
     e.spawn_t, e.active, e.resist = 0, True, 0
     e.hp = e.max_hp = 10 ** 6
     run.enemies.append(e)
@@ -3392,7 +3393,6 @@ def abilities_b(app):
     """Ability cards of Med Station, Piercing Beam, Sunbathe, Grenade and Blink Strike (and the Marked debuff): each
     card's effect at Lv 3 against none, queued effects that must not outlive their owner, and nothing chaining."""
     from game.entities import MedStation, Beam
-    from game.settings import ROOM
     res = {}
 
     def top(*ids):
@@ -3448,9 +3448,8 @@ def abilities_b(app):
     res["med: Defibrillator does nothing outside the ring"] = b.downed and b.revive_t == 0
     run, a, b = defib(top("med_defib"), 100, 0)
     st = [x for x in run.allies if isinstance(x, MedStation)][0]
-    a.special_cd = 0.0
-    a.use_special(run, st.pos)
-    run.allies[-1].pos = V(st.pos)  # a second station on the same spot
+    run.allies.append(MedStation(V(st.pos), life=st.life, radius=st.radius, heal_frac=st.heal_frac, defib=st.defib,
+                                 src=a))  # built by hand: a second station on the same spot (casting never makes one)
     for _ in range(60):
         run.update(1 / 60, {})
     res["med: two Defibrillator stations together revive at normal speed at most"] = \
@@ -3658,7 +3657,7 @@ def abilities_b(app):
     # --- Blink Strike
     def blink(abil, off=0, wait=0.0):
         run, me, e = _ab_fight(app, "blink", abil, 100)
-        me.pos = V(ROOM.left + 150, ROOM.centery)
+        me.pos = me.pos + V(-300, 0)  # room for the 665 px Long Blink inside the start zone
         me.aim = 0.0
         e.pos = me.pos + V(100, off)
         start = V(me.pos)
@@ -3700,6 +3699,84 @@ def abilities_b(app):
     run, me, e, start, cuts = blink({})
     me.use_special(run, e.pos - V(80, 0))
     res["blink: no echo without the card"] = len(cuts) == 1
+
+    # --- uptime: duration + cooldown cards never make a special permanent
+    def uptime(sp, abil, attr, secs=90.0):
+        """Spam the special for `secs`: (casts, ends, up fraction, shortest down time between an end and the next cast,
+        the end moments' damage_enemy calls)."""
+        run, me, e = _ab_fight(app, sp, abil, 100)
+        calls = _ab_count(run, "damage_enemy")
+        casts = ends = fired = 0
+        up = down = 0.0
+        gaps, dt, was = [], 0.05, False
+        for _ in range(int(secs / dt)):
+            me.use_special(run, me.pos)
+            if getattr(me, attr) > 0 and not was:
+                casts += 1
+                if ends:
+                    gaps.append(down)
+            n0 = len(calls)
+            me.tick_timers(dt, run)
+            on = getattr(me, attr) > 0
+            if on:
+                up += dt
+            else:
+                down += dt
+            if was and not on:
+                ends += 1
+                down = 0.0
+                fired += len(calls) - n0 == 1
+            was = on
+        return casts, ends, up / secs, (min(gaps) if gaps else 0.0), fired
+    card3 = top("oc_long", "oc_coolant", "oc_discharge")
+    cast, end, frac, gap, fired = uptime("overclock", card3, "overclock_t")
+    res["uptime: Overclock with Long Shift 3 + Coolant 3 is never permanent (about 50% up)"] = cast >= 5 and         frac < 0.55 and abs(cast - end) <= 1
+    res["uptime: Overclock is down for its full cut cooldown (8.4 s) after each use"] = gap >= 8.4 - 0.06
+    res["uptime: Discharge fires on every end"] = end >= 4 and fired == end
+    run, me, e = _ab_fight(app, "overclock", top("oc_long", "oc_coolant"), 100)
+    me.use_special(run, me.pos)
+    me.tick_timers(2.0, run)
+    me.special_cd = 0.0  # e.g. a Detention reset mid-effect
+    t0 = me.overclock_t
+    me.use_special(run, me.pos)
+    res["uptime: Overclock cannot be recast while it runs"] = me.overclock_t == t0 and me.special_cd == 0.0
+    cast, end, frac, gap, fired = uptime("bubble", top("bub_thick", "bub_soap"), "bubble_t")
+    res["uptime: Bubble with Thicker 3 + Quick Soap 3 is never permanent (about 44% up)"] = cast >= 5 and         frac < 0.5 and abs(cast - end) <= 1
+    res["uptime: Bubble is down for its full cut cooldown (7.7 s) after each use"] = gap >= 7.7 - 0.06
+
+    # --- one Med Station per owner; Defibrillator does not revive its own owner
+    run, a, b, e = _ab_pair(app)
+    a.use_special(run, a.pos + V(100, 0))
+    first = [x for x in run.allies if isinstance(x, MedStation)][0]
+    a.special_cd = 0.0
+    a.use_special(run, a.pos + V(-100, 0))
+    sts = [x for x in run.allies if isinstance(x, MedStation)]
+    res["med: a second cast replaces the owner's first station"] = len(sts) == 1 and sts[0] is not first
+    b.special, b.special_cd = "medstation", 0.0
+    b.use_special(run, b.pos + V(100, 0))
+    res["med: another owner's station stays"] = len([x for x in run.allies if isinstance(x, MedStation)]) == 2
+    run, a, b, e = _ab_pair(app)
+    a.abil = top("med_defib")
+    a.use_special(run, a.pos + V(100, 0))
+    st = [x for x in run.allies if isinstance(x, MedStation)][0]
+    a.downed, a.revive_t, a.hp = True, 0.0, 1
+    a.pos = V(st.pos)
+    b.pos = V(st.pos) + V(900, 0)
+    for _ in range(60):
+        run.update(1 / 60, {})
+    res["med: Defibrillator does not revive the station's owner"] = a.downed and a.revive_t == 0
+
+    # --- Orbital Strike: the main strike lands even if the owner goes down; the extras and the fire do not
+    run, me, mate, e = _ab_pair(app, "orbital")  # a teammate stays up, so the run goes on while the owner is down
+    me.abil = top("orb_barrage", "orb_fire")
+    aim = me.pos + V(300, 0)
+    e.pos = aim + V(600, 0)
+    booms, real = [], run.explode
+    run.explode = lambda *a, **k: (booms.append((V(a[0]), a[1], a[2])), real(*a, **k))[1]
+    me.use_special(run, aim)
+    me.downed = True
+    _ab_step(run, 2.5, (e, e.pos))
+    res["orbital: the main strike lands though the owner went down; barrage extras and fire do not"] =         len(booms) == 1 and abs(booms[0][2] - 140 * me.special_mult()) < 1e-6 and not run.hazards
     for k, v in res.items():
         print(f"  {k:70s} {'OK' if v else 'FAIL'}")
     return all(res.values())
@@ -3794,8 +3871,9 @@ def abilities_c(app):
     # in flight: a shot fired at an enemy hits it (the run loop, not just the resolver)
     run, a, b, e = _ab_pair(app)
     a.abil = top("heal_antidote")
-    e.pos = V(900, 500)
-    a.pos, b.pos = V(500, 500), V(500, 900)
+    base = V(a.pos)
+    e.pos = base + V(400, 0)
+    b.pos = base + V(0, 200)
     w = a.weapons[0]
     w.cool, w.reload_t, w.mag_left, a.cur = 0.0, 0.0, 12, 0
     w.try_fire(a, run, 0.0)
@@ -3812,11 +3890,11 @@ def abilities_c(app):
         me = run.players[0]
         me.god, me.abil = True, dict(abil)
         me.stats["crit"] = 0.0
-        me.pos, me.aim = V(600, 500), 0.0
+        me.aim = 0.0
         return run, me
 
     def foe(run, dx, dy=0):
-        e = Enemy(run, "default", V(600 + dx, 500 + dy), None)
+        e = Enemy(run, "default", me.pos + V(dx, dy), None)
         e.spawn_t, e.active, e.resist = 0, True, 0
         e.hp = e.max_hp = 10 ** 6
         run.enemies.append(e)

@@ -108,7 +108,7 @@ def _abilities(surf, run, p, top):
     y = top - 12 - 64
     sp = C.SPECIALS[p.special]
     from .controls import hud
-    _ability_tile(surf, pygame.Rect(20, y, 64, 64), 1 - p.special_cd / p.special_cd_for(p.special), hud("special"), sp["name"])
+    _ability_tile(surf, pygame.Rect(20, y, 64, 64), max(0.0, min(1.0, 1 - p.special_cd / p.special_cd_for(p.special))), hud("special"), sp["name"])
     x = 96
     if p.active:
         ad = C.ACTIVES[p.active]

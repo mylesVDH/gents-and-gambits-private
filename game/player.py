@@ -507,7 +507,11 @@ class Player:
             self.end_overclock(run)
         if was_bubble and self.bubble_t <= 0:
             self.end_bubble(run)
-        self.special_cd = max(0.0, self.special_cd - dt)
+        # Overclock and Bubble Shield: the cooldown starts counting when the effect ends (so a long effect plus a cut
+        # cooldown can never keep it up all the time)
+        held = (self.special == "overclock" and was_oc) or (self.special == "bubble" and was_bubble)
+        if not held:
+            self.special_cd = max(0.0, self.special_cd - dt)
         self.active_cd = max(0.0, self.active_cd - dt)
         for t in self.toasts:
             t[2] -= dt
@@ -753,10 +757,9 @@ class Player:
         m = self.special_mult()
 
         def land():
-            if not self.alive:
-                return
-            run.explode(pos, rad, 140 * m * pct, "player", (255, 90, 140), burn=burn, src=self)
-            if fire:
+            if pct >= 1.0 or self.alive:  # the main strike lands even if Yuhan went down meanwhile; extras and fire do not
+                run.explode(pos, rad, 140 * m * pct, "player", (255, 90, 140), burn=burn, src=self)
+            if fire and self.alive:
                 run.hazards.append(Hazard(pos, rad * 0.6, AB.val(self, "orb_fire") * m, 3.0, "player", "fire",
                                           (255, 170, 40), src=self))
         run.schedule(delay, land)
@@ -788,6 +791,8 @@ class Player:
         echo = sp == "blink" and self.blink_echo_t > 0 and self.special_cd > 0  # Echo Blink: the free second blink
         if self.special_cd > 0 and not echo:
             return
+        if (sp == "overclock" and self.overclock_t > 0) or (sp == "bubble" and self.bubble_t > 0):
+            return  # still running: recasting it (a cooldown reset, say) is not possible
         if echo:
             self.blink_echo_t = 0.0
         else:
@@ -829,6 +834,7 @@ class Player:
             run.allies.append(Turret(self.pos + vec_from_angle(self.aim, 40), 9.0, 11 * m, src=self))
             run.sound.play("reload", pos=self.pos)
         elif sp == "medstation":
+            run.allies = [a for a in run.allies if not (isinstance(a, MedStation) and a.src is self)]  # one per owner
             run.allies.append(MedStation(self.pos + vec_from_angle(self.aim, 40), life=8.0 + AB.val(self, "med_long"),
                                          radius=170 * (1 + AB.val(self, "med_big") / 100),
                                          heal_frac=0.01 * (1 + AB.val(self, "med_strong") / 100),
