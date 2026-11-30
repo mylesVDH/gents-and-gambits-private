@@ -12,7 +12,7 @@ import pygame
 
 from . import content as C
 from .settings import BASE_ROOM, WALL, room_size_for, boss_room_size_for
-from .tilemap import TileMap, Zone, TILE, VOID, FLOOR, WALL as T_WALL, PIT, GATE, STAIRS
+from .tilemap import TileMap, Zone, TILE, VOID, FLOOR, WALL as T_WALL, PIT, GATE, STAIRS, WATER, BRIDGE, CRATE, CRACK
 
 # upgrades are rarer than they used to be (item 15 -> 8, weapon 8 -> 5); more gold / healing instead (no god orbs any
 # more: blessings come with level-ups). Each combat room's reward is carried by its enemies.
@@ -65,7 +65,7 @@ class _Room:
         self.x = self.y = 0
         self.links = []  # (other _Room, hall rect in tiles)
         self.boss = None
-        self.gated = kind in GATED
+        self.gated = kind in GATED or kind == "secret"  # (a secret room: one way in, through a cracked wall)
 
     @property
     def r(self):
@@ -251,6 +251,99 @@ def _stamp(m, room_r, rng, kind):
     return changed
 
 
+def _near_entrance(tx, ty, ents, d=2):
+    return any(abs(tx - ex) <= d and abs(ty - ey) <= d for ex, ey in ents)
+
+
+def _variant(m, room_r, rng, kind, ents):
+    """A fight room's character: 'outdoor' (trees and rocks as wall tiles, maybe a pond), 'river' (water right across
+    it with 1-2 bridges), 'crates' (breakable crate piles). Kept clear of its entrances; undone if the room would no
+    longer hang together."""
+    changed = []
+
+    def put(tx, ty, k, clear=2):
+        if room_r.collidepoint(tx, ty) and m.get(tx, ty) == FLOOR and not _near_entrance(tx, ty, ents, clear):
+            changed.append((tx, ty, FLOOR))
+            m.set(tx, ty, k)
+    inner = room_r.inflate(-4, -4)
+    if kind == "outdoor":
+        for _ in range(rng.randint(4, 9)):  # trees (2x2) and rocks (1x1)
+            x, y = rng.randint(inner.left, inner.right - 2), rng.randint(inner.top, inner.bottom - 2)
+            sz = rng.choice([2, 2, 1])
+            for ty in range(y, y + sz):
+                for tx in range(x, x + sz):
+                    put(tx, ty, T_WALL)
+        if rng.random() < 0.45:  # a pond
+            w, h = rng.randint(3, 6), rng.randint(2, 4)
+            x, y = rng.randint(inner.left, max(inner.left, inner.right - w)), rng.randint(inner.top, max(inner.top, inner.bottom - h))
+            for ty in range(y, y + h):
+                for tx in range(x, x + w):
+                    put(tx, ty, WATER)
+    elif kind == "river":
+        width = rng.randint(2, 3)
+        if room_r.w >= room_r.h:  # it runs across the room's short way
+            spots = [x for x in range(room_r.left + 3, room_r.right - 3 - width)
+                     if not any(_near_entrance(xx, y, ents, 1) for xx in range(x, x + width)
+                                for y in range(room_r.top, room_r.bottom))]
+            if spots:
+                x0 = rng.choice(spots)
+                bridges = rng.sample(range(room_r.top + 1, room_r.bottom - 3), min(rng.randint(1, 2), max(1, room_r.h - 4)))
+                for y in range(room_r.top, room_r.bottom):
+                    on_bridge = any(b <= y < b + 3 for b in bridges)
+                    for x in range(x0, x0 + width):
+                        put(x, y, BRIDGE if on_bridge else WATER, 0)
+        else:
+            spots = [y for y in range(room_r.top + 3, room_r.bottom - 3 - width)
+                     if not any(_near_entrance(x, yy, ents, 1) for yy in range(y, y + width)
+                                for x in range(room_r.left, room_r.right))]
+            if spots:
+                y0 = rng.choice(spots)
+                bridges = rng.sample(range(room_r.left + 1, room_r.right - 3), min(rng.randint(1, 2), max(1, room_r.w - 4)))
+                for x in range(room_r.left, room_r.right):
+                    on_bridge = any(b <= x < b + 3 for b in bridges)
+                    for y in range(y0, y0 + width):
+                        put(x, y, BRIDGE if on_bridge else WATER, 0)
+    elif kind == "crates":
+        for _ in range(rng.randint(3, 7)):  # piles of 1-4 crates
+            x, y = rng.randint(inner.left, inner.right - 2), rng.randint(inner.top, inner.bottom - 2)
+            for tx, ty in rng.sample([(x, y), (x + 1, y), (x, y + 1), (x + 1, y + 1)], rng.randint(1, 4)):
+                put(tx, ty, CRATE)
+    if changed and not _room_connected(m, room_r):
+        for tx, ty, old in changed:
+            m.set(tx, ty, old)
+        return False
+    return bool(changed)
+
+
+def _all_reachable(m, zones):
+    """Every floor tile can be reached from the start with every gate open, except a secret room's (behind its
+    cracked wall) - and that one is reachable once the crack is broken."""
+    start = zones[0]
+    sx, sy = start.rect.centerx // TILE, start.rect.centery // TILE
+    if not m.walkable(sx, sy):
+        cand = [(x, y) for y in range(start.rect.top // TILE, start.rect.bottom // TILE)
+                for x in range(start.rect.left // TILE, start.rect.right // TILE) if m.walkable(x, y)]
+        if not cand:
+            return False
+        sx, sy = cand[0]
+    seen = bytearray(m.w * m.h)
+    q = deque([(sx, sy)])
+    seen[sy * m.w + sx] = 1
+    ok_kinds = (FLOOR, STAIRS, BRIDGE, GATE, CRACK)
+    while q:
+        x, y = q.popleft()
+        for nx, ny in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
+            if 0 <= nx < m.w and 0 <= ny < m.h:
+                i = ny * m.w + nx
+                if not seen[i] and m.grid[i] in ok_kinds:
+                    seen[i] = 1
+                    q.append((nx, ny))
+    for i, k in enumerate(m.grid):
+        if k in (FLOOR, STAIRS, BRIDGE) and not seen[i]:
+            return False
+    return True
+
+
 def _room_connected(m, room_r):
     """Every walkable tile of the room reaches every other one (staying inside the room)."""
     tiles = [(x, y) for y in range(room_r.top, room_r.bottom) for x in range(room_r.left, room_r.right)
@@ -361,6 +454,12 @@ def _layout(floor_idx, floor_def, loop, players, rng, test_boss=None):
     for kind in gated[1:]:
         if hang(kind, lambda r: rng.random()) is None:
             return None
+    # a secret treasure room behind a cracked wall, off a fight room (floor 1 onward, one a floor)
+    fights = [r for r in base if r.kind == "combat"]
+    rng.shuffle(fights)
+    sec = _Room("secret", rng.randint(10, 14), rng.randint(7, 9))
+    if not any(lay.attach(parent, sec, (4, 7), 8) for parent in fights[:12]):
+        return None
     lay.loop_edges(max(1, int(len(base) * 0.15)))
     return lay
 
@@ -447,9 +546,23 @@ def _build(lay, floor_idx, rng):
                     if m.zid[ty * w + tx] < 0:
                         m.zid[ty * w + tx] = z.id
     # gates: the hall's last row / column before a gated room
+    def end_tiles(h, rr):
+        """The hall's last row / column of tiles before room rect rr."""
+        if h.right == rr.left:
+            return [(h.right - 1, y) for y in range(h.top, h.bottom)]
+        if h.left == rr.right:
+            return [(h.left, y) for y in range(h.top, h.bottom)]
+        if h.bottom == rr.top:
+            return [(x, h.bottom - 1) for x in range(h.left, h.right)]
+        return [(x, h.top) for x in range(h.left, h.right)]
+    for z, h, a, b in hall_zones:  # the secret room's hall: a cracked wall where it meets the fight room
+        for room, other in ((a, b), (b, a)):
+            if room.kind == "secret":
+                for tx, ty in end_tiles(h, other.r):
+                    m.set(tx, ty, CRACK)
     for z, h, a, b in hall_zones:
         for room in (a, b):
-            if not room.gated:
+            if not room.gated or room.kind == "secret":
                 continue
             rz = room_zone[id(room)]
             rr = room.r
@@ -476,6 +589,14 @@ def _build(lay, floor_idx, rng):
                 for tx in range(cx - 1, cx + 2):
                     m.set(tx, ty, STAIRS)
     # rewards and furniture
+    entrances = {id(room): set() for room in lay.rooms}  # the tiles just inside a room at each of its halls
+    for z, h, a, b in hall_zones:
+        for room in (a, b):
+            rr = room.r
+            for tx, ty in end_tiles(h, rr):
+                for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                    if rr.collidepoint(tx + dx, ty + dy):
+                        entrances[id(room)].add((tx + dx, ty + dy))
     names, weights = zip(*REWARD_WEIGHTS)
     styles = ["plain", "pillars", "desks", "desks", "inner", "corners", "center", "pits"]
     for room in lay.rooms:
@@ -484,6 +605,16 @@ def _build(lay, floor_idx, rng):
             z.reward = rng.choices(names, weights)[0]
         if z.kind not in ("combat", "challenge"):
             continue
+        roll = rng.random()
+        if z.kind == "combat" and floor_idx <= 3 and roll < 0.25:  # outdoors: grass, trees, sometimes a pond
+            z.style = "outdoor"
+            _variant(m, room.r, rng, "outdoor", entrances[id(room)])
+            continue
+        if z.kind == "combat" and floor_idx != 4 and roll < 0.40:  # a river across it, with bridges
+            _variant(m, room.r, rng, "river", entrances[id(room)])
+            continue
+        if rng.random() < 0.35:  # breakable crates
+            _variant(m, room.r, rng, "crates", entrances[id(room)])
         for st in rng.sample(styles, rng.choice([1, 1, 2])):
             if st == "plain":
                 continue
@@ -493,6 +624,8 @@ def _build(lay, floor_idx, rng):
             if ch and not _room_connected(m, room.r):
                 for tx, ty, old in ch:
                     m.set(tx, ty, old)
+    if not _all_reachable(m, zones):
+        return None
     start = zones[0]
     m.spawn_point = V2(start.rect.centerx, start.rect.centery + 120)
     m.board_point = V2(start.rect.centerx - 230, start.rect.centery - 30)

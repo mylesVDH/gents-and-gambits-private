@@ -141,6 +141,10 @@ class Bullet:
             lv = getattr(run, "level", None)
             if lv is not None and type(run.room).__name__ == "Level":  # the map: one tile lookup per step
                 tile = lv.solid_tile(lv.kind_at(self.pos), walker=False)
+                if tile and self.owner == "player" and hasattr(run, "damage_tile"):  # crates / cracked walls break
+                    from .tilemap import TILE
+                    if run.damage_tile(int(self.pos.x) // TILE, int(self.pos.y) // TILE, self.dmg):
+                        tile, hit_wall = False, True  # the shot is spent on what it broke
                 near = lv.solids_near(pygame.Rect(int(self.pos.x) - 2, int(self.pos.y) - 2, 4, 4), False) if tile else ()
             else:
                 near = run.room.obstacles

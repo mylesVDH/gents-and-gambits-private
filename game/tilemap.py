@@ -12,6 +12,14 @@ V = pygame.math.Vector2
 
 TILE = 40
 VOID, FLOOR, WALL, PIT, GATE, STAIRS = 0, 1, 2, 3, 4, 5
+WATER, BRIDGE, CRATE, CRACK = 6, 7, 8, 9  # water: no walking (shots fly over); crates and cracked walls break
+BREAKABLE_HP = {CRATE: 30, CRACK: 60}
+_WALK_BLOCK = bytearray(256)
+_SHOT_BLOCK = bytearray(256)
+for _k in (VOID, WALL, GATE, CRATE, CRACK):
+    _WALK_BLOCK[_k] = _SHOT_BLOCK[_k] = 1
+for _k in (PIT, WATER):
+    _WALK_BLOCK[_k] = 1
 CHUNK = 8  # tiles per side of a solids cache chunk
 
 
@@ -34,6 +42,7 @@ class Zone:
         self.boss = None       # boss id (boss / pylon zones)
         self.beaten = False
         self.doors_to = set()  # zone ids it opens onto
+        self.style = "indoor"  # indoor | outdoor (grass, trees, hedges)
 
     @property
     def center(self):
@@ -42,7 +51,7 @@ class Zone:
     def row(self):
         return [self.id, self.kind, [self.rect.x, self.rect.y, self.rect.w, self.rect.h], [list(g) for g in self.gates],
                 int(self.gate_open), int(self.key_gate), self.reward, int(self.cleared), int(self.seen),
-                self.boss, int(self.beaten), sorted(self.doors_to)]
+                self.boss, int(self.beaten), sorted(self.doors_to), self.style]
 
     @staticmethod
     def from_row(r):
@@ -51,6 +60,7 @@ class Zone:
         z.gate_open, z.key_gate, z.reward = bool(r[4]), bool(r[5]), r[6]
         z.cleared, z.seen, z.boss, z.beaten = bool(r[7]), bool(r[8]), r[9], bool(r[10])
         z.doors_to = set(r[11])
+        z.style = r[12] if len(r) > 12 else "indoor"
         return z
 
 
@@ -208,8 +218,8 @@ class FlowField:
         self.d = array("i", [-1]) * (self.ww * self.wh)
         grid, w = tmap.grid, tw
         blocked = bytearray(256)
-        for k in (VOID, WALL, GATE, PIT):
-            blocked[k] = 1
+        for k in range(256):
+            blocked[k] = _WALK_BLOCK[k]
 
         def ok(gx, gy):  # map tile coordinates
             if not (0 <= gx < tw and 0 <= gy < th) or blocked[grid[gy * w + gx]]:
@@ -318,6 +328,8 @@ class TileMap:
         self._cache = {}
         self._home = {}  # zone id -> FlowField to its centre
         self.dirty = set()  # chunks whose art must be redrawn (gates opened / shut)
+        self.tile_hp = {}   # tile index -> HP left (crates, cracked walls that were hit)
+        self.changes = []   # [tile index, kind] of tiles broken since the floor began (co-op clients follow it)
         self.seen = bytearray(tw * th)  # tiles someone on the team has seen (the map, the fog)
         self.fresh = []  # tile indices seen since the map image last caught up
 
@@ -345,7 +357,8 @@ class TileMap:
 
     @staticmethod
     def solid_tile(kind, walker=True):
-        return kind in (VOID, WALL, GATE) or (walker and kind == PIT)
+        """Walls, gates, the void, crates and cracked walls stop everything; pits and water stop only walkers."""
+        return bool(_WALK_BLOCK[kind] if walker else _SHOT_BLOCK[kind])
 
     def walkable(self, tx, ty):
         return not self.solid_tile(self.get(tx, ty))
@@ -450,7 +463,7 @@ class TileMap:
                     break
                 i = ty * w + tx
                 out.add(i)
-                if grid[i] in (VOID, WALL, GATE) and zid[i] < 0:
+                if (grid[i] in (VOID, WALL, GATE) and zid[i] < 0) or grid[i] == CRACK:
                     break  # structure stops sight (furniture inside a room doesn't)
                 x += dx
                 y += dy

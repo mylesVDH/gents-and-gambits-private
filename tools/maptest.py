@@ -124,7 +124,7 @@ def _reach(m, start, gates_open):
         for nx, ny in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
             if 0 <= nx < m.w and 0 <= ny < m.h and not seen[ny * m.w + nx]:
                 k = m.grid[ny * m.w + nx]
-                if k in (T.FLOOR, T.STAIRS) or (gates_open and k == T.GATE):
+                if k in (T.FLOOR, T.STAIRS, getattr(T, "BRIDGE", -1)) or (gates_open and k == T.GATE):
                     seen[ny * m.w + nx] = 1
                     q.append((nx, ny))
     return seen
@@ -142,7 +142,9 @@ def _floor_problems(m, fi, loop, players):
     if start.kind != "start":
         bad.append("zones[0] is not the start")
     reach = _reach(m, m.spawn_point, True)
-    lost = sum(1 for i, k in enumerate(m.grid) if k in (T.FLOOR, T.STAIRS) and not reach[i])
+    secret = {z.id for z in m.zones if z.kind == "secret"}  # behind a cracked wall: maptest checks it on its own
+    secret |= {z.id for z in m.zones if z.kind == "hall" and z.doors_to & secret}
+    lost = sum(1 for i, k in enumerate(m.grid) if k in (T.FLOOR, T.STAIRS) and not reach[i] and m.zid[i] not in secret)
     if lost:
         bad.append(f"{lost} floor tiles unreachable")
     shut = _reach(m, m.spawn_point, False)
@@ -702,6 +704,109 @@ def client_follows_snapshot():
     cw.apply_snap(json.loads(json.dumps(snap)))
     s2 = cw.arena is not None and cw.arena.id == z.id and ROOM == z.rect and not cw.level.zones[z.id].gate_open
     return s1 and s2, (s1, s2)
+
+
+# ============================================================================ Task 9: water, crates, secrets, outdoors
+@check
+def water_blocks_walk_not_shots():
+    from game import tilemap as T
+    m = _tm(12, 5)
+    for ty in range(5):
+        m.set(6, ty, T.WATER)
+    ok = T.TileMap.solid_tile(T.WATER, True) and not T.TileMap.solid_tile(T.WATER, False)
+    ok &= m.line_clear(V(20, 100), V(460, 100)) and not m.line_clear(V(20, 100), V(460, 100), walker=True)
+    f = m.flow([V(460, 100)], m.rect)
+    ok &= f.dist(V(20, 100)) < 0  # no way across without a bridge
+    m.set(6, 2, T.BRIDGE)
+    f = m.flow([V(460, 100)], m.rect)
+    ok &= f.dist(V(20, 100)) > 0
+    return ok, None
+
+
+@check
+def crates_break():
+    from game import tilemap as T
+    from game.entities import Bullet
+    run = new_run()
+    lv, me = run.level, run.player
+    for o in run.enemies:
+        o.dead = True
+    tx, ty = int(me.pos.x) // T.TILE + 4, int(me.pos.y) // T.TILE
+    lv.set(tx, ty, T.CRATE)
+    c = V(tx * T.TILE + 20, ty * T.TILE + 20)
+    for _ in range(40):
+        b = Bullet(c - V(120, 0), V(900, 0), 10, "player", (255, 255, 255), 5, 600)
+        b.src = me
+        run.bullets.append(b)
+        tick(run, 15, IDLE)
+        if lv.get(tx, ty) != T.CRATE:
+            break
+    ok = lv.get(tx, ty) == T.FLOOR and [lv.tile_index(c), T.FLOOR] in [list(x) for x in lv.changes]
+    # enemy shots don't break them
+    lv.set(tx, ty, T.CRATE)
+    for _ in range(20):
+        run.bullets.append(Bullet(c - V(120, 0), V(900, 0), 50, "enemy", (255, 0, 0), 5, 600))
+        tick(run, 10, IDLE)
+    return ok and lv.get(tx, ty) == T.CRATE, lv.get(tx, ty)
+
+
+@check
+def secret_room_behind_crack():
+    from game import tilemap as T
+    bad = []
+    for seed in range(12):
+        fi = seed % 6
+        m = _gen(fi, 0, 1, f"sec{seed}")
+        sec = [z for z in m.zones if z.kind == "secret"]
+        if len(sec) != 1:
+            bad.append((seed, "secrets", len(sec)))
+            continue
+        z = sec[0]
+        shut = _reach(m, m.spawn_point, True)
+        if any(shut[i] for i in range(m.w * m.h) if m.zid[i] == z.id):
+            bad.append((seed, "secret reachable without breaking the crack"))
+        cracks = [i for i, k in enumerate(m.grid) if k == T.CRACK]
+        if not cracks:
+            bad.append((seed, "no crack"))
+            continue
+        for i in cracks:
+            m.grid[i] = T.FLOOR
+        opened = _reach(m, m.spawn_point, True)
+        if not any(opened[i] for i in range(m.w * m.h) if m.zid[i] == z.id):
+            bad.append((seed, "still shut after breaking the crack"))
+    return not bad, bad[:4]
+
+
+@check
+def variants_present():
+    from game import tilemap as T
+    outdoor = water = bridge = crate = 0
+    for seed in range(16):
+        m = _gen(seed % 4, 0, 1, f"var{seed}")
+        outdoor += sum(1 for z in m.zones if getattr(z, "style", "") == "outdoor")
+        water += m.grid.count(T.WATER)
+        bridge += m.grid.count(T.BRIDGE)
+        crate += m.grid.count(T.CRATE)
+    return outdoor > 0 and water > 0 and bridge > 0 and crate > 0, (outdoor, water, bridge, crate)
+
+
+@check
+def tile_changes_sync():
+    import json
+    from game import tilemap as T
+    from game.netsync import floor_msg, common_snapshot, client_snapshot, me_snapshot, ClientWorld
+    run = new_run(players=2)
+    cw = ClientWorld(app(), 1)
+    cw.apply_floor(json.loads(json.dumps(floor_msg(run))))
+    lv = run.level
+    me = run.players[1]
+    tx, ty = int(me.pos.x) // T.TILE + 3, int(me.pos.y) // T.TILE
+    lv.set(tx, ty, T.CRATE)
+    run.damage_tile(tx, ty, 999)
+    snap = client_snapshot(run, common_snapshot(run, []), me)
+    snap["me"] = me_snapshot(me)
+    cw.apply_snap(json.loads(json.dumps(snap)))
+    return cw.level.get(tx, ty) == T.FLOOR == lv.get(tx, ty), (cw.level.get(tx, ty), lv.get(tx, ty))
 
 
 # ============================================================================ runner

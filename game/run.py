@@ -505,7 +505,13 @@ class Run(World):
     def _populate(self, kind, room):
         c = V(ROOM.center)
         n = len(self.players)
-        if kind == "treasure":  # items come from levels now: a study guide, half a level for everyone
+        if kind == "secret":  # found behind a cracked wall: a free chest, coins and a study guide
+            room.interactables.append(Chest(self.free_spot(c + V(0, -40), 50), "small"))
+            room.pickups.append(self.make_pickup(c + V(0, 40), "xp", C.XP_SHARE["treasure"]))
+            for _ in range(6 + 2 * self.floor_idx):
+                room.pickups.append(self.make_pickup(c + V(0, 70), "coin", 5))
+            self.toast("A secret room!", GOLD)
+        elif kind == "treasure":  # items come from levels now: a study guide, half a level for everyone
             room.pickups.append(self.make_pickup(c, "xp", C.XP_SHARE["treasure"]))
             for _ in range(4 + self.floor_idx):
                 room.pickups.append(self.make_pickup(c + V(0, 60), "coin", 5))
@@ -1429,6 +1435,52 @@ class Run(World):
                 b.alive = False
                 self.fx.trail(b.pos, (200, 220, 255), 4, 0.3)
 
+    # ------------------------------------------------------------- crates and cracked walls
+    def damage_tile(self, tx, ty, dmg):
+        """A player's shot or blast hits a crate or a cracked wall: it breaks once its HP is gone (a crate may drop a
+        coin or a heart; a cracked wall opens a secret passage). True when the tile broke."""
+        from .tilemap import BREAKABLE_HP, CRATE, CRACK, FLOOR, TILE
+        lv = self.level
+        if lv is None:
+            return False
+        k = lv.get(tx, ty)
+        if k not in BREAKABLE_HP:
+            return False
+        i = ty * lv.w + tx
+        hp = lv.tile_hp.get(i, BREAKABLE_HP[k]) - max(1.0, dmg)
+        c = V(tx * TILE + TILE / 2, ty * TILE + TILE / 2)
+        if hp > 0:
+            lv.tile_hp[i] = hp
+            self.fx.burst(c, (170, 130, 80) if k == CRATE else (150, 140, 160), 3, 90, 0.25, 3)
+            return False
+        lv.tile_hp.pop(i, None)
+        lv.set(tx, ty, FLOOR)
+        lv.changes.append([i, FLOOR])
+        self._flow = None
+        self.fx.burst(c, (190, 140, 80) if k == CRATE else (160, 150, 170), 16, 260, 0.5, 5)
+        self.sound.play("explode" if k == CRACK else "hit", 0.05, c)
+        if k == CRATE:
+            if random.random() < 0.30:
+                self.room.pickups.append(self.make_pickup(c, "coin", max(1, int(round(1 + 0.5 * self.floor_idx)))))
+            elif random.random() < 0.04:
+                self.room.pickups.append(self.make_pickup(c, "heart"))
+        elif not getattr(self, "_secret_found", None) == (self.loop, self.floor_idx):
+            self._secret_found = (self.loop, self.floor_idx)
+            self.toast("A secret passage!", GOLD)
+        return True
+
+    def blast_tiles(self, pos, radius, dmg):
+        """An explosion breaks the crates and cracked walls it reaches."""
+        from .tilemap import BREAKABLE_HP, TILE
+        lv = self.level
+        if lv is None or not isinstance(self.room, Level):
+            return
+        r = int(radius)
+        for ty in range(max(0, (int(pos[1]) - r) // TILE), min(lv.h, (int(pos[1]) + r) // TILE + 1)):
+            for tx in range(max(0, (int(pos[0]) - r) // TILE), min(lv.w, (int(pos[0]) + r) // TILE + 1)):
+                if lv.get(tx, ty) in BREAKABLE_HP and                         V(tx * TILE + TILE / 2, ty * TILE + TILE / 2).distance_to(pos) < radius + TILE / 2:
+                    self.damage_tile(tx, ty, dmg)
+
     def explode(self, pos, radius, dmg, side, color, crit=False, burn=0, src=None):
         if side == "player" and isinstance(src, Player):
             if src.has_syn("chemistry"):
@@ -1440,6 +1492,7 @@ class Run(World):
         self.fx.add_shake(min(10, radius / 20), player=side == "player")
         self.sound.play("explode", 0.06, pos)
         if side == "player":
+            self.blast_tiles(pos, radius, dmg)
             for e in list(self.enemies):
                 if e.active and not e.dead and e.pos.distance_to(pos) < radius + e.radius:
                     # explosions don't roll on-hit effects (a blast that hits 5 enemies could set off a chain

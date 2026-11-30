@@ -127,7 +127,7 @@ class Bot:
             if ex is not None:
                 return V(ex.rect.center), "exit"
         floor_t = w.time - getattr(w, "floor_started", 0.0)
-        rooms = [z for z in lv.zones if z.kind not in ("hall", "boss", "pylon", "exit") and not z.visited
+        rooms = [z for z in lv.zones if z.kind not in ("hall", "boss", "pylon", "exit", "secret") and not z.visited
                  and not (z.key_gate and not z.gate_open and p.keys <= 0)]
         # the whole team must stand at the same altar: every bot picks the same boss room (nearest the start)
         bosses = sorted((z for z in lv.zones if z.kind in ("boss", "pylon") and not z.beaten),

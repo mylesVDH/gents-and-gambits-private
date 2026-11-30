@@ -383,11 +383,12 @@ def _known(run):
 
 # ------------------------------------------------------------------ the floor map (one tile = one pixel)
 _TILE_COL = {1: (70, 62, 92, 255), 2: (150, 132, 172, 255), 3: (14, 10, 20, 255), 4: (230, 70, 80, 255),
-             5: (255, 205, 90, 255)}
+             5: (255, 205, 90, 255), 6: (60, 110, 190, 255), 7: (130, 96, 60, 255), 8: (96, 70, 44, 255),
+             9: (150, 132, 172, 255)}  # water, bridge, crate; a cracked wall looks like any wall
 _FURN_COL = (56, 48, 72, 255)
 SPECIAL_MARK = {"shop": ("$", T.GREEN), "treasure": ("T", T.GOLD), "shrine": ("?", T.VIOLET),
                 "challenge": ("!", T.ORANGE), "sacrifice": ("A", T.RED), "fountain": ("F", (120, 200, 255)),
-                "armory": ("W", (150, 180, 220)), "start": ("S", T.MUTED)}
+                "armory": ("W", (150, 180, 220)), "start": ("S", T.MUTED), "secret": ("?", T.GOLD)}
 
 
 def _map_image(run):

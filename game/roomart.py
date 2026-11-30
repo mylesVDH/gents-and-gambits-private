@@ -162,20 +162,79 @@ def chunk_bg(world, lv, cx, cy, size):
     wall = fd.get("wall", (80, 60, 60))
     dark = tuple(max(0, c - 28) for c in wall)
     light = tuple(min(255, c + 30) for c in wall)
-    furniture, pits = [], []
+    furniture, pits, trees = [], [], []
+    zones = lv.zones
+
+    def outdoor_at(x, y):
+        i = lv.zid[y * lv.w + x] if 0 <= x < lv.w and 0 <= y < lv.h else -1
+        return i >= 0 and getattr(zones[i], "style", "") == "outdoor"
     for ty in range(y0, y0 + n):
         for tx in range(x0, x0 + n):
             k = lv.get(tx, ty)
             r = pygame.Rect((tx - x0) * t, (ty - y0) * t, t, t)
             if k == T.VOID:
                 continue
-            if k in (T.FLOOR, T.STAIRS, T.GATE, T.PIT) or (k == T.WALL and lv.zid[ty * lv.w + tx] >= 0):
-                col = fd["floor"] if (tx // 2 + ty // 2) % 2 else fd["floor2"]
-                v = rng.randint(-4, 4)
-                pygame.draw.rect(s, tuple(max(0, min(255, c + v)) for c in col), r)
+            zi = lv.zid[ty * lv.w + tx] if 0 <= tx < lv.w and 0 <= ty < lv.h else -1
+            out = outdoor_at(tx, ty)
+            if k in (T.FLOOR, T.STAIRS, T.GATE, T.PIT, T.WATER, T.BRIDGE, T.CRATE) or (k == T.WALL and zi >= 0):
+                if out:  # grass
+                    g = (52, 96, 48) if (tx * 7 + ty * 3) % 5 else (60, 108, 54)
+                    v = rng.randint(-6, 6)
+                    pygame.draw.rect(s, tuple(max(0, min(255, c + v)) for c in g), r)
+                    for _ in range(3):
+                        gx, gy = r.x + rng.randint(3, t - 4), r.y + rng.randint(4, t - 3)
+                        pygame.draw.line(s, (84, 140, 70), (gx, gy), (gx + rng.randint(-2, 2), gy - 5), 1)
+                else:
+                    col = fd["floor"] if (tx // 2 + ty // 2) % 2 else fd["floor2"]
+                    v = rng.randint(-4, 4)
+                    pygame.draw.rect(s, tuple(max(0, min(255, c + v)) for c in col), r)
+            if k == T.WATER:
+                deep = (36, 78, 150) if key != "storm" else (30, 80, 100)
+                pygame.draw.rect(s, deep, r)
+                for i in range(2):
+                    wy = r.y + 10 + i * 16 + rng.randint(-2, 2)
+                    pygame.draw.arc(s, (110, 170, 230), (r.x + rng.randint(0, 10), wy, 20, 8), 0, math.pi, 1)
+                for (dx, dy), edge in (((0, -1), (r.x, r.y, t, 4)), ((0, 1), (r.x, r.bottom - 4, t, 4)),
+                                       ((-1, 0), (r.x, r.y, 4, t)), ((1, 0), (r.right - 4, r.y, 4, t))):
+                    if lv.get(tx + dx, ty + dy) not in (T.WATER, T.BRIDGE):
+                        pygame.draw.rect(s, (150, 200, 240), edge)  # the bank
+                continue
+            if k == T.BRIDGE:
+                across = lv.get(tx - 1, ty) in (T.WATER, T.BRIDGE) and lv.get(tx + 1, ty) in (T.WATER, T.BRIDGE)
+                pygame.draw.rect(s, (36, 78, 150), r)
+                pygame.draw.rect(s, (120, 84, 50), r.inflate(0, -6) if across else r.inflate(-6, 0))
+                for i in range(0, t, 8):
+                    if across:
+                        pygame.draw.line(s, (80, 54, 30), (r.x + i, r.y + 3), (r.x + i, r.bottom - 4), 2)
+                    else:
+                        pygame.draw.line(s, (80, 54, 30), (r.x + 3, r.y + i), (r.right - 4, r.y + i), 2)
+                continue
+            if k == T.CRATE:
+                b = r.inflate(-4, -4)
+                pygame.draw.rect(s, (0, 0, 0), b.move(2, 4), border_radius=3)
+                pygame.draw.rect(s, (150, 106, 62), b, border_radius=3)
+                pygame.draw.rect(s, (96, 64, 34), b, 3, border_radius=3)
+                pygame.draw.line(s, (96, 64, 34), b.topleft, b.bottomright, 3)
+                pygame.draw.line(s, (96, 64, 34), (b.right, b.top), (b.left, b.bottom), 3)
+                continue
+            if k == T.CRACK:  # a wall with cracks: shoot it
+                pygame.draw.rect(s, wall, r)
+                for y in range(r.y, r.bottom, 20):
+                    for x in range(r.x - 40 + (0 if (y // 20) % 2 else 20), r.right, 40):
+                        pygame.draw.rect(s, dark, pygame.Rect(x, y, 40, 20).clip(r), 1)
+                pts = [(r.x + 6, r.y + 4), (r.x + 16, r.y + 15), (r.x + 12, r.y + 24), (r.x + 24, r.bottom - 5)]
+                pygame.draw.lines(s, (24, 18, 22), False, pts, 3)
+                pygame.draw.line(s, (24, 18, 22), (r.x + 16, r.y + 15), (r.right - 6, r.y + 10), 2)
+                continue
             if k == T.WALL:
-                if lv.zid[ty * lv.w + tx] >= 0:
-                    furniture.append(r)
+                if zi >= 0:
+                    (trees if out else furniture).append(r)
+                    continue
+                if any(outdoor_at(tx + dx, ty + dy) for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))):
+                    pygame.draw.rect(s, (30, 66, 34), r)  # a hedge round the outdoor room
+                    for _ in range(5):
+                        pygame.draw.circle(s, (46, 98, 50), (r.x + rng.randint(4, t - 4), r.y + rng.randint(4, t - 4)),
+                                           rng.randint(5, 9))
                     continue
                 if key == "void":
                     pygame.draw.rect(s, (6, 2, 12), r)
@@ -208,4 +267,14 @@ def chunk_bg(world, lv, cx, cy, size):
         pygame.draw.rect(s, rim, r, 2)
     for r in furniture:
         draw_obstacle(s, r.inflate(-2, -2), world)
+    for r in trees:  # outdoors: bushes and rocks
+        h = (r.x * 31 + r.y * 17 + cx * 7 + cy * 13) % 10
+        if h < 7:
+            pygame.draw.circle(s, (0, 0, 0), (r.centerx + 3, r.centery + 6), 19)
+            pygame.draw.circle(s, (34, 84, 40), r.center, 20)
+            pygame.draw.circle(s, (54, 120, 58), (r.centerx - 5, r.centery - 5), 11)
+        else:
+            pygame.draw.ellipse(s, (0, 0, 0), r.inflate(-4, -10).move(2, 6))
+            pygame.draw.ellipse(s, (120, 118, 112), r.inflate(-4, -10))
+            pygame.draw.ellipse(s, (160, 158, 150), r.inflate(-16, -20).move(-3, -4))
     return s

@@ -103,7 +103,8 @@ def common_snapshot(run, events):
             "bm": bm, "al": al, "pk": pk, "it": it, "mk": mk, "hl": hl, "zp": zp, "sw": sw,
             "bn": run.banner_data, "fd": round(run.fade, 2), "ev": events, "st": run.stats,
             "ov": run.over, "ff": run.final.to_net() if run.final is not None else None,
-            "fs": [run.floor_idx, run.loop, len(lv.zones) if lv is not None else 0, 0]}
+            "fs": [run.floor_idx, run.loop, len(lv.zones) if lv is not None else 0, 0],
+            "tc": lv.changes if lv is not None else []}
 
 
 def client_snapshot(run, common, player):
@@ -312,6 +313,9 @@ class ClientWorld(World):
                         self._reveal_zone(lv, z)
                     if z.gates and bool(gate) != z.gate_open:
                         lv.set_gate(z, bool(gate))
+            for i, k in s.get("tc", []):  # crates and cracked walls broken on the host
+                if 0 <= i < len(lv.grid) and lv.grid[i] != k:
+                    lv.set(i % lv.w, i // lv.w, k)
             ar = s.get("ar", -1)
             arena = lv.zones[ar] if 0 <= ar < len(lv.zones) else None
             if arena is not self.arena:

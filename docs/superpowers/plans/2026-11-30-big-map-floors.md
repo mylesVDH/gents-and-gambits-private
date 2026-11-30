@@ -419,3 +419,34 @@ Steps:
 - [ ] **Step 4:** if the Discord session has committed `game/discord_rpc.py`, swap its subfloor text for
   floor + keys. Otherwise leave it, and say so in the report.
 - [ ] **Step 5:** commit: "v0.17 notes for the big-map floors; tools updated".
+
+### Task 9 (added by the user mid-build): outdoor areas, water and bridges, secret tunnels, breakable props
+
+**Files:** `game/tilemap.py`, `game/mapgen.py`, `game/roomart.py`, `game/run.py`, `game/entities.py`,
+`game/netsync.py`, `game/ui.py`, `tools/maptest.py`, `tools/autoplay.py`
+
+**Decisions (builder's calls; the user gave the direction):**
+- **New tile kinds:**
+  - `WATER = 6`: blocks walking, not bullets or sight.
+  - `BRIDGE = 7`: walkable, drawn as planks.
+  - `CRATE = 8`: blocks walking and bullets, not sight; breakable.
+  - `CRACK = 9`: a cracked wall. It blocks walking, bullets and sight, and is breakable.
+- **`Zone.style`:** "indoor" | "outdoor".
+  - Outdoor rooms have grass floors, trees or rocks for furniture, and hedges on the walls around them.
+  - Outdoor appears on floors 1–4 only.
+- **Combat-room variants, rolled per room:**
+  - outdoor: about 25%, floors 1–4; sometimes with a pond;
+  - river with 1–2 bridges: about 15%; not in the Void;
+  - crates: about 35%.
+  - Every room stays connected (the existing check).
+- **Breakable tiles:** player bullets and explosions damage `CRATE` / `CRACK` tiles (`run.damage_tile`).
+  - Crate: 30 HP. Drops a coin 30% of the time, a heart 4%.
+  - Crack: 60 HP.
+  - A broken tile becomes `FLOOR` and goes on `level.changes`, which co-op snapshots send as `"tc"`.
+- **Secret rooms:** one per floor, a small treasure room of kind "secret". It hangs off a combat room through a hall
+  whose end at the combat room is a row of `CRACK` tiles. It's hidden by the fog until found. Inside: a free chest,
+  coins and an XP share. Bots don't aim for it.
+- **Map colours:** water blue, bridges brown, crates dark brown. Cracks look like walls on the map.
+
+**Checks (maptest):** `water_blocks_walk_not_shots`, `crates_break`, `secret_room_behind_crack`,
+`variants_present`, `tile_changes_sync`. Plus `floors_valid` treats cracks as openable.
