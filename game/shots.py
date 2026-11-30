@@ -329,15 +329,6 @@ def _canvas(look, size, color, stage, glow):
     return img
 
 
-def _base(look, size, color, stage, glow):
-    key = (look, size, color, stage, glow)
-    img = _BASE.get(key)
-    if img is None:
-        img = _crop(_canvas(look, size, color, stage, glow))
-        _BASE[key] = img
-    return img
-
-
 def _crop(img):
     """Cut the canvas down to the drawn pixels. Returns (tight image, pivot): where the shot's centre sits inside it."""
     w, h = img.get_size()
