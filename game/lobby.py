@@ -16,6 +16,7 @@ from .achievements import ACHIEVEMENTS
 from .voice import capture_devices
 from .audio import TRACKS
 from . import content as C
+from . import abilities as AB
 
 ALL_SPRITES = ([c["sprite"] for c in C.CHARACTERS] + [e["sprite"] for e in C.ENEMIES.values()
                                                        if not e["sprite"].startswith("_")]
@@ -2209,7 +2210,8 @@ class IndexScene(MenuScene):
 
     def set_tab(self, tab):
         self.tab, self.page, self.sel = tab, 0, None
-        self.sub = {"enemies": "all", "upgrades": "items", "floors": "0", "quests": "main"}[tab]
+        self.sub = {"enemies": "all", "upgrades": "items", "floors": "0", "quests": "main",
+                    "abilities": C.CHARACTERS[0]["id"]}[tab]
 
     def set_sub(self, sub):
         self.sub, self.page = sub, 0
@@ -2280,8 +2282,8 @@ class IndexScene(MenuScene):
         m = self.app.meta
         top_bar(self, surf, "INDEX", lambda: self.app.set_scene(self.back))
         x = W - 32
-        for key, label in (("quests", "QUESTS"), ("floors", "FLOORS"), ("upgrades", "UPGRADES"),
-                           ("enemies", "ENEMIES")):
+        for key, label in (("abilities", "ABILITIES"), ("quests", "QUESTS"), ("floors", "FLOORS"),
+                           ("upgrades", "UPGRADES"), ("enemies", "ENEMIES")):
             w = 120
             x -= w
             self.ui.button(surf, pygame.Rect(x, 30, w, 38), label, lambda k=key: self.set_tab(k),
@@ -2296,6 +2298,9 @@ class IndexScene(MenuScene):
         elif self.tab == "quests":
             from .quests import MAIN, GREATER
             subs = [("main", f"MAIN · {len(MAIN)}"), ("greater", f"GREATER · {len(GREATER)}")]
+        elif self.tab == "abilities":  # one sub-tab per character, named after their special
+            subs = [(c["id"], AB.OWNER_NAMES.get(c["special"], c["special"].upper())) for c in C.CHARACTERS
+                    if any(a["owner"] == c["special"] for a in AB.ABILITIES.values())]
         else:
             subs = []
         sx = 32
@@ -2305,7 +2310,7 @@ class IndexScene(MenuScene):
             if on:
                 pygame.draw.line(surf, T.GOLD, (r.x, r.bottom + 3), (r.right, r.bottom + 3), 2)
             self.ui.regions.append((r.inflate(12, 14), lambda k=key: self.set_sub(k)))
-            sx = r.right + 22
+            sx = r.right + (22 if len(subs) < 8 else 14)
         top = 122 if subs else 96
         grid = pygame.Rect(32, top, W - 64 - 400 - 20, H - top - 24)
         detail = pygame.Rect(grid.right + 20, top, 400, H - top - 24)
@@ -2314,6 +2319,9 @@ class IndexScene(MenuScene):
             return
         if self.tab == "quests":
             self.draw_quests(surf, pygame.Rect(32, top, W - 64, H - top - 24))
+            return
+        if self.tab == "abilities":
+            self.draw_abilities(surf, pygame.Rect(32, top, W - 64, H - top - 24))
             return
         ents = self.enemy_entries(self.sub) if self.tab == "enemies" else self.upgrade_entries(self.sub)
         if self.tab == "enemies":
@@ -2514,6 +2522,41 @@ class IndexScene(MenuScene):
             rl = T.wrap_n(T.body(13), quest_reward_line("greater" if great else "main"), 380, 2)
             for j, ln in enumerate(rl):
                 T.text(surf, T.body(13), ln, (rx, r.bottom - 12 - 16 * (len(rl) - j)), T.GOLD)
+
+    def draw_abilities(self, surf, area):
+        """Every ability card of the chosen character, grouped by what it upgrades (their special, and for David and
+        Maikel the Heal Gun / blade), with what it does at Lv 1, 2 and 3."""
+        ch = next((c for c in C.CHARACTERS if c["id"] == self.sub), C.CHARACTERS[0])
+        T.box(surf, area)
+        groups = [(AB.OWNER_NAMES.get(ch["special"], ch["special"].upper()), ch["special"])]
+        held = set(ch.get("weapons") or [ch.get("weapon")])
+        groups += [(AB.OWNER_NAMES[w], w) for w in ("healgun", "blade") if w in held]
+        nw, rh = 190, 46
+        cw = (area.width - 32 - nw) // 3
+        y = area.y + 14
+        for title, owner in groups:
+            T.caps(surf, title, (area.x + 16, y), T.MUTED, 11, 0.12)
+            for i in range(3):
+                T.caps(surf, f"LV {i + 1}", (area.x + 16 + nw + i * cw, y), T.MUTED, 11, 0.12)
+            y += 20
+            for aid, c in AB.ABILITIES.items():
+                if c["owner"] != owner:
+                    continue
+                r = pygame.Rect(area.x + 16, y, area.width - 32, rh)
+                T.box(surf, r, T.BG, T.LINE, 2)
+                pygame.draw.rect(surf, AB.COLOR, (r.x + 2, r.y + 2, 5, r.height - 4))
+                T.text(surf, T.display(16), T.fit(T.display(16), c["name"], nw - 24), (r.x + 18, r.centery),
+                       T.TEXT, "midleft")
+                if c["coop"]:
+                    T.caps(surf, "CO-OP", (r.x + 18, r.bottom - 8), AB.COLOR, 9, 0.1, "bottomleft")
+                for i in range(3):
+                    lines = T.wrap_n(T.body(12), AB.text(aid, i + 1), cw - 14, 2)
+                    ty = r.centery - 7 * len(lines)
+                    for ln in lines:
+                        T.text(surf, T.body(12), ln, (r.x + nw + i * cw, ty), T.TEXT_2)
+                        ty += 14
+                y += rh + 4
+            y += 10
 
     def draw_floors(self, surf, grid, dr):
         a = self.app.assets

@@ -84,6 +84,14 @@ shot("index_quests")
 app.scene.set_sub("greater")
 step()
 shot("index_quests_greater")
+# ABILITIES tab: every character's cards (David and Maikel also list their Heal Gun / blade cards)
+from game import content as _C  # noqa: E402
+app.scene.set_tab("abilities")
+for _ch in _C.CHARACTERS:
+    app.scene.set_sub(_ch["id"])
+    step()
+    if _ch["id"] in ("david", "maikel"):
+        shot(f"index_abilities_{_ch['id']}")
 step(ev_key(pygame.K_ESCAPE))
 app.set_scene(AchievementsScene(app, app.scene))
 step()
@@ -245,7 +253,11 @@ run.player.boon_choice["opened"] = -99.0
 run.choose_boon(run.player, 0)
 assert run.player.boon_choice is None and run.player.first_level_done
 run.player.level_bank = 1
+run.player.abil_dry = 0
+from game import abilities as AB  # noqa: E402
+chance, AB.CHANCE = AB.CHANCE, 0.0
 run.open_level_choice(run.player)
+AB.CHANCE = chance
 assert run.player.boon_choice["types"] == ["item", "item", "boon"], run.player.boon_choice
 step()
 shot("level_blessing")
@@ -253,6 +265,18 @@ assert len(app.scene.boon_ui["cards"]) == 3
 run.player.boon_choice["opened"] = -99.0
 run.choose_boon(run.player, 2)
 assert run.player.boon_choice is None
+# a level-up with an ability card (the pity forces one): a teal card with the rank it would give
+run.player.level_bank = 2
+run.player.abil_dry = AB.PITY
+run.open_level_choice(run.player)
+assert run.player.boon_choice["types"] == ["item", "ability", "boon"], run.player.boon_choice
+step()
+shot("level_ability")
+run.player.boon_choice["opened"] = -99.0
+aid = run.player.boon_choice["offers"][1][0]
+run.choose_boon(run.player, 1)
+assert run.player.boon_choice is None and run.player.abil == {aid: 1}, run.player.abil
+run.player.level_bank = 0
 # quest board picker: opens in the room with the board, Esc leaves without pausing, a pick takes after the lock
 from game.util import V  # noqa: E402
 board = run.quests.spawn_board(run.room, run.player.pos + V(110, 0))
@@ -343,6 +367,7 @@ shot("map")
 step([pygame.event.Event(pygame.KEYUP, key=pygame.K_TAB, mod=0, unicode="", scancode=0)])
 for iid in ["energy", "charger", "sock", "tie", "backpack"]:
     run.give_item(iid, run.player)
+run.player.abil.update({"slam_big": 2, "slam_stun": 3})
 step(ev_key(pygame.K_ESCAPE))
 step()
 shot("pause")

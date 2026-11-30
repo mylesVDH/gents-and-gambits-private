@@ -85,7 +85,8 @@ def common_snapshot(run, events):
           for h in run.hazards]
     bm = [[r(b.origin.x), r(b.origin.y), round(b.angle, 3), r(b.length), r(b.width), round(b.telegraph, 2),
            ci(b.color)] for b in run.beams]
-    al = [[1 if a.decoy else (2 if isinstance(a, MedStation) else 0), r(a.pos.x), r(a.pos.y), round(a.life, 2), getattr(a, "sprite", "")]
+    al = [[1 if a.decoy else (2 if isinstance(a, MedStation) else 0), r(a.pos.x), r(a.pos.y), round(a.life, 2), getattr(a, "sprite", ""),
+           r(getattr(a, "radius", 0)), round(getattr(a, "max_life", 0), 2)]
           for a in run.allies]
     pk = [[k.kind, r(k.pos.x), r(k.pos.y), k.value, round(k.t, 2)] for k in run.room.pickups]
     it = [_interactable(i) for i in run.room.interactables if i.alive]
@@ -137,7 +138,7 @@ def me_snapshot(p):
         "id": p.pid, "gold": p.gold, "keys": p.keys, "blanks": p.blanks, "ess": p.essence, "def": p.defiance,
         "items": p.items, "order": p.item_order, "active": p.active, "acd": round(p.active_cd, 2),
         "special": p.special, "scd": round(p.special_cd, 2), "dashc": round(p.dash_charges, 2),
-        "stats": p.stats, "boons": p.boons, "slots": p.slots, "shield": round(p.shield_hp, 1),
+        "stats": p.stats, "boons": p.boons, "slots": p.slots, "abil": p.abil, "shield": round(p.shield_hp, 1),
         "barrier": round(p.barrier, 1), "cur": p.cur, "kills": p.kills,
         "weapons": [[w.id, w.mag_left, w.mag_size(p), w.ammo, round(max(0, w.reload_t), 2), w.starter]
                     for w in p.weapons],
@@ -175,6 +176,7 @@ class PlayerView(Player):
         self.pos, self.vel, self.target = V(ROOM.center), V(), V(ROOM.center)
         self.radius, self.height = 17, 70
         self.items, self.item_order, self.boons = {}, [], {}
+        self.abil = {}
         self.slots = {"attack": None, "dash": None, "special": None}
         self.weapons = [WeaponView("pistol")]
         self.cur = 0
@@ -429,9 +431,14 @@ class ClientWorld(World):
                              alive=True) for x, y, rad, kind, col, life, fuse in s["hz"]]
         self.beams = [_new(Beam, origin=V(x, y), angle=a, length=ln, width=w, telegraph=t, color=cu(col),
                            alive=True) for x, y, a, ln, w, t, col in s["bm"]]
-        self.allies = [(_new(Decoy, pos=V(x, y), life=life, sprite=spr, alive=True) if kind == 1 else
-                        _new(MedStation, pos=V(x, y), life=life, alive=True) if kind == 2 else
-                        _new(Turret, pos=V(x, y), life=life, alive=True)) for kind, x, y, life, spr in s["al"]]
+        def ally(kind, x, y, life, spr, rad=0, ml=0, *_):  # radius / max_life: rows from older hosts lack them
+            if kind == 1:
+                return _new(Decoy, pos=V(x, y), life=life, sprite=spr, alive=True)
+            if kind == 2:
+                return _new(MedStation, pos=V(x, y), life=life, alive=True, radius=rad or MedStation.radius,
+                            max_life=ml or MedStation.max_life)
+            return _new(Turret, pos=V(x, y), life=life, alive=True)
+        self.allies = [ally(*row) for row in s["al"]]
         self.room.pickups = [_new(Pickup, pos=V(x, y), kind=k, value=v, t=t, alive=True, radius=12)
                              for k, x, y, v, t in s["pk"]]
         its = []
@@ -467,6 +474,7 @@ class ClientWorld(World):
         v.items, v.item_order, v.active, v.active_cd = me["items"], me["order"], me["active"], me["acd"]
         v.special, v.special_cd, v.dash_charges = me["special"], me["scd"], me["dashc"]
         v.stats, v.boons, v.slots = me["stats"], me["boons"], me["slots"]
+        v.abil = me.get("abil", {})
         v.shield_hp, v.barrier, v.kills = me["shield"], me["barrier"], me["kills"]
         ws = []
         for wid, mag, size, ammo, rel, starter in me["weapons"]:

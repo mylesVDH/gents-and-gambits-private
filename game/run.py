@@ -13,6 +13,7 @@ from .tilemap import Level, ArenaRoom
 from .fx import FX
 from .world import World
 from . import content as C
+from . import abilities
 from . import runlog
 from .quests import QuestLog
 from .runlog import RunLog
@@ -1293,7 +1294,8 @@ class Run(World):
     def open_level_choice(self, p):
         """A level-up's cards: LEVEL_CHOICES - 1 different items (never boss items, better odds when higher) and one
         god blessing (last). A player's first level-up of the run is 3 blessings from 3 different gods. `types` says
-        which card is which ("item" / "boon"); a picker without it (old state) is all items."""
+        which card is which ("item" / "ability" / "boon"); a picker without it (old state) is all items. On a normal
+        level-up the second item may be an ability card (see game/abilities.py)."""
         bias = min(0.25, 0.015 * (p.level - 1))
         boons, gods = [], []
         for _ in range(C.LEVEL_CHOICES if not getattr(p, "first_level_done", False) else 1):
@@ -1311,9 +1313,18 @@ class Run(World):
                     break
             seen.add(iid)
             items.append((iid, rar))
-        p.boon_choice = dict(kind="level", level=p.level - p.level_bank + 1, offers=items + boons,
-                             types=["item"] * len(items) + ["boon"] * len(boons), left=p.level_bank,
-                             opened=self.time)
+        types = ["item"] * len(items) + ["boon"] * len(boons)
+        if len(items) == 2 and len(boons) == 1:  # a normal level-up (not the first): the second item may be an ability card
+            aid = None
+            if getattr(p, "abil_dry", 0) >= abilities.PITY or random.random() < abilities.CHANCE:
+                aid = abilities.roll(self, p)
+            if aid:
+                items[1], types[1] = (aid, abilities.rank(p, aid) + 1), "ability"
+                p.abil_dry = 0
+            else:
+                p.abil_dry = getattr(p, "abil_dry", 0) + 1
+        p.boon_choice = dict(kind="level", level=p.level - p.level_bank + 1, offers=items + boons, types=types,
+                             left=p.level_bank, opened=self.time)
         self.sound.play("item", pos=p.pos)
 
     def open_quest_reward(self, p):
@@ -1353,6 +1364,17 @@ class Run(World):
         p.inv = max(p.inv, 1.0)
         self.give_item(iid, p)
 
+    def choose_level_ability(self, p, aid):
+        """A level-up's ability card: one banked level, then the card goes up a rank (Lv 3 at most)."""
+        p.boon_choice = None
+        p.level_bank = max(0, p.level_bank - 1)
+        p.first_level_done = True
+        p.inv = max(p.inv, 1.0)
+        p.abil[aid] = min(abilities.MAX_RANK, p.abil.get(aid, 0) + 1)
+        c = abilities.ABILITIES[aid]
+        p.item_toast = [c["name"], abilities.text(aid, p.abil[aid]), abilities.COLOR, 3.0]
+        self.sound.play("item", pos=p.pos)
+
     def choose_level_blessing(self, p, bid, ri):
         """A level-up's blessing card: one banked level, then the blessing as the orb gave it."""
         p.level_bank = max(0, p.level_bank - 1)
@@ -1381,6 +1403,8 @@ class Run(World):
             types = bc.get("types")
             if types and types[index] == "boon":
                 self.choose_level_blessing(player, *bc["offers"][index])
+            elif types and types[index] == "ability":
+                self.choose_level_ability(player, bc["offers"][index][0])
             else:
                 self.choose_level_item(player, bc["offers"][index][0])
             return
@@ -1535,6 +1559,8 @@ class Run(World):
                              (0.12 if study else 0.08) * min(1.5, p.stacks["highlighter"]))
         if self.time < getattr(e, "mark_until", -1.0):
             dmg *= 1 + getattr(e, "mark", 0.0)
+        if getattr(e, "marked_t", 0) > 0:  # Marked (Piercing Beam card): every source, burns and blasts too
+            dmg *= e.marked_mult
         from .enemies import resistance, hit_cap, HIT_OVERFLOW
         res = resistance(e, self)
         if res:  # RES blocks a share of every hit
@@ -2003,6 +2029,11 @@ class Run(World):
                     if p.bubble_t > 0 and b.pos.distance_to(p.pos - V(0, 20)) < 62:
                         b.alive = False
                         self.fx.trail(b.pos, (150, 220, 255), 4)
+                        p.bubble_eaten += 1
+                        foam = abilities.val(p, "bub_foam")  # Lucky Foam (at most 5 coins a cast)
+                        if foam and p.bubble_coins < 5 and random.random() < foam / 100:
+                            p.bubble_coins += 1
+                            self.room.pickups.append(self.make_pickup(b.pos, "coin", max(1, 1 + self.floor_idx)))
                         break
                     if b.pos.distance_to(p.pos - V(0, 14)) < p.radius * 0.75 + b.size:
                         if p.dash_t > 0 or p.inv > 0 or p.sick_t > 0 or p.boon_choice:
@@ -2027,7 +2058,8 @@ class Run(World):
 
     def resolve_heal_shot(self, b):
         """A Heal Gun shot touching a teammate: heals dmg x their max HP (through Player.heal, so Famine and Halo
-        apply), or speeds up the revive of a downed one. Enemies and enemy bullets don't touch it."""
+        apply), or speeds up the revive of a downed one. Enemy bullets don't touch it, and enemies only get hit by
+        it with the Antidote Rounds card."""
         for p in self.players:
             if not b.heal_target(p, self):
                 continue
@@ -2036,8 +2068,27 @@ class Run(World):
                     p.revive_t = min(REVIVE_TIME, p.revive_t + 0.15)
                     if p.revive_t >= REVIVE_TIME:
                         self.finish_revive(p, [b.src])
+                elif p.hp >= p.max_hp:  # only Overdose lets a shot in here: it gives a barrier instead of HP
+                    od = abilities.val(b.src, "heal_overdose")
+                    p.shield_hp = max(p.shield_hp, min(p.shield_hp + od, p.stats["shield"] + od))
                 else:
-                    p.heal(b.dmg * p.max_hp, self)
+                    amt = b.dmg * p.max_hp
+                    p.heal(amt, self)
+                    medic = abilities.val(b.src, "heal_medic")  # Field Medic: the shooter gets a share back
+                    if medic and b.src is not None:
+                        b.src.heal(amt * medic / 100, self)
                 self.fx.ring(p.pos, 50, (120, 255, 150), 0.3)
                 b.die(self)
                 return
+        src = b.src  # Antidote Rounds: the shot also hits an enemy (its damage goes through damage_enemy: Marked etc.)
+        dmg = abilities.val(src, "heal_antidote")
+        if dmg:
+            for e in self.enemies:
+                if not e.active or e.dead or getattr(e, "invuln", False) or e.state == "air" or e.alpha < 90:
+                    continue
+                hr = e.radius + b.size
+                if abs(b.pos.x - e.pos.x) < hr and abs(b.pos.y - (e.pos.y - e.height * 0.25)) < hr + e.height * 0.2:
+                    self.damage_enemy(e, dmg * src.damage_mult(), color=b.color, proc=0, chill=1, src=src)
+                    self.sound.play("hit", 0.03, e.pos)
+                    b.die(self)
+                    return

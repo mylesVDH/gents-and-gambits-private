@@ -46,7 +46,7 @@ def snapshot(run):
     p = run.player
     return dict(floor=run.floor_idx, sub=run.sub, t=round(run.time), level=getattr(p, "level", 1),
                 items=dict(p.items), order=list(p.item_order),
-                boons=copy.deepcopy(p.boons), slots=dict(p.slots), weapons=[w.id for w in p.weapons], cur=p.cur,
+                abil=dict(p.abil), boons=copy.deepcopy(p.boons), slots=dict(p.slots), weapons=[w.id for w in p.weapons], cur=p.cur,
                 active=p.active, gold=p.gold, char=p.char["id"], meta=dict(p.meta),
                 quests=copy.deepcopy([q for q in run.quests.active if q["state"] == "active"]))
 
@@ -188,6 +188,8 @@ def load_build(p, snap, endless=True):
     p.items = dict(snap["items"])
     p.item_order = list(snap["order"])
     p.boons = copy.deepcopy(snap["boons"])
+    # ability cards the bot took (BAL_NO_ABIL=1 leaves them out: the same build without cards, to measure them alone)
+    p.abil = {} if os.environ.get("BAL_NO_ABIL") else dict(snap.get("abil", {}))
     p.slots = dict(snap["slots"])
     p.weapons = [Weapon(w, starter=(i == 0)) for i, w in enumerate(snap["weapons"])]
     p.cur = min(snap["cur"], len(p.weapons) - 1)

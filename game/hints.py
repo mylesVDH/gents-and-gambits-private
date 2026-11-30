@@ -50,6 +50,10 @@ HINTS = [
     ("level", lambda w, me: bool(me.boon_choice) and me.boon_choice.get("kind") == "level" and not _mixed(me),
      lambda c, pad, w, me: (_level_hint(me) + " Point at it with the left stick and press A." if pad else
                             _level_hint(me) + " Click it twice, or press 1, 2 or 3.")),
+    ("ability_card", lambda w, me: bool(me.boon_choice) and me.boon_choice.get("kind") == "level"
+     and "ability" in (me.boon_choice.get("types") or ()),
+     lambda c, pad, w, me: "A teal ability card upgrades your special (or your Heal Gun or blade). "
+                           "It goes up to Lv 3 and shows what the next rank does."),
     # the first level picker is blessings only; from the second on, every card set is two items and a blessing
     ("level_cards", lambda w, me: bool(me.boon_choice) and me.boon_choice.get("kind") == "level" and _mixed(me),
      lambda c, pad, w, me: ("Level up! Kills fill the blue bar under your HP, and every level you pick one card: "
