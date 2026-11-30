@@ -21,6 +21,7 @@ DEFAULT_SETTINGS = dict(
     lang="en",              # en | zh
     auto_update=True,       # the exe checks GitHub on launch and installs a newer release by itself
     fullscreen=False,
+    discord=True,           # Discord shows what you are doing in the game (game/discord_rpc.py)
     keys={},                # rebound controls: {action: [key names]} (game/controls.py has the defaults)
     hints=True,             # first-time tips
     bullet_style="normal",  # normal | contrast: enemy bullets drawn bright with a dark rim (colour-blind friendly)

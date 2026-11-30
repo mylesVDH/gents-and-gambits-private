@@ -10,6 +10,7 @@ import math
 import os
 os.environ.setdefault("GG_NO_UPNP", "1")  # tests never open ports on the router
 os.environ.setdefault("GG_RAISE", "1")  # errors must fail tests
+os.environ.setdefault("GG_NO_DISCORD", "1")  # tests never set the real Discord status
 import random
 import time
 import sys

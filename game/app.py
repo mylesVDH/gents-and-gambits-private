@@ -56,6 +56,11 @@ class App:
         from . import controls
         controls.CURRENT, controls.PAD_DEV = self.controls, self.pad
         self.tracker = Tracker(self.meta, self.sound)
+        from .discord_rpc import Presence
+        self.presence = Presence()  # Discord status; its thread starts on the first update
+        self.no_discord = bool(os.environ.get("GG_NO_DISCORD"))  # tests never touch the real Discord
+        self.presence.enabled = bool(self.meta.settings.get("discord", True))
+        self.presence_t = 0.0
         self.running = True
         from .lobby import MainMenu
         self.scene = MainMenu(self)
@@ -74,6 +79,8 @@ class App:
         s = self.meta.settings
         from . import entities
         entities.CONTRAST = s.get("bullet_style") == "contrast"
+        self.presence.enabled = bool(s.get("discord", True))
+        self.presence_t = 0.0
         from . import i18n
         if s.get("lang", "en") != i18n.LANG:
             i18n.load(s.get("lang", "en"))
@@ -101,8 +108,22 @@ class App:
         self.scene.update(dt)
         self.tracker.update(dt)
         self.sound.update()
+        self.update_presence(dt)
         self.scene.draw(self.screen)
         self.draw_popups(self.screen)
+
+    def update_presence(self, dt):
+        """Once a second: hand Discord the status for the scene on screen (never blocks; see discord_rpc)."""
+        self.presence_t -= dt
+        if self.presence_t > 0 or self.no_discord or not self.presence.enabled:
+            return
+        self.presence_t = 1.0
+        try:
+            from .discord_rpc import status_for
+            self.presence.set(status_for(self))
+        except Exception:
+            if os.environ.get("GG_RAISE"):
+                raise
 
     def on_error(self, exc):
         """An error in a frame: write it to crash.log (once per different error) and carry on. If every frame fails
@@ -180,5 +201,6 @@ class App:
         if sess is not None:
             sess.close()
         self.voice.stop()
+        self.presence.close()
         self.meta.save()
         pygame.quit()

@@ -2243,13 +2243,154 @@ def doors(app):
     return all(res.values())
 
 
+class FakePipe:
+    """Stands in for Discord's local pipe: answers every frame, records what the game sent."""
+
+    def __init__(self, log, fail_write=False, hang=None):
+        import queue
+        self.log, self.fail_write, self.hang = log, fail_write, hang
+        self.replies = queue.Queue()
+        self.closed = False
+
+    def write(self, data):
+        import json
+        import struct
+        if self.fail_write:
+            raise BrokenPipeError("Discord went away")
+        op, n = struct.unpack("<II", data[:8])
+        msg = json.loads(data[8:8 + n].decode("utf-8"))
+        self.log.append((op, msg))
+        body = json.dumps({"evt": "READY"} if op == 0 else {"cmd": msg.get("cmd"), "nonce": msg.get("nonce")}).encode()
+        for b in struct.pack("<II", 1, len(body)) + body:
+            self.replies.put(bytes([b]))
+
+    def read(self, n):
+        if self.hang is not None:
+            self.hang.wait()
+        return b"".join(self.replies.get(timeout=5) for _ in range(n))
+
+    def close(self):
+        self.closed = True
+
+
+def discord(app):
+    """Discord Rich Presence: never blocks or raises without Discord, reconnects, clears when off, and the status
+    follows the scene."""
+    import threading
+    import time
+    from game import discord_rpc as D
+    from game.lobby import MainMenu
+    from game.scenes import ResultScene
+    res = {}
+
+    def wait(cond, secs=3.0):
+        t = time.time()
+        while time.time() - t < secs:
+            if cond():
+                return True
+            time.sleep(0.01)
+        return False
+
+    log, tries = [], []
+
+    def connect():  # Discord closed at first, open on the second try
+        tries.append(1)
+        if len(tries) == 1:
+            raise OSError("no Discord")
+        return FakePipe(log)
+
+    p = D.Presence(connect=connect)
+    p.RETRY, p.MIN_GAP = 0.05, 0.0
+    t = time.perf_counter()
+    p.set({"details": "In the main menu"})
+    res["set() returns at once"] = time.perf_counter() - t < 0.01
+    res["reconnects once Discord is there"] = wait(lambda: p.connected and any(op == 1 for op, _ in log))
+    hand = next((m for op, m in log if op == 0), {})
+    res["handshake uses the app id"] = hand.get("client_id") == D.CLIENT_ID == "1577029047857455144"
+    acts = [m for op, m in log if op == 1 and m.get("cmd") == "SET_ACTIVITY"]
+    res["activity sent"] = bool(acts) and acts[-1]["args"]["activity"]["details"] == "In the main menu"
+    n = len(log)
+    p.enabled = False
+    res["off clears the status"] = wait(lambda: any(op == 1 and "activity" not in m["args"] for op, m in log[n:]))
+    n = len(log)
+    p.set({"details": "x"})
+    time.sleep(0.2)
+    res["off sends nothing more"] = len(log) == n
+    p.close()
+
+    log2, pipes = [], []
+
+    def connect2():  # the first connection breaks on its first write, the next one works
+        pipes.append(FakePipe(log2, fail_write=not pipes))
+        return pipes[-1]
+
+    p = D.Presence(connect=connect2)
+    p.RETRY, p.MIN_GAP = 0.05, 0.0
+    p.set({"details": "F1-1"})
+    res["broken pipe: reconnects"] = wait(lambda: len(pipes) >= 2 and any(op == 1 for op, _ in log2))
+    res["broken pipe: old one closed"] = pipes[0].closed
+    p.close()
+
+    hang = threading.Event()
+    p = D.Presence(connect=lambda: FakePipe([], hang=hang))
+    p.RETRY, p.MIN_GAP = 0.05, 0.0
+    p.set({"details": "a"})
+    time.sleep(0.1)
+    t = time.perf_counter()
+    for i in range(50):
+        p.set({"details": str(i)})
+    res["Discord hanging never blocks set()"] = time.perf_counter() - t < 0.05
+    t = time.perf_counter()
+    p.close()
+    res["close() never hangs"] = time.perf_counter() - t < 0.5
+    hang.set()
+
+    def no_discord():
+        raise OSError("no Discord")
+
+    p = D.Presence(connect=no_discord)
+    p.RETRY = 0.01
+    p.set({"details": "a"})
+    time.sleep(0.1)
+    res["no Discord: quiet, not connected"] = not p.connected and p.sent == 0
+    p.close()
+
+    # the status for each scene
+    res["setting defaults on"] = app.meta.settings.get("discord") is True
+    app.set_scene(MainMenu(app))
+    st = D.status_for(app) or {}
+    res["menu status"] = st.get("details") == "In the main menu" and st["assets"]["large_image"] == "logo"
+    run, sc = new_run(app, {})
+    app.set_scene(sc)
+    st = D.status_for(app) or {}
+    name = run.players[0].char["name"]
+    res["run status: character and floor"] = st.get("details", "").startswith(name) and "F1-1" in st["details"]
+    res["run status: solo"] = st.get("state") == "Solo"
+    start = st.get("timestamps", {}).get("start")
+    res["run status: start time"] = isinstance(start, int) and abs(start - (time.time() - run.time)) < 2
+    run.time += 30
+    res["start time stays put"] = (D.status_for(app) or {}).get("timestamps", {}).get("start") == start
+    run.room.kind, run.room.cleared = "boss", False
+    res["boss status"] = (D.status_for(app) or {}).get("details", "").startswith("Boss fight")
+    run.room.kind, run.room.cleared = "final", True
+    res["final fight is a boss fight"] = (D.status_for(app) or {}).get("details", "").startswith("Boss fight")
+    run.room.kind, run.room.cleared = "start", True
+    app.set_scene(ResultScene(app, sc.session, run=run))
+    res["result status"] = (D.status_for(app) or {}).get("details") == "Run over"
+    app.set_scene(MainMenu(app))
+
+    for k, v in res.items():
+        print(f"  {k:55s} {'OK' if v else 'FAIL'}")
+    return all(res.values())
+
+
 def main():
     app = A.fresh_app("content")
     good = True
     for name, fn in (("actives", actives), ("synergies", synergies), ("daily", daily),
                      ("new content", new_content), ("levels", levels), ("blessing levels", blessing_levels),
                      ("item sources", sources), ("picker safety", picker_safe), ("medic", medic), ("melee", melee), ("shots", shots), ("rocket", rocket), ("quest defs", quest_defs), ("quest progress", quest_progress),
-                     ("quest board", quest_board), ("doors", doors)):
+                     ("quest board", quest_board), ("doors", doors), ("discord", discord)):
         print(name.upper())
         try:
             r = fn(app)

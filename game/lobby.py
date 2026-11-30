@@ -1902,6 +1902,8 @@ class SettingsScene(MenuScene):
                        size=17)
         self.ui.toggle(surf, pygame.Rect(r.x, r.y + 134, r.width, 40), st.get("auto_update", True),
                        lambda v: self.set("auto_update", v), "Auto-update (exe)")
+        self.ui.toggle(surf, pygame.Rect(r.x, r.y + 182, r.width, 40), st.get("discord", True),
+                       lambda v: self.set("discord", v), "Discord status")
 
     def draw_voice(self, surf, r, x, w):
         a = self.app.assets
