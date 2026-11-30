@@ -1089,7 +1089,8 @@ class LobbyScene(MenuScene):
         for ln in T.wrap(T.body(15), ch.get("desc", "").split(" Special:")[0], tw)[:2]:
             T.text(surf, T.body(15), ln, (x, y), T.TEXT_2)
             y += 22
-        stats = [("DAMAGE", f"{w['dmg']:g}" + (f" x{w['pellets']}" if w.get("pellets", 1) > 1 else "")),
+        dmg = ("HEALS", f"{w['dmg'] * 100:g}%") if w.get("heal") else             ("DAMAGE", f"{w['dmg']:g}" + (f" x{w['pellets']}" if w.get("pellets", 1) > 1 else ""))  # (% of max HP)
+        stats = [dmg,
                  ("SHOTS/S", f"{1 / w['delay']:.1f}"), ("MAG", str(w["mag"])), ("RELOAD", f"{w['reload']:g}s")]
         cw = (tw - 24) // 4
         for i, (k, v) in enumerate(stats):

@@ -965,7 +965,7 @@ def medic(app):
     hg = C.WEAPONS["healgun"]
     res["healgun values"] = (hg["name"], hg["dmg"], hg["delay"], hg["mag"], hg["reload"], hg["speed"], hg["range"],
                              hg["size"], hg["color"], hg["heal"]) == (
-        "Heal Gun", 0.03, 0.22, 12, 1.0, 900, 1600, 7, (110, 255, 150), True)
+        "Heal Gun", 0.015, 0.22, 12, 1.0, 900, 1600, 7, (110, 255, 150), True)
     # straight at B, with an enemy in the path and A hurt
     b.hp = b.max_hp * 0.5
     a.hp = a.max_hp * 0.5
@@ -976,7 +976,7 @@ def medic(app):
         shoot(run, a, 1)
         step(run, 70)
     gain = (b.hp - b_hp) / b.max_hp
-    res["10 shots heal ~30%"] = abs(gain - 0.30) <= 0.031
+    res["10 shots heal ~15%"] = abs(gain - 0.15) <= 0.016
     res["enemy untouched"] = en.hp == en_hp
     res["shooter not healed"] = a.hp == a_hp
     # off to the side, within the cone: homing reaches
@@ -1032,7 +1032,7 @@ def medic(app):
     run.quests = Q()
     shoot(run, a, 1)
     step(run, 70)
-    res["famine halves it"] = abs((b.hp - h0) - 0.5 * 0.03 * b.max_hp) < 0.01
+    res["famine halves it"] = abs((b.hp - h0) - 0.5 * 0.015 * b.max_hp) < 0.01
     # field pistol dps
     fp, tp = C.WEAPONS["fieldpistol"], C.WEAPONS["pistol"]
     res["field pistol 88-92% dps"] = 0.88 <= (fp["dmg"] / fp["delay"]) / (tp["dmg"] / tp["delay"]) <= 0.92
@@ -1053,7 +1053,7 @@ def medic(app):
         h_b, h_a = b.hp, a.hp
         for _ in range(int(8.5 * 60)):
             run.update(1 / 60, {})
-        res["inside healed 16 pulses"] = abs((b.hp - h_b) / b.max_hp - 0.32) < 0.011 and a.hp > h_a
+        res["inside healed 16 pulses"] = abs((b.hp - h_b) / b.max_hp - 0.16) < 0.011 and a.hp > h_a
         res["station gone after 8 s"] = not any(isinstance(x, MedStation) for x in run.allies)
         run, a, b = setup()
         a.use_special(run, a.pos)

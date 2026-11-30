@@ -297,7 +297,26 @@ class Bot:
             if self.stuck > 2.5 and hasattr(w, "update") and w.__class__.__name__ == "Run":
                 p.pos = random_room_point(80, None, 0, w.room.obstacles)
                 self.stuck = 0
+        if p.char["id"] == "david":
+            aim, fire = self.medic(w, p, aim, fire, pressed)
         return dict(move=move, aim=aim, fire=fire, pressed=pressed | set(inp["pressed"]), focus=False)
+
+    def medic(self, w, p, aim, fire, pressed):
+        """David: the Heal Gun at a teammate within 700 px who is below 70% HP or downed (nearest first), the Field
+        Pistol otherwise; the Med Station when he or a teammate close to him is below 50%."""
+        mates = [q for q in w.players if q is not p and not q.dead and q.pos.distance_to(p.pos) <= 700]
+        hurt = [q for q in mates if q.downed or q.hp < 0.7 * q.max_hp]
+        want = "healgun" if hurt else "fieldpistol"
+        if p.weapon.id != want:
+            pressed.add("w1" if want == "healgun" else "w2")
+        elif hurt:
+            aim = V(min(hurt, key=lambda q: q.pos.distance_to(p.pos)).pos)
+            fire = True
+        near = [q for q in [p] + mates if q.pos.distance_to(p.pos) <= 170 and not q.dead]
+        pressed.discard("special")  # (the base bot throws it at random: the Med Station is for when it is needed)
+        if any(q.downed or q.hp < 0.5 * q.max_hp for q in near) and getattr(p, "special_cd", 0) <= 0:
+            pressed.add("special")
+        return aim, fire
 
 
 def step_all(apps, frames=1):
@@ -344,7 +363,7 @@ def solo(char_id, minutes, god, shots, seed, opts=None):
 
 
 # ======================================================================= co-op
-def coop(n_players, minutes, god, shots, opts=None, label="coop"):
+def coop(n_players, minutes, god, shots, opts=None, label="coop", char=None):
     """Host + (n-1) clients over real TCP sockets on localhost, all driven by bots."""
     port = random.randint(48000, 49000)
     host_app = fresh_app("host")
@@ -365,7 +384,7 @@ def coop(n_players, minutes, god, shots, opts=None, label="coop"):
         a = fresh_app(f"client{i}")
         a.meta.settings["name"] = f"Bot{i + 1}"
         a.meta.unlocked = [c["id"] for c in C.CHARACTERS]
-        a.meta.last_char = C.CHARACTERS[(i + 1) % len(C.CHARACTERS)]["id"]
+        a.meta.last_char = char or C.CHARACTERS[(i + 1) % len(C.CHARACTERS)]["id"]
         cs = Session.joining(a, join_to, port)
         clients.append((a, cs))
     apps = [host_app] + [a for a, _ in clients]
@@ -382,6 +401,8 @@ def coop(n_players, minutes, god, shots, opts=None, label="coop"):
         if len(hs.players) == n_players and all(cs.me for _, cs in clients):
             break
     assert len(hs.players) == n_players, f"only {len(hs.players)} joined"
+    if char:
+        hs.set_char(char)
     for a, cs in clients:
         cs.set_ready(True)
         cs.say(f"hi from {cs.me['name']}")
@@ -404,6 +425,7 @@ def coop(n_players, minutes, god, shots, opts=None, label="coop"):
     downed_once = False
     revived = False
     quest_taken = None
+    heal_seen = False  # a client saw a Heal Gun shot (bullet kind "heal") in a snapshot
     quest_seen = []  # one result per check of the clients' quest view (mid-run, and at the end if still in game)
     for f in range(int(minutes * 3600)):
         try:
@@ -414,6 +436,9 @@ def coop(n_players, minutes, god, shots, opts=None, label="coop"):
                     live = [run.quests.active[-1]]
                 quest_taken = live[0]["id"] if live else None
             step_all(apps)
+            if not heal_seen:
+                heal_seen = any(isinstance(a.scene, ClientGameScene) and
+                                any(b.kind == "heal" for b in a.scene.cw.bullets) for a, _ in clients)
             if f == 900:  # checked while everyone is still in the game (bots that die end the run early)
                 quest_seen.append(client_quest_check(clients, quest_taken))
         except Exception:
@@ -448,6 +473,14 @@ def coop(n_players, minutes, god, shots, opts=None, label="coop"):
     if any(isinstance(a.scene, ClientGameScene) for a, _ in clients):  # (a quest claimed at a board since is gone)
         still = quest_taken if any(q["id"] == quest_taken for q in run.quests.active) else None
         quest_seen.append(client_quest_check(clients, still))
+    david_in = any(p.char["id"] == "david" for p in run.players)
+    if david_in:
+        print(f"  heal shot seen by a client: {'yes' if heal_seen else 'NO'}")
+        if not heal_seen:
+            for a, cs in clients:
+                cs.close()
+            hs.close()
+            return False
     quest_ok = bool(quest_seen) and all(quest_seen)
     print(f"  quest check: {len(quest_seen)} run(s), {'ok' if quest_ok else 'FAILED' if quest_seen else 'NEVER RAN'}"
           f" (team quests on the host: {[q['id'] for q in run.quests.active]})")
@@ -586,7 +619,8 @@ def main():
         chars = [ARGS.char] if ARGS.char else [c["id"] for c in C.CHARACTERS]
         ok = all([solo(c, ARGS.minutes, ARGS.god, ARGS.shots, ARGS.seed + i) for i, c in enumerate(chars)])
     elif ARGS.mode == "coop":
-        ok = coop(ARGS.players, ARGS.minutes, ARGS.god, ARGS.shots, {"boss": ARGS.boss} if ARGS.boss else None)
+        ok = coop(ARGS.players, ARGS.minutes, ARGS.god, ARGS.shots, {"boss": ARGS.boss} if ARGS.boss else None,
+                    char=ARGS.char)
     elif ARGS.mode == "bosses":
         ok = bosses(ARGS.players)
     else:

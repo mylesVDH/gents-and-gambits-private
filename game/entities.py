@@ -508,11 +508,11 @@ class MedStation:
     """David's Med Station: pulses a little healing to everyone standing in its ring."""
     decoy = False
     radius = 170
-    heal_frac = 0.02
+    heal_frac = 0.01
     every = 0.5
     cool = 0.0
 
-    def __init__(self, pos, life=8.0, radius=170, heal_frac=0.02, every=0.5, src=None):
+    def __init__(self, pos, life=8.0, radius=170, heal_frac=0.01, every=0.5, src=None):
         self.src = src
         self.pos = V(pos)
         self.life = life

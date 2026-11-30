@@ -18,7 +18,7 @@ WEAPONS = {
                    speed=900, range=700, ammo=None, size=5, color=(255, 255, 200)),
     "fieldpistol": dict(name="Field Pistol", dmg=11.7, delay=0.19, mag=10, reload=0.8, spread=4, pellets=1,
                         speed=900, range=700, ammo=None, size=5, color=(255, 255, 200)),
-    "healgun": dict(name="Heal Gun", dmg=0.03, delay=0.22, mag=12, reload=1.0, spread=0, pellets=1,
+    "healgun": dict(name="Heal Gun", dmg=0.015, delay=0.22, mag=12, reload=1.0, spread=0, pellets=1,
                     speed=900, range=1600, ammo=None, size=7, color=(110, 255, 150), heal=True),
     "sniper": dict(name="Sniper Rifle", dmg=75, delay=0.85, mag=4, reload=1.5, spread=0, pellets=1,
                    speed=2100, range=1400, ammo=None, size=6, color=(255, 255, 255), pierce=3, streak=True),
