@@ -27,9 +27,10 @@ exactly as before (same Wi-Fi address, port forwarding, VPN).
 
 ## Or deploy on Render (free, no card; sleeps after 15 minutes without players)
 
-1. Push the repository to GitHub (the private repo is fine).
-2. On render.com: **New → Blueprint**, pick the repository. It reads `render.yaml` in the repository root and creates
-   the `gents-relay` web service on the free plan.
+1. Push the repository to GitHub (the private repo is fine): `git push private coop-voice-final`.
+2. On render.com: sign up with GitHub, then **New → Blueprint**, pick the repository and the branch that has
+   `render.yaml` (`coop-voice-final`), and **Apply**. It creates the `gents-relay` web service on the free plan (no
+   card) and deploys it in a minute or two.
 3. Your relay is at `wss://<service-name>.onrender.com`. After 15 idle minutes it sleeps; the first join after that
    waits about a minute while it wakes up.
 
