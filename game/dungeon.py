@@ -249,15 +249,18 @@ def layout_ok(obs, offs=None):
     # a cell is free when its centre isn't inside any obstacle grown by pad; each obstacle marks its own block of
     # cells (testing every cell against every obstacle took ~50 ms per floor in the big rooms)
     ox, oy = ROOM.left + step // 2, ROOM.top + step // 2
-    grid = [[True] * cols for _ in range(rows)]
-    for o in obs:
-        r = o.inflate(pad * 2, pad * 2)
-        x0, x1 = max(0, -(-(r.left - ox) // step)), min(cols, -(-(r.right - ox) // step))
-        y0, y1 = max(0, -(-(r.top - oy) // step)), min(rows, -(-(r.bottom - oy) // step))
-        if x1 > x0:
-            blocked = [False] * (x1 - x0)
-            for cy in range(y0, y1):
-                grid[cy][x0:x1] = blocked
+    def free_grid(pad):
+        g = [[True] * cols for _ in range(rows)]
+        for o in obs:
+            r = o.inflate(pad * 2, pad * 2)
+            x0, x1 = max(0, -(-(r.left - ox) // step)), min(cols, -(-(r.right - ox) // step))
+            y0, y1 = max(0, -(-(r.top - oy) // step)), min(rows, -(-(r.bottom - oy) // step))
+            if x1 > x0:
+                blocked = [False] * (x1 - x0)
+                for cy in range(y0, y1):
+                    g[cy][x0:x1] = blocked
+        return g
+    grid = free_grid(pad)
     total = sum(map(sum, grid))
     if offs:
         def cell(d, n):
@@ -279,7 +282,12 @@ def layout_ok(obs, offs=None):
             if 0 <= nx < cols and 0 <= ny < rows and grid[ny][nx] and (nx, ny) not in seen:
                 seen.add((nx, ny))
                 q.append((nx, ny))
-    return all(s in seen for s in starts) and len(seen) >= total * 0.97
+    if not (all(s in seen for s in starts) and len(seen) >= total * 0.97):
+        return False
+    # enemies spawn anywhere random_room_point allows (60 px in, 25 px off every blocker): none may be walled off
+    spawn = free_grid(25)
+    m = 60 // step
+    return all((x, y) in seen for y in range(m, rows - m) for x in range(m, cols - m) if spawn[y][x])
 
 
 def random_layout(offs=None):
@@ -517,6 +525,15 @@ def shape_walls(shape, offs=None):
     dx = {d: _door_c(d, (offs or {}).get(d, 0.5)) for d in "NSWE"}  # N / S: x of the door, W / E: y of the door
     if shape in NEW_SHAPES:
         return _new_shape(shape, dx)
+    walls = _old_shape(shape, dx, offs)
+    if walls and any(w.colliderect(c) for w in walls for c in _corridors(dx)):
+        return None  # a moved door would sit in or behind a wall
+    return walls
+
+
+def _old_shape(shape, dx, offs):
+    L, T, R, B = ROOM.left, ROOM.top, ROOM.right, ROOM.bottom
+    cx, cy = ROOM.centerx, ROOM.centery
     if shape == "small":  # a smaller room in the middle
         inner = ROOM.inflate(-random.choice([300, 380, 440]), -random.choice([150, 190]))
         return (_band_h(T, inner.top, dx["N"]) + _band_h(inner.bottom, B, dx["S"])

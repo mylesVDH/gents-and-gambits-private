@@ -1998,8 +1998,7 @@ def doors(app):
         d_ = 3 * D._CW // 2
         cors = [pygame.Rect(c["N"] - D._CW, T, 2 * D._CW, d_), pygame.Rect(c["S"] - D._CW, B - d_, 2 * D._CW, d_),
                 pygame.Rect(L, c["W"] - D._CW, d_, 2 * D._CW), pygame.Rect(R_ - d_, c["E"] - D._CW, d_, 2 * D._CW)]
-        if r.shape in NEW:
-            clear &= not any(w.colliderect(k) for w in r.walls for k in cors)
+        clear &= not any(w.colliderect(k) for w in r.walls for k in cors)
         inside &= all(S.ROOM.contains(w) for w in r.walls)
         if r.shape == "chamber":  # the reward spot (the room's middle) is never inside the side chamber
             r.reward = "gold"
@@ -2008,7 +2007,7 @@ def doors(app):
     print("  shape counts over 200 rooms:", {k: v for k, v in sorted(counts.items())})
     res["200 rooms: every new shape appears >= 5 times"] = all(counts[n] >= 5 for n in NEW)
     res["  every room passes layout_ok with its doors"] = connected
-    res["  no new-shape wall touches a door's corridor"] = clear
+    res["  no wall (any shape) touches a door's corridor"] = clear
     res["  no wall lies outside ROOM"] = inside
     rr = D.Room(0, 0, "challenge")
     other = set()
@@ -2019,6 +2018,36 @@ def doors(app):
         other.add(rr.shape)
     S.set_room_size(None)
     res["  other room kinds never get the new shapes"] = not (other & set(NEW))
+
+    # 7b. enemies never spawn walled off: every point random_room_point can return is reachable from the doors
+    stuck = 0
+    for seed in range(600):
+        random.seed(seed)
+        S.set_room_size(S.room_size_for(1 + seed % 6))
+        r = D.Room(0, 0, "combat")
+        D.build_combat_room(r)
+        obs = r.blockers()
+        fo = r.door_off
+        st = 20
+        cols, rows = S.ROOM.width // st, S.ROOM.height // st
+        def cells(pad):
+            return {(x, y) for x in range(cols) for y in range(rows)
+                    if not any(o.inflate(2 * pad, 2 * pad).collidepoint(S.ROOM.left + x * st + 10, S.ROOM.top + y * st + 10)
+                               for o in obs)}
+        free, spawn = cells(22), cells(25)  # where a player walks / where random_room_point may put an enemy
+        sx0 = int((S.ROOM.centerx if not fo else S.ROOM.left + fo.get("N", 0.5) * S.ROOM.width) - S.ROOM.left) // st
+        seen, q = {(sx0, 2)}, [(sx0, 2)]
+        while q:
+            cx_, cy_ = q.pop()
+            for nb in ((cx_ + 1, cy_), (cx_ - 1, cy_), (cx_, cy_ + 1), (cx_, cy_ - 1)):
+                if nb in free and nb not in seen:
+                    seen.add(nb)
+                    q.append(nb)
+        # every cell random_room_point could pick (60 px in from the walls, 25 px off every blocker)
+        if any((x, y) not in seen for (x, y) in spawn if 3 <= x < cols - 3 and 3 <= y < rows - 3):
+            stuck += 1
+    S.set_room_size(None)
+    res["600 rooms: no spawn point is walled off"] = stuck == 0
 
     # 8. speed: sliding doors cost at most 1.5x a floor's generation time
     def gen_time(offsets):
