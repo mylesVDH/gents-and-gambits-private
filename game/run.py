@@ -22,7 +22,7 @@ EMPTY_INPUT = dict(move=(0, 0), aim=(640, 360), fire=False, pressed=())
 
 BOSS_RATE = 0.04      # a boss takes at most ~4% of its max HP per second at full value ...
 BOSS_OVERFLOW = 0.15  # ... and only 15% of anything beyond that (The Celestial is exempt)
-GUARD_MULT = 0.35      # a boss takes 35% of every hit ... (The Celestial's beacons do that job for her)
+GUARD_MULT = 0.6       # a boss takes 60% of every hit ... (The Celestial's beacons do that job for her)
 WEAK_CAP_MULT = 3.0    # ... except in its own weak stage: full damage and 3x the per-second cap
 FINAL_RATE = 0.016    # Ali's final: slower still, so every one of his five phases gets played (was 0.022)
 # Multiplayer scaling, per player beyond the first (2 players = 1x these, 8 players = 7x):

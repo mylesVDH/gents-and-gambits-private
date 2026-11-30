@@ -1044,10 +1044,17 @@ class Boss(Enemy):
     # how much each phase multiplies an attack's counts; some bosses have their own curve
     PHASE_COUNTS = {"ginkel": (1.2, 1.35, 1.45)}  # David van Ginkel: a harder opening, a softer finale
 
+    BOSS_VOLUME = 1.3  # every regular boss attack throws about 30% more (Ali's final and the Celestial: their own)
+
     def n(self, base):
+        """How many of something an attack throws, in this phase: the phase's curve, times BOSS_VOLUME."""
         curve = self.PHASE_COUNTS.get(getattr(self, "bid", ""))
         k = curve[min(len(curve), self.phase) - 1] if curve else 1 + 0.35 * (self.phase - 1)
-        return int(base * k)
+        return int(base * k * self.BOSS_VOLUME + 0.5)
+
+    def v(self, base):
+        """A count that does not grow with the phase (a ring's spokes, a spiral's arms): just BOSS_VOLUME."""
+        return int(base * self.BOSS_VOLUME + 0.5)
 
     def stack_p3(self):
         """Phase 3: the chance a second attack runs alongside the first."""
