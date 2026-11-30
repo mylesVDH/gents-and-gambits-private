@@ -147,7 +147,7 @@ class Run(World):
         return self.coef ** 0.92 * self.floor_def.get("hard_hp", 1.0) *             (self.harder("hp") * (self.late_hp() if late else 1.0) if harder else 1.0)
 
     def dmg_mult(self):
-        return ((1 + (self.coef - 1) * 0.28) * self.floor_def.get("hard_dmg", 1.0) * self.harder("dmg") *
+        return ((1 + (self.coef - 1) * C.DMG_DEPTH) * self.floor_def.get("hard_dmg", 1.0) * self.harder("dmg") *
                 self.coop()["dmg"] * self.quests.mod("enemy_dmg"))
 
     def coop(self):

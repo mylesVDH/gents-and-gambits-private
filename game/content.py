@@ -491,7 +491,8 @@ HARDER = dict(hp=1.4, dmg=1.4, budget=1.2)
 # so late enemies keep up with late builds (regular bosses too; not The Celestial or Ali's final).
 HARDER_START = dict(hp=1.15, dmg=1.15, budget=1.0)
 HARDER_RAMP = 6
-LATE_FROM, LATE_HP = 8, 0.05
+LATE_FROM, LATE_HP = 8, 0.03  # was 0.05: late enemies were tanky but harmless
+DMG_DEPTH = 0.45  # enemy damage grows (coef - 1) x this with depth (was 0.28; HP grows ~coef^0.92)
 
 # --------------------------------------------------------------------------- bosses
 BOSSES = {

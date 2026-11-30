@@ -896,6 +896,7 @@
 "Last Stand": "背水一战",
 "Last downed by {0}": "最后击倒你的是：{0}",
 "Last warning.": "最后警告。",
+"Late floors: enemies hit harder as you go deeper, and their extra late-floor HP is trimmed (they were tanky but harmless)": "后期楼层：越深敌人攻击越痛，后期额外的生命值降低了（之前它们很耐打但没威胁）",
 "Later quests need {0}% less and pay {1}% more": "之后的任务目标减少 {0}%，奖励增加 {1}%",
 "Layered Up": "层层包裹",
 "Leaps to where you stand; ring of bullets on landing.": "跃向你所在的位置；落地时放出一圈子弹。",
