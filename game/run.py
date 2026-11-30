@@ -263,6 +263,8 @@ class Run(World):
                 break
         if spot is None:  # no clear floor at all: the farthest point from everything
             spot = max(grid or [self.free_spot(want)], key=lambda g: min([g.distance_to(k) for k in keep] or [999]))
+        if not claim_only and room.kind == "boss":  # the last boss' board: a Clean Sweep / Rush Hour settles here
+            self.quest_event("subfloor_end", all_cleared=all(r.cleared for r in self.rooms.values()))
         return self.quests.spawn_board(room, spot, claim_only)
 
     def place_players(self, center, axis=V(1, 0)):
@@ -298,6 +300,8 @@ class Run(World):
             p.downed = False
             p.boon_choice = None
             p.hp = max(p.hp, p.max_hp * 0.5)
+            if p.items.get("qunbreak"):  # Unbreakable: a hit shield in every boss fight, Ali's too
+                p.hit_shield = max(p.hit_shield, 1)
         self.place_players(V(ROOM.centerx, ROOM.bottom - 70))
         self.final = AliEngine(self)
         self.boss_hits_start = {p.pid: p.hits_taken for p in self.players}
@@ -998,7 +1002,6 @@ class Run(World):
         return True
 
     def on_chest_open(self, pos, p):
-        self.quest_event("chest")
         n = p.items.get("fireworks", 0)
         for i in range(6 * n):
             a = random.uniform(0, math.tau)

@@ -367,7 +367,7 @@ ROOM_LABEL = {"start": "START", "combat": "FIGHT", "boss": "BOSS", "treasure": "
 
 def _known(run):
     known = set()
-    if any(p.items.get("qmap") for p in run.players):  # Pathfinder's Map: the whole floor, boss room included
+    if run.player.items.get("qmap"):  # Pathfinder's Map: the holder's own minimap shows the whole floor (every machine alike)
         return set(run.rooms)
     for c, r in run.rooms.items():
         if r.visited:
@@ -636,7 +636,7 @@ def draw_boon_choice(surf, run, mouse, sel=None):
         if r.collidepoint(mouse):
             hover_i = i
         cards.append(r)
-    active = sel if sel is not None else hover_i
+    active = sel if sel is not None and sel < n else hover_i
     for i, (bid, ri) in enumerate(offers):
         d = C.BOONS[bid]
         rname, _, rcol = BOON_RARITY[ri]
@@ -894,7 +894,7 @@ def draw_level_choice(surf, run, mouse, sel=None):
     x0 = W // 2 - (n * cw + (n - 1) * gap) // 2
     cards = [pygame.Rect(x0 + i * (cw + gap), 160, cw, 380) for i in range(n)]
     hover_i = next((i for i, r in enumerate(cards) if r.collidepoint(mouse)), None)
-    active = sel if sel is not None else hover_i
+    active = sel if sel is not None and sel < n else hover_i
     for i, (iid, _rar) in enumerate(offers):
         d = C.ITEMS[iid]
         col = RARITY_COL.get(d["rarity"], T.LINE_HI)

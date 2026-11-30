@@ -6,6 +6,7 @@ while it is active and pays a quest-only upgrade (1 at a time).
 
 import random
 
+from . import content as C
 from .settings import GOLD
 from .util import V
 
@@ -26,18 +27,18 @@ MAIN = {
 
 GREATER = {
     "bloodmoon": dict(name="Blood Moon", desc="Finish the next floor with nobody going down",
-                      fail="Fails if anyone goes down, or at the next board", track="no_down", target=0,
+                      fail="Fails if anyone goes down", track="no_down", target=0,
                       handicap="Enemies deal +30% damage", mod={"enemy_dmg": 1.3}),
     "elitenight": dict(name="Elite Night", desc="Kill {0} elites", fail="Fails at the next board",
                        track="elites", target=20, handicap="Elites spawn 3x as often", mod={"elite": 3.0}),
-    "famine": dict(name="Famine", desc="Beat the next floor's last boss", fail="Fails at the next board",
+    "famine": dict(name="Famine", desc="Beat the next floor's last boss", fail="Cannot fail: ends at the next board",
                    track="survive", target=0, handicap="All healing is halved", mod={"heal": 0.5}),
-    "glass": dict(name="Glass Bones", desc="Beat the next floor's last boss", fail="Fails at the next board",
+    "glass": dict(name="Glass Bones", desc="Beat the next floor's last boss", fail="Cannot fail: ends at the next board",
                   track="survive", target=0, handicap="Everyone's max HP -30%", mod={"max_hp": 0.7}),
-    "rush": dict(name="Rush Hour", desc="Clear every room of the next floor", fail="Fails at the next board",
+    "rush": dict(name="Rush Hour", desc="Clear every room of the next floor", fail="Fails if a floor ends with a room uncleared",
                  track="sweep", target=0, handicap="Enemies move and shoot 25% faster", mod={"enemy_speed": 1.25}),
     "ironbosses": dict(name="Iron Bosses", desc="Beat the next {0} bosses with nobody going down",
-                       fail="Fails if anyone goes down, or at the next board", track="no_down", target=3,
+                       fail="Fails if anyone goes down, or the next board comes first", track="no_down", target=3,
                        handicap="Bosses have +40% HP (not The Celestial or Ali)", mod={"boss_hp": 1.4}),
 }
 
@@ -163,8 +164,8 @@ class QuestLog:
     def on_board(self):
         """The next board: what only had to hold until now is done; a Greater still running ran out of time."""
         for q in self._live():
-            if self._def(q)["track"] in ("no_down", "sweep", "speed", "survive"):
-                self._done(q)
+            if q["id"] != "ironbosses" and self._def(q)["track"] in ("no_down", "sweep", "speed", "survive"):
+                self._done(q)  # (Iron Bosses is done by its 3rd boss, not by the board)
         for q in self._live():
             if q["kind"] == "greater":
                 self._fail(q, "not finished in time")
@@ -199,6 +200,9 @@ class QuestLog:
             have = {q["id"] for q in self.active}
             main = [i for i in MAIN if i not in have]
             great = [i for i in GREATER if i not in have]
+            nxt = C.FLOORS[(run.floor_idx + 1) % len(C.FLOORS)]
+            if nxt.get("style") == "void":  # the Void has no regular bosses: Iron Bosses would be a Greater for free
+                great = [i for i in great if i != "ironbosses"]
             self.offers = [[i, "main"] for i in rng.sample(main, min(3, len(main)))] +                           [[i, "greater"] for i in rng.sample(great, min(1, len(great)))]
         room.quest_board = True
         board = QuestBoard(pos, claim_only)
@@ -218,7 +222,9 @@ class QuestLog:
                 run.fx.text(p.pos - V(0, 80), f"+${int(round(gold))}", GOLD, 24)
                 if great:
                     p.quest_bank += 1
-            run.give_level_share(XP_SHARE[q["kind"]])
+            for p in players:  # Quest Master pays its 25% on the XP too
+                if not p.dead:
+                    run.give_xp(XP_SHARE[q["kind"]] * C.need_xp(p.level) * (1.25 if p.items.get("qmaster") else 1.0), [p])
             paid += 1
         self.active = [q for q in self.active if q["state"] == "active"]
         if paid:

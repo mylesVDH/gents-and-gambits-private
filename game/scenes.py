@@ -90,7 +90,7 @@ class PlayScene(Scene):
                     self.boon_sel = ((self.boon_sel if self.boon_sel is not None else 0) - 1) % n
                 elif e.key in (pygame.K_RIGHT, pygame.K_d):
                     self.boon_sel = ((self.boon_sel if self.boon_sel is not None else -1) + 1) % n
-                elif e.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE) and self.boon_sel is not None:
+                elif e.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE) and self.boon_sel is not None and self.boon_sel < n:
                     self.boon_pick = self.boon_sel
                 return
             if e.key == pygame.K_ESCAPE:
@@ -161,7 +161,7 @@ class PlayScene(Scene):
             return []
         if me is not None and me.boon_choice:
             ev = pad.menu_events(dt, (W, H))
-            if pad.pressed("a") and self.boon_sel is not None:
+            if pad.pressed("a") and self.boon_sel is not None and self.boon_sel < len(me.boon_choice["offers"]):
                 self.boon_pick = self.boon_sel
                 ev = [e for e in ev if e.type != pygame.MOUSEBUTTONDOWN]
             return ev
@@ -227,6 +227,13 @@ class PlayScene(Scene):
             pygame.mouse.set_visible(ui_open)
         if me is None or not me.boon_choice:
             self.boon_sel = None
+            self._pick_key = None
+        else:  # a different picker (or a refreshed board) never inherits the last one's selected card
+            bc = me.boon_choice
+            key = (bc.get("kind"), bc.get("god"), bc.get("opened"), len(bc["offers"]))
+            if key != getattr(self, "_pick_key", None):
+                self._pick_key = key
+                self.boon_sel = None
         if me is not None and me.boon_choice:
             self.boon_ui = draw_boon_choice(surf, w, mouse, self.boon_sel)
         elif self.paused:

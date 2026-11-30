@@ -185,6 +185,30 @@ assert [e[1] for e in run.quest_view["a"]] == ["main", "main"], run.quest_view
 step(ev_key(pygame.K_ESCAPE))
 step()
 assert run.player.boon_choice is None
+# a card selected on the board must not carry into the picker that opens next (banked quest reward / level-up)
+for bank in ("quest_bank", "level_bank"):
+    run.quests.offers = []
+    board2 = run.quests.spawn_board(run.room, run.player.pos + V(110, 0))
+    board2.interact(run, run.player)
+    for _ in range(35):
+        step()
+    assert len(app.scene.boon_ui["cards"]) == 4
+    step(click(app.scene.boon_ui["cards"][3].center))  # select the Greater card (no second click)
+    assert app.scene.boon_sel == 3
+    setattr(run.player, bank, 1)
+    step(ev_key(pygame.K_ESCAPE))  # the board closes and the banked picker opens in the same update
+    for _ in range(4):
+        step()  # would raise IndexError (GG_RAISE) on a stale selection
+    nb = run.player.boon_choice
+    assert nb and nb["kind"] == ("quest_reward" if bank == "quest_bank" else "level"), nb
+    assert app.scene.boon_sel is None, app.scene.boon_sel
+    for _ in range(35):
+        step()
+    step(ev_key(pygame.K_1))
+    step()
+    assert run.player.boon_choice is None
+    for k in list(run.quests.active):
+        run.quests.active.remove(k)
 # the quest panel on the M screen, then every state of the panel on its own
 step(ev_key(pygame.K_TAB))
 shot("map_quests")

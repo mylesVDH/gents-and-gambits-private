@@ -721,6 +721,7 @@ class Chest(Interactable):
             run.room.pickups.append(run.make_pickup(self.pos, "heart"))
         run.fx.burst(self.pos, RARITY_COL["uncommon" if big else "common"], 26, 260)
         run.sound.play("item", pos=self.pos)
+        run.quest_event("chest")
         run.on_chest_open(self.pos, p)
 
     def draw(self, surf, off, assets):

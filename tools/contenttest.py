@@ -506,10 +506,16 @@ def quest_defs(app):
     room2.interactables = []
     run4.populate(room2)
     res["ledger next floor"] = sum(1 for i in room2.interactables if getattr(i, "free", False)) == 1
-    # Pathfinder's Map: the whole floor is known
+    # Pathfinder's Map: the holder's own minimap shows the whole floor, a teammate's does not (same on every machine)
     from game import ui as _ui
     run5, me5, _e = fresh_fight(app, ("qmap",))
     res["map reveals floor"] = _ui._known(run5) == set(run5.rooms)
+    run5.players.append(type(me5).__new__(type(me5)))  # a teammate without the map
+    run5.players[-1].items = {}
+    me5.items.pop("qmap")
+    run5.players[0].items = me5.items
+    run5.players[-1].items = {"qmap": 1}
+    res["map only for the holder"] = _ui._known(run5) != set(run5.rooms)
     for k, v in res.items():
         print(f"  {k:22s} {'OK' if v else 'FAIL'}")
     return all(res.values())
@@ -573,11 +579,13 @@ def quest_progress(app):
     res["timeout save fails nobody"] = nb["state"] == "failed" and me.hp > 0
     # iron bosses: +40% HP except the Celestial
     from game import content as C
-    C.BOSSES.setdefault("celestial", dict(C.BOSSES["mario"]))
-    hp0 = {bid: Boss(run, bid, me.pos).max_hp for bid in ("celestial", "mario")}
+    # (The Celestial and Ali's final are engines of their own, not Boss objects, and never read the handicap)
+    import inspect
+    from game import celestial as _cel, finalboss as _fb
+    hp0 = Boss(run, "mario", me.pos).max_hp
     Q.take("ironbosses")
-    hp1 = {bid: Boss(run, bid, me.pos).max_hp for bid in ("celestial", "mario")}
-    res["ironbosses boss hp"] = abs(hp1["celestial"] - hp0["celestial"]) < 1e-6 and         abs(hp1["mario"] - hp0["mario"] * 1.4) < 1e-6
+    hp1 = Boss(run, "mario", me.pos).max_hp
+    res["ironbosses boss hp"] = abs(hp1 - hp0 * 1.4) < 1e-6 and "celestial" not in C.BOSSES and         "boss_hp" not in inspect.getsource(_cel) and "boss_hp" not in inspect.getsource(_fb)
     Q.on_board()
     res["handicap gone after"] = Q.mod("boss_hp") == 1.0
     def fresh(*ids):
@@ -671,6 +679,68 @@ def quest_progress(app):
     run.continue_loop()
     res["loop ends greater"] = Q.active[0]["state"] == "failed" and Q.active[1]["state"] == "active" and \
         Q.mod("max_hp") == 1.0 and me.max_hp > mx2
+    # Treasure Hunter counts chests that are opened, not level-ups (the Firework Pack celebrates those)
+    from game.entities import Chest
+    fresh("treasure")
+    run.give_xp(10 ** 7, [me])
+    res["levelup not a chest"] = Q.active[0]["p"] == 0
+    ch = Chest(me.pos + V(40, 0), "small")
+    ch.interact(run, me)
+    res["real chest counts"] = Q.active[0]["p"] == 1
+    # Clean Sweep / Rush Hour settle when the last boss' board appears (clear_room places it before next_floor)
+    from game import content as _C
+    for qid in ("sweep", "rush"):
+        for others_cleared in (False, True):
+            fresh(qid)
+            run.sub = _C.SUBFLOORS - 1
+            run.room.kind = "boss"
+            run.room.cleared = False
+            for r in run.rooms.values():
+                r.cleared = others_cleared
+            run.room.cleared = False
+            run.clear_room()
+            st = Q.active[0]["state"]
+            res[f"{qid} board check {'clean' if others_cleared else 'uncleared'}"] = st == ("done" if others_cleared else "failed")
+            Q.active = []
+    # Quest Master pays the XP bonus too
+    run.sub = 0
+    for r in run.rooms.values():
+        r.cleared = False
+    run.room.kind = "combat"
+    me.xp, me.level = 0, 5
+    Q.active = [dict(id="exterminator", kind="main", p=1, n=1, state="done", why="")]
+    Q.claim([me])
+    xp_plain = me.xp
+    me.xp = 0
+    me.items["qmaster"] = 1
+    Q.active = [dict(id="exterminator", kind="main", p=1, n=1, state="done", why="")]
+    Q.claim([me])
+    res["qmaster pays 25% more xp"] = xp_plain > 0 and abs(me.xp - xp_plain * 1.25) < 1e-6
+    me.items.pop("qmaster")
+    # Iron Bosses: finished by its 3rd boss, failed when the board comes first; not offered before the Void
+    fresh("ironbosses")
+    Q.event("boss_kill")
+    Q.on_board()
+    res["ironbosses fails short at board"] = Q.active[0]["state"] == "failed" and Q.mod("boss_hp") == 1.0
+    voidi = next(i for i, f in enumerate(_C.FLOORS) if f.get("style") == "void")
+    seen = set()
+    for fl in (voidi - 1, 0):
+        run.floor_idx = fl
+        for sub in range(60):
+            run.sub = sub % _C.SUBFLOORS
+            Q.active = []
+            Q.spawn_board(run.room, me.pos + V(90, 0))
+            if fl == voidi - 1:
+                seen |= {o[0] for o in Q.offers}
+            else:
+                seen.add("")
+    res["no ironbosses before the void"] = "ironbosses" not in seen
+    Q.active = []
+    # Unbreakable gives its hit shield in Ali's final too
+    me.items["qunbreak"] = 1
+    me.hit_shield = 0
+    run.start_final()
+    res["unbreakable in final"] = me.hit_shield >= 1
     # a run without a quest log (and a player stub on one) ignores events and handicaps
     run.quests = None
     try:
