@@ -25,6 +25,7 @@ DEFAULT_SETTINGS = dict(
     keys={},                # rebound controls: {action: [key names]} (game/controls.py has the defaults)
     hints=True,             # first-time tips
     bullet_style="normal",  # normal | contrast: enemy bullets drawn bright with a dark rim (colour-blind friendly)
+    host_mode="server",      # HOST CO-OP: server (join code) | lan (same Wi-Fi) | router (open port, legacy)
     last_host="",            # the address last joined ("" until you join one)
     port=47474,
 )

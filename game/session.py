@@ -61,15 +61,18 @@ class Session:
         return cls(app, "solo")
 
     @classmethod
-    def hosting(cls, app, port):
+    def hosting(cls, app, port, mode="server"):
+        """mode: how friends reach the host (HOST CO-OP picker). server: a 5-letter code through the join-code
+        relay; lan: same Wi-Fi only; router: open the port on the router (legacy). The lobby shows the code."""
         host = Host(port)  # may raise OSError (port busy)
         s = cls(app, "host", host=host)
-        s.chat.system(f"Hosting on port {port}. Friends join with the address at the top.")
-        if not os.environ.get("GG_NO_UPNP"):  # friends in other houses: open the port on the router (game/upnp.py)
+        s.host_mode = mode
+        s.ports = s.relay = None
+        if mode == "router" and not os.environ.get("GG_NO_UPNP"):  # open the port on the router (game/upnp.py)
             from .upnp import PortOpener
             s.ports = PortOpener(port)
         from .wsrelay import relay_url, RelayHost
-        if relay_url():  # a join code through the relay: works from any network, phone hotspots too
+        if mode == "server" and relay_url():  # works from any network, phone hotspots too
             s.relay = host.relay = RelayHost()
         return s
 

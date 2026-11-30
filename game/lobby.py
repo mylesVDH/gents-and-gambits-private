@@ -370,14 +370,9 @@ class MainMenu(MenuScene):
         self.app.set_scene(LobbyScene(self.app, Session.solo(self.app)))
 
     def go_host(self):
+        """HOST CO-OP: first pick how friends reach you (HostPickScene)."""
         self.commit_name()
-        port = int(self.app.meta.settings.get("port", DEFAULT_PORT))
-        try:
-            s = Session.hosting(self.app, port)
-        except OSError as e:
-            self.message, self.msg_t = f"Could not host on port {port}: {e.strerror or e}", 6
-            return
-        self.app.set_scene(LobbyScene(self.app, s))
+        self.app.set_scene(HostPickScene(self.app))
 
     def open_mirror(self):
         self.commit_name()
@@ -396,7 +391,7 @@ class MainMenu(MenuScene):
                        hint="ENTER")
         self.ui.button(surf, pygame.Rect(x0, ny + 70, 400, 52), "HOST CO-OP", self.go_host, size=27, hint="up to 8")
         self.ui.button(surf, pygame.Rect(x0, ny + 132, 400, 52), "JOIN GAME",
-                       lambda: self.app.set_scene(JoinScene(self.app)), size=27, hint="IP or code")
+                       lambda: self.app.set_scene(JoinScene(self.app)), size=27, hint="type a code")
         bw = (400 - 20) // 3
         for i, (label, scene) in enumerate([("INDEX", IndexScene), ("TROPHIES", AchievementsScene),
                                             ("SETTINGS", SettingsScene)]):
@@ -516,6 +511,96 @@ class MainMenu(MenuScene):
 
 
 # =============================================================================== join
+def fit_display(text, size, width):
+    """The biggest display font (at most size) that fits text in width."""
+    while size > 14 and T.display(size).size(text)[0] > width:
+        size -= 2
+    return T.display(size)
+
+
+HOST_MODES = [  # (mode, tag, title, what it is, colour, example label, example code, the catch)
+    ("server", "RECOMMENDED", "JOIN CODE SERVER",
+     "Friends anywhere join with a 5-letter code. Nothing to set up, phone hotspots work too.",
+     "green", "A CODE LIKE", "KZ7QF", "After a quiet spell the server takes up to a minute to start."),
+    ("lan", "FASTEST", "SAME WI-FI (LAN)",
+     "Everyone on your home network. Instant, works without internet.",
+     "cyan", "YOUR CODE", None, "Only for players on the same Wi-Fi or cable network."),
+    ("router", "LEGACY", "OVER YOUR ROUTER",
+     "Friends connect straight to your PC over the internet. Your router must open the game's port (the game "
+     "tries this itself).",
+     "orange", "A CODE LIKE", "R4WT-9HCK", "Many routers and phone hotspots block this. Try the code server first."),
+]
+
+
+class HostPickScene(MenuScene):
+    """HOST CO-OP: how friends reach you. Each way hosts only its own way; the lobby shows the matching code."""
+
+    def __init__(self, app, message=""):
+        super().__init__(app)
+        self.message, self.msg_t = message, 6.0 if message else 0.0
+
+    def handle(self, e):
+        if e.type == pygame.KEYDOWN and e.key == pygame.K_ESCAPE:
+            self.app.set_scene(MainMenu(self.app))
+            return
+        if e.type == pygame.KEYDOWN and e.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+            self.host(self.app.meta.settings.get("host_mode", "server"))
+            return
+        super().handle(e)
+
+    def update(self, dt):
+        super().update(dt)
+        self.msg_t -= dt
+
+    def host(self, mode):
+        st = self.app.meta.settings
+        st["host_mode"] = mode
+        self.app.meta.save()
+        port = int(st.get("port", DEFAULT_PORT))
+        try:
+            s = Session.hosting(self.app, port, mode)
+        except OSError as e:
+            self.message, self.msg_t = f"Could not host on port {port}: {e.strerror or e}", 6.0
+            return
+        self.app.set_scene(LobbyScene(self.app, s))
+
+    def draw(self, surf):
+        self.bg.draw(surf)
+        self.ui.begin()
+        top_bar(self, surf, "HOST CO-OP", lambda: self.app.set_scene(MainMenu(self.app)),
+                "How should friends reach you?")
+        from .wsrelay import relay_url
+        from .hostcode import encode
+        port = int(self.app.meta.settings.get("port", DEFAULT_PORT))
+        last = self.app.meta.settings.get("host_mode", "server")
+        cols = {"green": T.GREEN, "cyan": T.CYAN, "orange": T.ORANGE}
+        cw, gap, top = 380, 24, 128
+        x0 = (W - (cw * 3 + gap * 2)) // 2
+        for i, (mode, tag, title, what, col, label, example, catch) in enumerate(HOST_MODES):
+            col = cols[col]
+            r = pygame.Rect(x0 + i * (cw + gap), top, cw, 470)
+            off = mode == "server" and not relay_url()
+            T.box(surf, r, T.SURF, T.GOLD if mode == last else T.LINE, 2)
+            T.caps(surf, tag, (r.x + 24, r.y + 26), col, 12)
+            T.text(surf, T.display(26), title, (r.x + 24, r.y + 50), T.TEXT)
+            for j, ln in enumerate(T.wrap(T.body(16), what, r.width - 48)[:4]):
+                T.text(surf, T.body(16), ln, (r.x + 24, r.y + 100 + j * 24), T.TEXT_2)
+            cb = pygame.Rect(r.x + 24, r.y + 210, r.width - 48, 96)
+            T.box(surf, cb, T.BG, T.LINE, 2)
+            T.caps(surf, label, (cb.x + 16, cb.y + 14), T.MUTED, 12)
+            code = example or encode((local_ips() or ["127.0.0.1"])[0], port)
+            T.text(surf, T.display(38 if len(code) <= 9 else 28), code, (cb.x + 16, cb.y + 38), col)
+            note = "Not available in this version." if off else catch
+            for j, ln in enumerate(T.wrap(T.body(14), note, r.width - 48)[:2]):
+                T.text(surf, T.body(14), ln, (r.x + 24, r.y + 326 + j * 20), T.RED if off else T.FAINT)
+            self.ui.button(surf, pygame.Rect(r.x + 24, r.bottom - 84, r.width - 48, 60), "HOST",
+                           lambda m=mode: self.host(m), primary=mode == last and not off, size=26, enabled=not off)
+        if self.msg_t > 0:
+            T.text(surf, T.body(16, True), self.message, (W // 2, H - 40), T.RED, "center")
+        else:
+            T.text(surf, T.body(14), "Your pick is remembered for next time.", (W // 2, H - 40), T.FAINT, "center")
+
+
 JOIN_VPNS = ("100.64.0.0/10", "26.0.0.0/8", "25.0.0.0/8")  # Tailscale / ZeroTier-style, Radmin VPN, Hamachi
 
 
@@ -536,19 +621,18 @@ def join_hint(host, error):
     try:
         ip = ipaddress.ip_address(host)
     except ValueError:
-        return ". No answer. Check the address in the host's lobby, and that the host is still in it."
+        return ". No answer. Check the code in the host's lobby, and that the host is still in it."
     if ip.is_loopback:
         return ". No game is hosted on this PC right now."
     if ip.version == 4 and any(ip in ipaddress.ip_network(n) for n in JOIN_VPNS):
         return (". No answer over the VPN. Check that you and the host are connected to the same VPN network, and "
                 "that the host is in their lobby.")
     if ip.is_private:
-        return (". No answer from the host's PC. Check that they are in their lobby and that this is the address it "
+        return (". No answer from the host's PC. Check that they are in their lobby and that this is the code it "
                 "shows (it can change). Windows Firewall on the host's PC may be blocking the game: allow Gents & "
                 "Gambits there.")
-    return (". No answer. If this is the host's INTERNET address, their router must forward the game's TCP port to "
-            "their PC (the game tries this itself, but not every router allows it). On the same Wi-Fi, use their "
-            "local address (192.168...) instead.")
+    return (". No answer. The host's router must forward the game's TCP port to their PC (the game tries this "
+            "itself, but not every router allows it). Easier: the host picks the join code server.")
 
 
 def join_failure(host, error):
@@ -558,17 +642,22 @@ def join_failure(host, error):
 
 
 class JoinScene(MenuScene):
+    """JOIN GAME: one box for the code from the host's lobby (a 5-letter join code, a Same Wi-Fi / router code, or a
+    plain address), your name, and a status line that says what's happening."""
+    WAKE_HINT_AFTER = 3.0  # a join code that takes longer than this: the join-code server is waking up
+
     def __init__(self, app):
         super().__init__(app)
         st = app.meta.settings
         last = st.get("last_host", "")
         if last in ("127.0.0.1", "localhost"):  # the old default (still in older saves): start empty instead
             last = ""
-        self.addr = TextInput(last, 60, allowed="0123456789.:abcdefghijklmnopqrstuvwxyz-ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+        self.addr = TextInput(last, 60, allowed="0123456789.:abcdefghijklmnopqrstuvwxyz-ABCDEFGHIJKLMNOPQRSTUVWXYZ ")
         self.addr.active = True
         self.name = TextInput(st.get("name", "Player"), 16)
         self.session = None
-        self.status = ""
+        self.status, self.status_bad = "", False
+        self.join_t = 0.0
 
     def handle(self, e):
         if self.name.active:
@@ -608,28 +697,52 @@ class JoinScene(MenuScene):
             self.session.close()
         self.app.set_scene(MainMenu(self.app))
 
+    def say_bad(self, text):
+        self.status, self.status_bad = text, True
+
     def connect(self):
+        """What was typed: a join code (server), a Same Wi-Fi / router code, or an address (host or host:port)."""
+        from .wsrelay import is_code
+        from . import hostcode
         text = self.addr.text.strip()
         if not text:
+            self.say_bad("Type the code from the host's lobby.")
             return
-        host, port = text, int(self.app.meta.settings.get("port", DEFAULT_PORT))
-        if text.count(":") == 1:
-            host, p = text.split(":")
-            try:
-                port = int(p)
-            except ValueError:
-                self.status = "Bad port"
+        port = int(self.app.meta.settings.get("port", DEFAULT_PORT))
+        keep = None  # what goes in RECENT (join codes change every lobby, so they don't)
+        if is_code(text):
+            host = text.upper()
+        elif hostcode.looks_like(text):
+            got = hostcode.decode(text)
+            if got is None:
+                self.say_bad("That code has a typo. Check it letter by letter with the host's lobby.")
                 return
-        from .wsrelay import is_code
+            host, port = got
+            keep = hostcode.encode(host, port)
+        elif "." in text or ":" in text or text.lower() == "localhost":
+            host = text
+            if text.count(":") == 1:
+                host, p = text.split(":")
+                try:
+                    port = int(p)
+                except ValueError:
+                    self.say_bad("That address has a bad port after the ':'.")
+                    return
+            keep = text
+        else:
+            self.say_bad("That's not a code. Join codes have 5 letters (like KZ7QF); Same Wi-Fi and router codes "
+                         "have 8 (like ZA9B-MA4K).")
+            return
         st = self.app.meta.settings
-        if not is_code(text):  # join codes change every lobby: only addresses go in the recent list
-            st["last_host"] = text
-            st["recent_hosts"] = ([text] + [h for h in st.get("recent_hosts", []) if h != text])[:4]
+        if keep:
+            st["last_host"] = keep
+            st["recent_hosts"] = ([keep] + [h for h in st.get("recent_hosts", []) if h != keep])[:4]
         self.app.meta.save()
         if self.session:
             self.session.close()
         self.session = Session.joining(self.app, host, port)
-        self.status = (f"Joining with code {text.upper()}..." if is_code(text) else f"Connecting to {host}:{port}...")
+        self.status, self.status_bad = "Joining...", False
+        self.join_t = time.monotonic()
 
     def update(self, dt):
         super().update(dt)
@@ -638,66 +751,63 @@ class JoinScene(MenuScene):
             return
         for kind, pid, m in s.poll():
             if kind == "closed":
-                self.status = join_failure(s.client.host if s.client else "", s.error or "Could not connect")
+                self.say_bad(join_failure(s.client.host if s.client else "", s.error or "Could not connect"))
                 s.close()
                 self.session = None
                 return
         if s.client.state == "connected" and s.me is not None:
             self.app.set_scene(LobbyScene(self.app, s))
+            return
+        if getattr(s.client, "code", None) and s.client.state == "connecting" and \
+                time.monotonic() - self.join_t > self.WAKE_HINT_AFTER:
+            self.status = "Waking up the join-code server... this can take a minute."
 
     def draw(self, surf):
         self.bg.draw(surf)
         self.ui.begin()
         a = self.app.assets
-        from .wsrelay import relay_url
-        codes = bool(relay_url())
-        top_bar(self, surf, "JOIN GAME", self.back, "Ask the host for the join code shown in their lobby." if codes
-                else "Ask the host for the address shown in their lobby.")
-        L = pygame.Rect(32, 96, W - 64 - 400, H - 96 - 24)
-        T.box(surf, L)
-        T.caps(surf, "JOIN CODE OR ADDRESS" if codes else "HOST ADDRESS", (L.x + 28, L.y + 28), T.MUTED, 13)
-        ar = pygame.Rect(L.x + 28, L.y + 52, L.width - 56, 58)
-        self.addr.draw(surf, a, ar, "e.g. 192.168.1.20 or 100.64.0.5:47474", 32)
-        self.ui.regions.append((ar, self.focus_addr))
-        T.caps(surf, "YOUR NAME", (L.x + 28, L.y + 134), T.MUTED, 13)
-        nr = pygame.Rect(L.x + 28, L.y + 158, 360, 46)
-        self.name.draw(surf, a, nr, "Player", 26)
+        top_bar(self, surf, "JOIN GAME", self.back, "Type the code from the host's lobby.")
+        r = pygame.Rect(W // 2 - 330, 128, 660, 420)
+        T.box(surf, r, T.SURF, T.LINE, 2)
+        # the code: big letters in one box (codes are 5, 8 or 11 letters, or an address)
+        T.caps(surf, "JOIN CODE", (r.x + 40, r.y + 36), T.MUTED, 14)
+        cb = pygame.Rect(r.x + 40, r.y + 62, r.width - 80, 92)
+        on = self.addr.active
+        T.box(surf, cb, T.SURF_HI if self.addr.text else T.BG, T.GOLD if on else T.LINE_HI, 2)
+        shown = self.addr.text.upper()
+        f = T.display(52 if len(shown) <= 13 else 30)
+        if shown:
+            tr = T.text(surf, f, shown, (cb.x + 22, cb.centery + 2), T.TEXT, "midleft")
+            cx = tr.right + 4
+        else:
+            T.text(surf, f, "KZ7QF", (cb.x + 22, cb.centery + 2), T.LINE_HI, "midleft")
+            cx = cb.x + 20
+        if on and int(time.monotonic() * 2) % 2 == 0:
+            pygame.draw.rect(surf, T.GOLD, pygame.Rect(cx, cb.y + 20, 3, cb.height - 40))
+        self.ui.regions.append((cb, self.focus_addr))
+        T.caps(surf, "YOUR NAME", (r.x + 40, r.y + 182), T.MUTED, 14)
+        nr = pygame.Rect(r.x + 40, r.y + 206, 360, 46)
+        self.name.draw(surf, a, nr, "Player", 30)
         self.ui.regions.append((nr, self.focus_name))
-        self.ui.button(surf, pygame.Rect(L.x + 28, L.y + 232, 220, 56), "CONNECT", self.connect, primary=True,
-                       size=28)
+        jb = pygame.Rect(r.x + 40, r.y + 286, 220, 60)
+        self.ui.button(surf, jb, "JOIN", self.connect, primary=True, size=30)
         if self.status:
-            bad = self.session is None and not self.status.startswith("Connecting")
-            lines = T.wrap(T.body(16), self.status, L.right - (L.x + 268) - 28)[:4]  # long reasons wrap
+            f = T.body(16)
+            lines = T.wrap(f, self.status, r.right - jb.right - 68)[:4]
             for i, ln in enumerate(lines):
-                T.text(surf, T.body(16), ln, (L.x + 268, L.y + 260 + (i - (len(lines) - 1) / 2) * 22),
-                       T.RED if bad else T.GOLD, "midleft")
-        T.caps(surf, "RECENT", (L.x + 28, L.bottom - 82), T.MUTED, 13)
-        x = L.x + 28
-        for h in self.app.meta.settings.get("recent_hosts", [])[:4]:
-            w = T.body(14).size(h)[0] + 28
-            self.ui.button(surf, pygame.Rect(x, L.bottom - 56, w, 40), h,
-                           lambda h=h: setattr(self.addr, "text", h), size=19)
-            x += w + 8
-        if not self.app.meta.settings.get("recent_hosts"):
-            T.text(surf, T.body(14), "Hosts you join show up here.", (L.x + 28, L.bottom - 44), T.FAINT)
-        R = pygame.Rect(L.right + 20, 96, 380, H - 96 - 24)
-        T.box(surf, R)
-        T.caps(surf, "HOW TO CONNECT", (R.x + 24, R.y + 24), T.MUTED, 13)
-        y = R.y + 58
-        from .wsrelay import relay_url
-        tips = [("With a join code", "Type the 5-letter code from the host's lobby. Works from anywhere, phone "
-                                     "hotspots too.")] if relay_url() else []
-        for title, body in tips + [("Same Wi-Fi / LAN", "Use the host's local IP (192.168...)."),
-                            ("Over the internet", "The host forwards TCP port 47474, then you use their public IP."),
-                            ("Or a VPN", "Everyone joins the same Tailscale, ZeroTier or Radmin VPN network and "
-                                         "uses that IP.")]:
-            T.text(surf, T.display(17), title, (R.x + 24, y), T.TEXT)
-            y += 26
-            for ln in T.wrap(T.body(14), body, R.width - 48):
-                T.text(surf, T.body(14), ln, (R.x + 24, y), T.TEXT_2)
-                y += 20
-            y += 18
-        T.text(surf, T.body(13), "Up to 8 players. Voice chat starts in the lobby.", (R.x + 24, R.bottom - 32), T.FAINT)
+                T.text(surf, f, ln, (jb.right + 28, jb.centery + (i - (len(lines) - 1) / 2) * 22),
+                       T.RED if self.status_bad else T.GOLD, "midleft")
+        T.text(surf, T.body(13), "Playing on the same Wi-Fi or a VPN? The host's IP address works in the code box too.",
+               (r.x + 40, r.bottom - 34), T.FAINT)
+        recent = self.app.meta.settings.get("recent_hosts", [])[:4]
+        if recent:
+            y = r.bottom + 24
+            rc = T.caps(surf, "RECENT", (r.x, y + 20), T.MUTED, 13, anchor="midleft")
+            x = rc.right + 16
+            for h in recent:
+                w = T.body(14).size(h)[0] + 28
+                self.ui.button(surf, pygame.Rect(x, y, w, 40), h, lambda h=h: setattr(self.addr, "text", h), size=19)
+                x += w + 8
 
 
 # =============================================================================== crash screen
@@ -918,22 +1028,110 @@ class LobbyScene(MenuScene):
                 self.app.set_scene(ClientGameScene(self.app, s))
                 return
         s.voice_tick(dt)
+        if s.mode == "host":
+            self.announce()
 
-    # --------------------------------------------------------------- draw
-    def copy_address(self, which="lan"):
-        """Copies the same-Wi-Fi address, or the internet one (friends in other houses) when the port is open."""
-        s = self.session
-        ports = getattr(s, "ports", None)
-        relay = getattr(s, "relay", None)
-        if which == "code" and relay is not None and relay.code:
-            txt = relay.code
-        elif which == "internet" and ports is not None and ports.state == "open" and ports.public_ip:
-            txt = f"{ports.public_ip}:{s.host.port}"
+    # --------------------------------------------------------------- join code
+    def draw_invite(self, surf, cell):
+        """The squad's invite card: the code friends type, and where they type it."""
+        T.dashed_rect(surf, cell, T.LINE_HI, 8, 6, 2)
+        T.caps(surf, "INVITE FRIENDS", (cell.centerx, cell.y + 30), T.MUTED, 13, anchor="center")
+        text, col = self.code_state()
+        if self.join_code():
+            T.text(surf, fit_display(text, 34, cell.width - 24), text, (cell.centerx, cell.centery + 2), col, "center")
+            how = {"lan": "Same Wi-Fi only · JOIN GAME"}.get(
+                getattr(self.session, "host_mode", "server"), "JOIN GAME, then type the code")
+            f = T.body(13)
+            T.text(surf, f, T.fit(f, how, cell.width - 16), (cell.centerx, cell.bottom - 26), T.FAINT, "center")
+        elif col == T.GOLD:
+            T.text(surf, T.body(14), "Your code shows here", (cell.centerx, cell.centery + 2), T.FAINT, "center")
+            T.text(surf, T.body(13), "in a moment", (cell.centerx, cell.centery + 22), T.FAINT, "center")
         else:
-            txt = f"{(local_ips() or ['127.0.0.1'])[0]}:{s.host.port}"
+            T.text(surf, T.body(14), text, (cell.centerx, cell.centery + 2), col, "center")
+            T.text(surf, T.body(13), "See the chat", (cell.centerx, cell.centery + 22), T.FAINT, "center")
+
+    def draw_code_panel(self, surf, x):
+        """The header's code spot: CODE + the code friends type and one COPY, or what is happening instead."""
+        r = pygame.Rect(x, 26, 274, 44)
+        T.box(surf, r, T.SURF, T.LINE, 2)
+        c = T.caps(surf, "CODE", (r.x + 14, r.centery), T.MUTED, 12, anchor="midleft")
+        text, col = self.code_state()
+        if self.join_code():
+            T.text(surf, fit_display(text, 28, r.right - 74 - (c.right + 12)), text, (c.right + 12, r.centery + 1),
+                   col, "midleft")
+            self.ui.button(surf, pygame.Rect(r.right - 66, r.y + 9, 56, 26), "COPY", self.copy_address, size=13)
+            return
+        T.text(surf, T.body(15, True), text, (c.right + 12, r.centery), col, "midleft")
+        relay = getattr(self.session, "relay", None)
+        if col == T.GOLD and relay is not None:  # the server is starting: how long so far
+            secs = int(time.monotonic() - relay.started)
+            T.text(surf, T.body(14), f"{secs // 60}:{secs % 60:02d}", (r.right - 14, r.centery), T.FAINT, "midright")
+
+    def join_code(self):
+        """The code friends type for the way this lobby is hosted (HOST CO-OP picker), or None while there is none."""
+        s = self.session
+        mode = getattr(s, "host_mode", "server")
+        if mode == "server":
+            relay = getattr(s, "relay", None)
+            return relay.code if relay is not None and relay.code else None
+        from .hostcode import encode
+        if mode == "router":
+            ports = getattr(s, "ports", None)
+            if ports is None or ports.state != "open" or not ports.public_ip:
+                return None
+            return encode(ports.public_ip, s.host.port)
+        return encode((local_ips() or ["127.0.0.1"])[0], s.host.port)
+
+    def code_state(self):
+        """(text, colour) for the lobby's code spot: the code, or what is happening instead."""
+        s = self.session
+        mode = getattr(s, "host_mode", "server")
+        code = self.join_code()
+        if code:
+            return code, {"server": T.GREEN, "lan": T.CYAN, "router": T.ORANGE}.get(mode, T.GREEN)
+        if mode == "server":
+            relay = getattr(s, "relay", None)
+            if relay is None:
+                return "Join codes are off", T.RED
+            if relay.state == "failed":
+                return "Server unavailable", T.RED
+            return "Starting server...", T.GOLD
+        ports = getattr(s, "ports", None)
+        if ports is None or ports.state == "working":
+            return "Opening port...", T.GOLD
+        return "Port closed", T.RED
+
+    def announce(self):
+        """Says in the chat what friends type, once it's known, and what went wrong if it can't be."""
+        s = self.session
+        mode = getattr(s, "host_mode", "server")
+        code = self.join_code()
+        relay, ports = getattr(s, "relay", None), getattr(s, "ports", None)
+        waking = relay is not None and relay.waking()  # only explained when the server really is asleep (> 3 s)
+        key = (mode, code, getattr(relay, "state", None), waking, getattr(ports, "state", None))
+        if key == getattr(self, "_announced", None):
+            return
+        self._announced = key
+        if code:
+            s.chat.system({"server": f"Friends join with code {code}: JOIN GAME, then type it.",
+                           "lan": f"Friends on your Wi-Fi join with code {code}.",
+                           "router": f"Friends join with code {code} (your router's port is open)."}[mode])
+        elif mode == "server" and relay is not None and relay.state == "failed":
+            s.chat.system(f"{relay.error}. Try again in a minute, or host on the same Wi-Fi instead.", T.ORANGE)
+        elif mode == "server" and waking:
+            s.chat.system("Starting the join-code server. It sleeps when nobody plays, so this can take a minute. "
+                          "Your code shows at the top once it's ready.")
+        elif mode == "router" and ports is not None and ports.state not in ("working", "open"):
+            s.chat.system(ports.status(), T.ORANGE)
+
+    def copy_address(self, which=None):
+        """Copies the code friends type."""
+        txt = self.join_code()
+        if not txt:
+            return
         try:
             pygame.scrap.put_text(txt)
-            self.say("Address copied")
+            self.say("Code copied")
         except Exception:
             self.say(txt)
 
@@ -1030,42 +1228,7 @@ class LobbyScene(MenuScene):
         T.text(surf, T.display(36), "LOBBY" if s.mode != "solo" else "PLAY SOLO", (160, 24), T.TEXT)
         hx = 160 + T.display(36).size("LOBBY" if s.mode != "solo" else "PLAY SOLO")[0] + 18
         if s.mode == "host":
-            ip = (local_ips() or ["127.0.0.1"])[0]
-            ports = getattr(s, "ports", None)
-            r = T.text(surf, T.body(13), "Same Wi-Fi ", (hx, 40), T.MUTED, "midleft")
-            r = T.text(surf, T.body(13, True), f"{ip}:{s.host.port}", (r.right, 40), T.TEXT, "midleft")
-            relay = getattr(s, "relay", None)
-            if relay is not None and relay.state in ("connecting", "ready"):  # join code: friends anywhere
-                r2 = T.text(surf, T.body(13), "Join code ", (hx, 58), T.MUTED, "midleft")
-                r2 = T.text(surf, T.body(15, True), relay.code or (
-                    "waking up the server, up to a minute..." if relay.waking() else "..."), (r2.right, 58), T.GREEN,
-                    "midleft")
-                bx = max(r.right, r2.right) + 12
-                self.ui.button(surf, pygame.Rect(bx, 31, 58, 19), "COPY", lambda: self.copy_address("lan"), size=13)
-                self.ui.button(surf, pygame.Rect(bx, 50, 58, 19), "COPY", lambda: self.copy_address("code"),
-                               size=13, enabled=bool(relay.code))
-                f = T.body(12)
-                T.text(surf, f, T.fit(f, "Friends anywhere: JOIN, then type the join code. Same Wi-Fi: the address "
-                                         "above.", W - 64), (32, 80), T.GREEN)
-            r2 = T.text(surf, T.body(13), "Internet ", (hx, 58), T.MUTED, "midleft") if not (
-                relay is not None and relay.state in ("connecting", "ready")) else None
-            if r2 is None:
-                pass
-            elif ports is not None and ports.public_ip and ports.state == "open":
-                r2 = T.text(surf, T.body(13, True), f"{ports.public_ip}:{s.host.port}", (r2.right, 58), T.GREEN,
-                            "midleft")
-            else:
-                r2 = T.text(surf, T.body(13), {"working": "opening...", None: "-"}.get(
-                    ports.state if ports else None, "not reachable (see below)"), (r2.right, 58), T.ORANGE, "midleft")
-            if r2 is not None:
-                bx = max(r.right, r2.right) + 12  # a COPY button for each address
-                self.ui.button(surf, pygame.Rect(bx, 31, 58, 19), "COPY", lambda: self.copy_address("lan"), size=13)
-                self.ui.button(surf, pygame.Rect(bx, 50, 58, 19), "COPY", lambda: self.copy_address("internet"),
-                               size=13, enabled=ports is not None and ports.state == "open" and bool(ports.public_ip))
-            if r2 is not None and ports is not None and ports.status():
-                f = T.body(12)
-                T.text(surf, f, T.fit(f, ports.status(), W - 64), (32, 80), T.GREEN if ports.state == "open"
-                       else (T.MUTED if ports.state == "working" else T.ORANGE))
+            self.draw_code_panel(surf, hx)
         elif s.mode == "client":
             T.text(surf, T.body(14), "Connected to the host", (hx, 48), T.MUTED, "midleft")
         else:
@@ -1242,8 +1405,8 @@ class LobbyScene(MenuScene):
         for i in range(max(slots, 4) if s.online else 1):
             cell = pygame.Rect(r.x + (i % cols) * (cw + gap), r.y + 28 + (i // cols) * (ch_ + gap), cw, ch_)
             if i >= len(plist):
-                T.dashed_rect(surf, cell, T.LINE, 8, 6, 2)
-                T.text(surf, T.body(13), "Open slot", cell.center, T.FAINT, "center")
+                if i == len(plist) and s.mode == "host":  # one invite card with the code, not a wall of open slots
+                    self.draw_invite(surf, cell)
                 continue
             p = plist[i]
             me = p["pid"] == s.local_pid

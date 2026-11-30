@@ -2478,9 +2478,9 @@ def join_hints(app):
     pub, me = join_hint("84.20.11.3", t), join_hint("127.0.0.1", t)
     res["LAN: firewall, not another house"] = "Firewall" in lan and "another house" not in lan
     res["VPN: same VPN network"] = "VPN" in vpn and "router" not in vpn
-    res["internet address: router port"] = "router" in pub and "local address" in pub
+    res["internet address: router port, or the code server"] = "router" in pub and "code server" in pub
     res["this PC: no game hosted here"] = "this PC" in me
-    res["host name: check the address"] = "address" in join_hint("my-pc.local", t)
+    res["host name: check the code"] = "code" in join_hint("my-pc.local", t)
     res["Windows timeout wording counts"] = "Firewall" in join_hint(
         "192.168.1.20", "Could not connect: A connection attempt failed because the connected party did not properly "
                         "respond after a period of time, or established connection failed because connected host has "
@@ -2608,13 +2608,198 @@ def relay_proxy(app):
     return all(res.values())
 
 
+def address_codes(app):
+    """Same Wi-Fi / router hosting: the address becomes a short code (no IP to read or type) and back."""
+    from game import hostcode as HC
+    res = {}
+    rnd = random.Random(5)
+    ips = ["192.168.178.114", "10.0.0.2", "84.20.11.3", "100.101.5.7", "1.2.3.4", "255.255.255.254"] +         [".".join(str(rnd.randrange(256)) for _ in range(4)) for _ in range(300)]
+    ok = True
+    for ip in ips:
+        for port in (47474, 7777, 47475):
+            c = HC.encode(ip, port)
+            ok &= HC.decode(c) == (ip, port) and HC.decode(c.lower().replace("-", " ")) == (ip, port)
+    res["every address round-trips (any case, dash or space)"] = ok
+    c = HC.encode("192.168.178.114", 47474)
+    res["default port: 8 letters as XXXX-XXXX"] = len(c) == 9 and c[4] == "-"
+    c2 = HC.encode("192.168.178.114", 7777)
+    res["other port: 11 letters as XXXX-XXXX-XXX"] = len(c2) == 13 and c2[4] == c2[9] == "-"
+    res["neighbour addresses look unrelated"] = sum(a == b for a, b in zip(HC.encode("192.168.1.20", 47474),
+                                                                         HC.encode("192.168.1.21", 47474))) <= 4
+    res["no 0, O, 1 or I in codes"] = not any(ch in "".join(HC.encode(ip, 47474) for ip in ips) for ch in "01OI")
+    caught = total = 0
+    for ip in ips[:60]:
+        c = HC.encode(ip, 47474).replace("-", "")
+        for i in range(len(c)):
+            for ch in "ABCDEFGHJKLMNPQRSTUVWXYZ23456789":
+                if ch != c[i]:
+                    total += 1
+                    caught += HC.decode(c[:i] + ch + c[i + 1:]) is None
+    res["one-letter typos are caught (>95%)"] = caught / total > 0.95
+    res["junk is not a code"] = all(HC.decode(t) is None for t in ("", "HELLO", "KZ7QF", "192.168.1.2", "ABCD-EF",
+                                                                      "ABCD-EFGHJ-K", "ABC0-DEF"))
+    res["5-letter join codes stay apart"] = not HC.looks_like("KZ7QF") and HC.looks_like(c)
+    for k, v in res.items():
+        print(f"  {k:55s} {'OK' if v else 'FAIL'}")
+    return all(res.values())
+
+
+def host_modes(app):
+    """HOST CO-OP asks how friends reach you: the join-code server, same Wi-Fi or over the router; each hosts only
+    its own way and the lobby shows (and copies) the code that fits."""
+    from game import hostcode as HC
+    from game.lobby import HostPickScene, LobbyScene, MainMenu
+    from game.net import local_ips
+    res = {}
+    st = app.meta.settings
+    res["default pick: the join-code server"] = st.get("host_mode") == "server"
+    old = os.environ.get("GG_RELAY")
+    os.environ["GG_RELAY"] = "ws://127.0.0.1:9"  # a relay that isn't there: the line just fails
+    try:
+        s = Session.hosting(app, 47611, "server")
+        res["server: join-code line, no router port"] = s.host_mode == "server" and getattr(s, "relay", None) is not None             and getattr(s, "ports", None) is None
+        s.close()
+        s = Session.hosting(app, 47612, "lan")
+        res["LAN: no join-code line, no router port"] = s.host_mode == "lan" and getattr(s, "relay", None) is None             and getattr(s, "ports", None) is None
+        lob = LobbyScene(app, s)
+        ip = (local_ips() or ["127.0.0.1"])[0]
+        res["LAN: lobby code is this PC's address"] = lob.join_code() == HC.encode(ip, 47612)
+        s.close()
+        s = Session.hosting(app, 47613, "router")
+        res["router: no join-code line"] = s.host_mode == "router" and getattr(s, "relay", None) is None
+
+        class Ports:
+            state, public_ip = "working", None
+
+            def status(self):
+                return ""
+
+            def close(self):
+                pass
+
+        s.ports = Ports()
+        lob = LobbyScene(app, s)
+        res["router: no code while the port opens"] = lob.join_code() is None
+        s.ports.state, s.ports.public_ip = "open", "84.20.11.3"
+        res["router: code is the internet address"] = lob.join_code() == HC.encode("84.20.11.3", 47613)
+        s.close()
+
+        class Relay:
+            code, state, error = "KZ7QF", "ready", ""
+
+            def waking(self):
+                return False
+
+            def take(self):
+                return []
+
+            def close(self):
+                pass
+
+        s = Session.hosting(app, 47614, "lan")
+        s.host_mode, s.relay = "server", Relay()
+        res["server: code is the 5-letter join code"] = LobbyScene(app, s).join_code() == "KZ7QF"
+        s.close()
+        app.set_scene(MainMenu(app))
+        pick = HostPickScene(app)
+        app.set_scene(pick)
+        st["port"] = 47615
+        pick.host("lan")
+        res["picker: hosting the picked way"] = isinstance(app.scene, LobbyScene) and app.scene.session.host_mode == "lan"
+        res["picker: the pick is remembered"] = st.get("host_mode") == "lan"
+        app.scene.session.close()
+    finally:
+        st["host_mode"], st["port"] = "server", 47474
+        if old is None:
+            os.environ.pop("GG_RELAY", None)
+        else:
+            os.environ["GG_RELAY"] = old
+        app.set_scene(MainMenu(app))
+    for k, v in res.items():
+        print(f"  {k:55s} {'OK' if v else 'FAIL'}")
+    return all(res.values())
+
+
+def join_screen(app):
+    """JOIN GAME: one box takes a 5-letter join code, a Same Wi-Fi / router code or a plain address, says clearly
+    what's wrong with anything else, and explains the wait while the join-code server wakes up."""
+    import time
+    from game import hostcode as HC
+    from game.lobby import JoinScene, MainMenu
+    res = {}
+    st = app.meta.settings
+    old = os.environ.get("GG_RELAY")
+    os.environ["GG_RELAY"] = "ws://127.0.0.1:9"
+    saved = (st.get("last_host"), list(st.get("recent_hosts", [])))
+    try:
+        def join(text):
+            sc = JoinScene(app)
+            app.set_scene(sc)
+            sc.addr.text = text
+            sc.connect()
+            return sc
+
+        sc = join(HC.encode("192.168.1.20", 47474).lower())
+        c = sc.session.client if sc.session else None
+        res["Wi-Fi/router code: joins that address"] = c is not None and (c.host, c.port) == ("192.168.1.20", 47474)
+        res["... and is kept in RECENT"] = st["recent_hosts"][0] == HC.encode("192.168.1.20", 47474)
+        sc.back()
+        sc = join("kz7qf")
+        c = sc.session.client if sc.session else None
+        res["5-letter code: joins through the server"] = c is not None and c.code == "KZ7QF"
+        res["... and is not kept (they change)"] = "KZ7QF" not in [h.upper() for h in st["recent_hosts"]]
+        sc.back()
+        sc = join("192.168.1.20:7777")
+        c = sc.session.client if sc.session else None
+        res["plain address still works"] = c is not None and (c.host, c.port) == ("192.168.1.20", 7777)
+        sc.back()
+        good = HC.encode("192.168.1.20", 47474)
+        bad = good[:-1] + ("A" if good[-1] != "A" else "B")
+        sc = join(bad)
+        res["typo in a code: says so, no join"] = sc.session is None and "typo" in sc.status
+        sc = join("HELLO WORLD")
+        res["junk: says what a code looks like"] = sc.session is None and "5 letters" in sc.status
+        sc = JoinScene(app)
+        app.set_scene(sc)
+
+        class Client:
+            code, state, host, error = "KZ7QF", "connecting", "KZ7QF", ""
+
+        class Fake:
+            client = Client()
+            me = None
+
+            def poll(self):
+                return []
+
+            def close(self):
+                pass
+
+        sc.session, sc.join_t, sc.status = Fake(), time.monotonic() - 4, "Joining..."
+        sc.update(1 / 60)
+        res["sleeping server: says it's waking up"] = "Waking up" in sc.status
+        sc.session = None
+    finally:
+        st["last_host"], st["recent_hosts"] = saved
+        if old is None:
+            os.environ.pop("GG_RELAY", None)
+        else:
+            os.environ["GG_RELAY"] = old
+        app.set_scene(MainMenu(app))
+    for k, v in res.items():
+        print(f"  {k:55s} {'OK' if v else 'FAIL'}")
+    return all(res.values())
+
+
 def main():
     app = A.fresh_app("content")
     good = True
     for name, fn in (("actives", actives), ("synergies", synergies), ("daily", daily),
                      ("new content", new_content), ("levels", levels), ("blessing levels", blessing_levels),
                      ("item sources", sources), ("picker safety", picker_safe), ("medic", medic), ("melee", melee), ("shots", shots), ("rocket", rocket), ("quest defs", quest_defs), ("quest progress", quest_progress),
-                     ("quest board", quest_board), ("doors", doors), ("discord", discord), ("join hints", join_hints), ("relay proxy", relay_proxy)):
+                     ("quest board", quest_board), ("doors", doors), ("discord", discord), ("join hints", join_hints), ("relay proxy", relay_proxy),
+                     ("address codes", address_codes), ("host modes", host_modes),
+                     ("join screen", join_screen)):
         print(name.upper())
         try:
             r = fn(app)

@@ -245,7 +245,7 @@ class RelayHost:
 
 def join_socket(code, timeout=20.0):
     """Connect to the host behind this code; returns a bridged socket, raises OSError with a readable reason."""
-    ws = WS(_url(f"/join/{code.strip().upper()}"))
+    ws = WS(_url(f"/join/{code.strip().upper()}"), timeout=WAKE_TIMEOUT)  # the server may be waking up
     ws.sock.settimeout(timeout)
     op, msg = ws.recv()
     text = msg.decode("utf-8", "replace")
