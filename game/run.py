@@ -6,7 +6,7 @@ from .settings import ROOM, GOLD, RARITY_COL, BOON_RARITY, set_room_rect
 from .util import V, vec_from_angle, roll, random_room_point
 from .entities import (Bullet, Pickup, Hazard, Pedestal, Chest, Shrine, Shopkeeper, BoonOrb, Altar, Fountain,
                        random_item, roll_rarity)
-from .enemies import Enemy, Boss
+from .enemies import Enemy, Boss, AWAKE
 from .player import Player, Weapon, REVIVE_TIME, SCRAP_MAX
 from .mapgen import generate_level
 from .tilemap import Level, ArenaRoom
@@ -369,6 +369,10 @@ class Run(World):
     # ================================================================= rooms
     def clear_transients(self):
         self.enemies = []
+        self.clear_effects()
+
+    def clear_effects(self):
+        """Bullets, hazards, beams, allies, markers... everything short-lived but the enemies."""
         self.bullets = []
         self.hazards = []
         self.beams = []
@@ -407,13 +411,18 @@ class Run(World):
             self.level.set_gate(zone, False)
         set_room_rect(zone.rect)
         zone.visited = zone.seen = True
-        self.clear_transients()
+        self.clear_effects()
         for p in self.players:  # spectators and stragglers are brought in
             if not zone.rect.inflate(-40, -40).collidepoint(p.pos):
                 p.pos = self.level.free_point(zone.rect.inflate(-80, -80), 30, rng=random)
                 p.vel = V()
-        for e in self.enemies:  # what wandered in from outside is put back to sleep at home
-            if not e.boss:
+        for e in self.enemies:  # a room enemy that chased the team in is put back home; anything else goes
+            if e.boss or not zone.rect.inflate(80, 80).collidepoint(e.pos):
+                continue
+            if e.home is not None:
+                e.pos = self.level.free_point(e.home.rect.inflate(-80, -80), 30)
+                e.mode, e.vel = "patrol", V()
+            else:
                 e.dead = True
         self.enemies = [e for e in self.enemies if not e.dead]
         if not zone.cleared and not zone.started:
@@ -542,8 +551,106 @@ class Run(World):
             self.toast("The armory: one weapon each.", (140, 190, 255))
 
     def spawn_room(self, zone):
-        """A combat room's enemies, placed when the floor is made (filled in with the patrols)."""
-        return []
+        """A combat room's enemies, placed when the floor is made: what its old trickle of waves would have sent
+        (F1 1-2 waves, F2-F3 2, from F4 2-3; +1 in a loop), patrolling the room, with the room's reward spread over them."""
+        f = self.floor_idx
+        waves = random.choice([[1, 2], [2], [2], [2, 3]][min(3, f)]) + (1 if self.loop else 0)
+        budget = sum(self.wave_budget() for _ in range(waves))
+        pool = self.floor_def["enemies"]
+        cm = self.floor_def.get("cost_mult", 1.0)
+        coop_cap = 1 + 0.5 * (len(self.players) - 1)
+        elite_chance = min(0.8, min(0.5, 0.03 + (self.coef - 1) * 0.06 + self.floor_def.get("elite_bonus", 0.0) +
+                                    self.coop()["elite"]) * self.quests.mod("elite"))
+        alive_of = {}
+        out = []
+        lv = self.level
+        picks = []
+        while budget >= 1 and len(picks) < 60:
+            choices = [e for e in pool if C.ENEMIES[e]["cost"] * cm <= budget
+                       and alive_of.get(e, 0) < C.ENEMIES[e].get("cap", 99) * coop_cap]
+            if not choices:
+                break
+            eid = random.choices(choices, weights=[C.ENEMIES[e].get("weight", 1.0) for e in choices])[0]
+            cost = C.ENEMIES[eid]["cost"] * cm
+            elite = None
+            if random.random() < elite_chance and budget >= cost * 2.5 and not C.ENEMIES[eid].get("no_elite"):
+                elite = random.choice(list(C.ELITES))
+                cost *= 2.5
+            budget -= cost
+            alive_of[eid] = alive_of.get(eid, 0) + 1
+            picks.append([eid, elite, cost])
+        # the old trickle never had more than alive_cap() up at once; a room holds at most twice that. The enemies left
+        # out still pay: the ones there give their XP and gold too, so a room is worth what it always was
+        cap = 2 * (4 + f // 2 + self.coop()["cap"])
+        pay = 1.0
+        if len(picks) > cap:
+            total = sum(c for _e, _l, c in picks)
+            picks = picks[:cap]
+            pay = total / max(1e-6, sum(c for _e, _l, c in picks))
+        for eid, elite, cost in picks:
+            pos = lv.free_point(zone.rect.inflate(-80, -80), 34)
+            e = Enemy(self, eid, pos, elite)
+            e.home, e.mode, e.woken = zone, "patrol", False
+            e.spawn_t, e.active = 0, True
+            e.cost = cost
+            e.pay = pay
+            e.gold *= pay
+            e.target = V(pos)
+            self.enemies.append(e)
+            out.append(e)
+        self.share_reward(zone, out)
+        return out
+
+    def share_reward(self, zone, enemies):
+        """The room's reward rides on its enemies: amounts are split over them, a single thing goes to the toughest."""
+        if not enemies:
+            return
+        n = len(self.players)
+        r = zone.reward
+        shares = []
+        if r == "gold":
+            shares = [("coin", 5)] * (5 + self.floor_idx * 2)
+        elif r == "xp":
+            k = len(enemies)
+            shares = [("xp", C.XP_SHARE["chest"] / k)] * k
+        elif r == "heal":
+            shares = [("heart", 1)] * max(1, n // 2)
+        elif r == "essence":
+            total = random.randint(4, 7)
+            k = min(len(enemies), total)
+            shares = [("essence", total // k + (1 if i < total % k else 0)) for i in range(k)]
+        order = sorted(enemies, key=lambda e: (bool(e.elite), getattr(e, "cost", 0)), reverse=True)
+        for i, sh in enumerate(shares):
+            order[i % len(order)].drop_share.append(sh)
+        if r == "weapon":
+            owned = {w.id for p in self.players for w in p.weapons}
+            order[0].carry = ("weapon", C.roll_found_weapon(owned))
+        elif r in ("key", "blank"):
+            order[0].carry = (r, None)
+
+    def drop_carried(self, e):
+        """What a room enemy carried, dropped on open floor where it fell."""
+        for kind, v in e.drop_share:
+            spot = self.free_spot(e.pos + V(random.uniform(-25, 25), random.uniform(-25, 25)), 20)
+            self.room.pickups.append(self.make_pickup(spot, kind, v))
+        if e.carry is not None:
+            kind, ident = e.carry
+            spot = self.free_spot(e.pos, 40)
+            if kind == "weapon":
+                self.room.interactables.append(Pedestal(spot, "weapon", ident))
+            else:
+                self.room.pickups.append(self.make_pickup(spot, kind))
+        e.drop_share, e.carry = [], None
+
+    def zone_cleared(self, zone, where):
+        """The last enemy of a room is dead: the room-clear effects (no reward pop: its enemies carried it)."""
+        zone.cleared = True
+        self.log.room_clear()
+        self.stats["rooms"] += 1
+        self.sound.play("door", 0.3)
+        self.room_clear_perks(where)
+        if random.random() < 0.04:  # a locked chest now and then
+            self.room.interactables.append(Chest(self.free_spot(where, 50), "small", cost_key=1))
 
     def wave_budget(self):
         b = (5 + self.floor_idx * 3 + self.coef * 2.6) * random.uniform(0.85, 1.15) * self.harder("budget")
@@ -707,6 +814,13 @@ class Run(World):
         self.stats["rooms"] += 1
         self.sound.play("door")
         c = self.free_spot(V(ROOM.center))  # rewards never land inside a wall
+        self.room_clear_perks(c)
+        n = len(self.players)
+        self.arena_cleared(room, c, n)
+
+    def room_clear_perks(self, c):
+        """Every cleared room: essence, Battle Standard, Mercy, Essence Heart, Interest, Lunchbox (hearts at c)."""
+        room = self.room
         for p in self.players:
             p.essence += 1
             if p.items.get("qstandard"):  # Battle Standard: the whole team fires faster for a while
@@ -726,7 +840,9 @@ class Run(World):
             if p.items.get("lunchbox") and p.alive and \
                     random.random() < (0.5 if p.has_syn("packed_lunch") else 0.25) * min(1.5, p.stacks["lunchbox"]):
                 room.pickups.append(self.make_pickup(c + V(random.uniform(-40, 40), 50), "heart"))
-        n = len(self.players)
+
+    def arena_cleared(self, room, c, n):
+        """A locked fight is won: the dealer's free shop, a boss / pylon, the challenge room."""
         if self.dealer_fight:
             self.dealer_fight = False
             for i in range(n):
@@ -756,10 +872,6 @@ class Run(World):
             self.toast("The pylon is awake." if pylon_room else "Boss defeated!", GOLD)
             self.leave_arena()
             return
-        if getattr(room, "pylon", False):
-            from .celestial import Pylon
-            room.interactables.append(Pylon(self.free_spot(c + V(0, 200), 60)))
-            room.pylon = False
         if room.kind == "challenge":  # a big chunk of XP and coins (items come from levels now)
             room.pickups.append(self.make_pickup(c, "xp", C.XP_SHARE["challenge"]))
             for _ in range(6 + self.floor_idx * 2):
@@ -767,26 +879,6 @@ class Run(World):
             self.toast("Challenge complete! XP for everyone.", GOLD)
             self.leave_arena()
             return
-        r = room.reward
-        if r == "gold":
-            for _ in range(5 + self.floor_idx * 2):
-                room.pickups.append(self.make_pickup(c, "coin", 5))
-        elif r == "xp":
-            room.pickups.append(self.make_pickup(c, "xp", C.XP_SHARE["chest"]))
-        elif r == "heal":
-            for _ in range(max(1, n // 2)):
-                room.pickups.append(self.make_pickup(c, "heart"))
-        elif r == "essence":
-            room.pickups.append(self.make_pickup(c, "essence", random.randint(4, 7)))
-        elif r == "weapon":
-            owned = {w.id for p in self.players for w in p.weapons}
-            room.interactables.append(Pedestal(c, "weapon", C.roll_found_weapon(owned)))
-        elif r == "key":
-            room.pickups.append(self.make_pickup(c, "key"))
-        elif r == "blank":
-            room.pickups.append(self.make_pickup(c, "blank"))
-        if random.random() < 0.04:  # a locked chest now and then (bought chests are gone: they held items)
-            room.interactables.append(Chest(self.free_spot(c + V(150, 0), 50), "small", cost_key=1))
 
     def boss_rewards(self, c, pool, pylon_room):
         """Boss items for the team (filled in with the Boss Keys)."""
@@ -1025,7 +1117,7 @@ class Run(World):
             xp *= C.XP_ELITE
         if getattr(e, "minion", False):
             xp *= C.XP_MINION
-        return xp / self.coop()["count"]
+        return xp * getattr(e, "pay", 1.0) / self.coop()["count"]
 
     def xp_mult(self):
         """Every XP gain is x this: C.XP_GAIN, and C.XP_SOLO more when playing alone."""
@@ -1243,6 +1335,8 @@ class Run(World):
         if e.dead or not e.active or getattr(e, "invuln", False):
             return
         p = src if isinstance(src, Player) else None
+        if getattr(e, "mode", "alert") == "patrol":  # shot from out of sight: it (and its room) come for you
+            e.alert(self)
         if p is not None:
             e.last_src = p
             if p.items.get("ruler") and e.hp >= e.max_hp * 0.9:
@@ -1509,6 +1603,11 @@ class Run(World):
         prev, runlog.SOURCE = runlog.SOURCE, e  # a death burst is put down to the enemy that burst
         e.on_death(self)
         runlog.SOURCE = prev
+        home = getattr(e, "home", None)
+        if home is not None:
+            self.drop_carried(e)
+            if not home.cleared and not any(o.home is home and not o.dead for o in self.enemies):
+                self.zone_cleared(home, V(e.pos))
 
     # =============================================================== update
     def update(self, dt, inputs):
@@ -1602,12 +1701,26 @@ class Run(World):
                     self.clear_room()
 
         # runlog.SOURCE: whoever acts, so a hit on a player is put down to the enemy / attack that dealt it
+        eyes = [p.pos for p in self.players if not p.dead]
+        awake2 = AWAKE * AWAKE
+        arena = self.arena
         for e in self.enemies:
             if not e.dead:
+                if e.home is not None:  # a room enemy: asleep far from everyone, frozen outside a locked fight
+                    if arena is not None and not ROOM.collidepoint(e.pos):
+                        continue
+                    if not any(e.pos.distance_squared_to(q) < awake2 for q in eyes):
+                        continue
+                    if not e.woken:
+                        e.wake(self)
                 runlog.SOURCE = e
                 e.update(dt, self)
+        far2 = (AWAKE * 1.4) ** 2
         for b in self.bullets:
             if b.alive:
+                if self.level is not None and not any(b.pos.distance_squared_to(q) < far2 for q in eyes):
+                    b.alive = False  # flew off far from everyone
+                    continue
                 runlog.SOURCE = b.by
                 b.update(dt, self)
         runlog.SOURCE = None

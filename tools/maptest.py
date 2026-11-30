@@ -277,6 +277,208 @@ def solo_walks_floor():
     return ok, (bad, run.room.kind, ROOM, run.level.rect)
 
 
+# ============================================================================ Task 4: enemies in their rooms
+IDLE = {0: dict(move=(0, 0), aim=(0, 0), fire=False, pressed=())}
+
+
+def _zone_enemies(run, z):
+    return [e for e in run.enemies if not e.dead and getattr(e, "home", None) is z]
+
+
+def _spot_near(lv, center, lo, hi, cond=lambda p: True):
+    for rad in range(int(lo), int(hi), 20):
+        for k in range(36):
+            p = V(center) + V(rad, 0).rotate(k * 10)
+            if lv.spot_free(p, 30) and cond(p):
+                return p
+    return None
+
+
+def _combat(run):
+    return [z for z in run.level.zones if z.kind == "combat"]
+
+
+@check
+def rooms_filled():
+    run = new_run()
+    lv = run.level
+    bad = []
+    nominal = (5 + run.floor_idx * 3 + run.coef * 2.6) * 0.85 * run.harder("budget") * run.coop()["count"]
+    for z in _combat(run):
+        es = _zone_enemies(run, z)
+        top = max((e.cost for e in es), default=99)
+        if sum(e.cost for e in es) < nominal - top:  # at least one wave's budget, give or take the last pick
+            bad.append((z.id, "thin", len(es)))
+        for e in es:
+            if not z.rect.collidepoint(e.pos) or lv.solid_tile(lv.kind_at(e.pos)):
+                bad.append((z.id, "outside", e.eid))
+    return not bad and _combat(run), bad[:5]
+
+
+@check
+def patrol_stays_home():
+    run = new_run()
+    lv, me = run.level, run.player
+    for z in _combat(run):
+        es = _zone_enemies(run, z)
+        p = _spot_near(lv, z.center, 600, 1400,
+                       lambda q: not z.rect.inflate(200, 200).collidepoint(q) and
+                       all(q.distance_to(e.pos) > 600 for e in run.enemies if not e.dead))
+        if p is None or not es:
+            continue
+        me.pos = V(p)
+        moved = False
+        start = [V(e.pos) for e in es]
+        for _ in range(1200):
+            run.update(1 / 60, IDLE)
+            me.pos = V(p)
+            for e in es:
+                if e.dead or not z.rect.inflate(20, 20).collidepoint(e.pos):
+                    return False, ("left home", e.eid, e.pos, z.rect)
+        moved = any(e.pos.distance_to(s) > 30 for e, s in zip(es, start))
+        ok = moved and all(e.mode == "patrol" for e in es)
+        return ok, ([e.mode for e in es], moved)
+    return False, "no zone to test"
+
+
+@check
+def detect_needs_sight():
+    run = new_run()
+    lv, me = run.level, run.player
+    for z in _combat(run):
+        for e in _zone_enemies(run, z):
+            hid = _spot_near(lv, e.pos, 220, 340, lambda q: not lv.line_clear(e.pos, q))
+            seen = _spot_near(lv, e.pos, 220, 340, lambda q: lv.line_clear(e.pos, q))
+            if hid is None or seen is None:
+                continue
+            for o in run.enemies:
+                if o is not e:
+                    o.dead = True
+            e.patrol_pause = 99
+            me.pos = V(hid)
+            for _ in range(10):
+                run.update(1 / 60, IDLE)
+                me.pos = V(hid)
+            m1 = e.mode
+            me.pos = V(seen)
+            for _ in range(10):
+                run.update(1 / 60, IDLE)
+                me.pos = V(seen)
+            return m1 == "patrol" and e.mode == "alert", (m1, e.mode)
+    return False, "no enemy with a wall next to it"
+
+
+@check
+def room_alerts_together():
+    run = new_run()
+    for z in _combat(run):
+        es = _zone_enemies(run, z)
+        if len(es) < 2:
+            continue
+        run.player.pos = V(run.level.free_point(z.rect, 30))  # everyone near is awake
+        run.update(1 / 60, IDLE)
+        es[0].alert(run)
+        return all(e.mode == "alert" for e in es), [e.mode for e in es]
+    return False, "no zone"
+
+
+@check
+def leash_goes_home():
+    from game.enemies import LEASH
+    run = new_run()
+    lv, me = run.level, run.player
+    open_zones = [z for z in lv.zones if z.kind in ("combat", "start", "shop", "hall", "sacrifice", "fountain", "armory")]
+    for z in _combat(run):
+        es = _zone_enemies(run, z)
+        if not es:
+            continue
+        far = None
+        for o in open_zones:
+            if o is z:
+                continue
+            p = lv.free_point(o.rect, 30, rng=random.Random(o.id))
+            gap = max(z.rect.left - p.x, p.x - z.rect.right, z.rect.top - p.y, p.y - z.rect.bottom)
+            if LEASH + 150 < gap < LEASH + 500 and not lv.line_clear(p, z.center):
+                far = p
+                break
+        if far is None:
+            continue
+        e = es[0]
+        for o in run.enemies:
+            if o is not e:
+                o.dead = True
+        hp = e.hp
+        e.pos = V(far)
+        e.mode = "alert"
+        me.pos = V(far) + V(0, 1)
+        me.pos = V(lv.free_point(pygame.Rect(int(far.x) - 100, int(far.y) - 100, 200, 200), 25))
+        for f in range(1800):
+            run.update(1 / 60, IDLE)
+            if e.mode == "patrol" and z.rect.collidepoint(e.pos):
+                return e.hp == hp, ("home after", f, "frames")
+        return False, (e.mode, e.pos, z.rect)
+    return False, "no far spot"
+
+
+@check
+def asleep_far():
+    run = new_run()
+    me = run.player
+    far = [e for e in run.enemies if e.pos.distance_to(me.pos) > 3000]
+    if not far:
+        return False, "nothing far"
+    start = [V(e.pos) for e in far]
+    tick(run, 60, IDLE)
+    return all(e.pos == s for e, s in zip(far, start)), None
+
+
+@check
+def carry_drops_on_floor():
+    from game import tilemap as T
+    from game.entities import Pedestal
+    run = new_run()
+    lv = run.level
+    e = next(e for e in run.enemies if getattr(e, "home", None) is not None)
+    tx, ty = int(e.pos.x) // T.TILE, int(e.pos.y) // T.TILE
+    lv.set(tx, ty, T.PIT)
+    e.carry = ("weapon", "shotgun")
+    run.kill_enemy(e)
+    peds = [i for i in run.room.interactables if isinstance(i, Pedestal) and i.kind == "weapon"]
+    ok = bool(peds) and all(not lv.solid_tile(lv.kind_at(p.pos)) and p.pos.distance_to(e.pos) < 200 for p in peds)
+    return ok, [(p.pos, lv.kind_at(p.pos)) for p in peds]
+
+
+@check
+def shares_sum():
+    run = new_run()
+    for z in _combat(run):
+        if z.reward != "gold":
+            continue
+        es = _zone_enemies(run, z)
+        coins = sum(v for e in es for k, v in e.drop_share if k == "coin")
+        return coins == (5 + run.floor_idx * 2) * 5, (coins, len(es))
+    return True, "no gold room on this floor"
+
+
+@check
+def thermos_on_new_room():
+    run = new_run()
+    me = run.player
+    run.give_item("thermos", me, quiet=True)
+    lv = run.level
+    room = next(z for z in lv.zones if z.kind == "combat" and not z.visited)
+    hall = next(z for z in lv.zones if z.kind == "hall" and not z.visited)
+    for o in run.enemies:
+        o.dead = True
+    me.hp = 10
+    me.pos = V(lv.free_point(hall.rect, 15))
+    run.update(1 / 60, IDLE)
+    after_hall = me.hp
+    me.pos = V(lv.free_point(room.rect, 30))
+    run.update(1 / 60, IDLE)
+    return after_hall == 10 and me.hp == 13, (after_hall, me.hp)
+
+
 # ============================================================================ runner
 def main():
     res = {}

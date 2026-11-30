@@ -78,6 +78,15 @@ def hit_cap(e):
 BOSS_MIN_HP = {2: 2300, 3: 2300, 4: 2300, 5: 2300}
 
 
+# the floor map: how far an enemy sees (it needs a clear line too), how far it chases out of its room, and how close a
+# player must be for it to be simulated at all
+DETECT = 380
+DETECT_RANGED = 460
+LEASH = 700
+AWAKE = 1920
+RANGED_AI = {"shooter", "spreader", "sniper", "ring", "turret", "bomber", "poisoner", "healer", "summoner"}
+
+
 class Enemy:
     boss = False
 
@@ -133,6 +142,92 @@ class Enemy:
         self.elite_t = 0.0
         self.lock_ang = 0.0
         self.minions = []
+        # the floor map: an enemy placed with its room patrols it until it spots someone (home None: always fighting)
+        self.home = None
+        self.mode = "alert"     # patrol | alert | return
+        self.carry = None       # (kind, ident) of the room's single reward it drops (a weapon, a key, a blank)
+        self.drop_share = []    # [(pickup kind, value)]: its share of the room's reward
+        self.woken = True
+        self.patrol_pause = 0.0
+        self.stuck_t = 0.0
+        self._mults = (run.hp_mult(), run.dmg_mult()) if hasattr(run, "hp_mult") else None
+
+    # -------------------------------------------------------------- the floor map: patrol, spot, chase, go home
+    def detect_range(self):
+        return self.d.get("detect", DETECT_RANGED if self.ai in RANGED_AI else DETECT)
+
+    def wake(self, run):
+        """First time anyone comes near: its HP / damage follow the depth reached now (bosses beaten on the floor)."""
+        self.woken = True
+        if self._mults and hasattr(run, "hp_mult"):
+            kh = run.hp_mult() / max(1e-6, self._mults[0])
+            kd = run.dmg_mult() / max(1e-6, self._mults[1])
+            self.hp *= kh
+            self.max_hp *= kh
+            self.elite_shield *= kh
+            self.max_elite_shield *= kh
+            self.dmg *= kd
+        run.emit("seen", None, key=self.key)
+
+    def alert(self, run):
+        """It spotted someone (or was hit): it and every awake enemy of its room join the fight."""
+        if self.mode == "return":
+            return
+        self.mode = "alert"
+        if self.home is None:
+            return
+        for e in run.enemies:
+            if e is not self and not e.dead and e.home is self.home and e.mode == "patrol" and e.woken:
+                e.mode = "alert"
+
+    def check_leash(self, run):
+        """Chased too far from its room: give up and walk home."""
+        h = self.home.rect
+        if not h.inflate(2 * self.d.get("leash", LEASH), 2 * self.d.get("leash", LEASH)).collidepoint(self.pos):
+            self.mode = "return"
+            self.stuck_t = 0.0
+
+    def calm_move(self, dt, run):
+        """Patrol its room (and watch for players), or walk home after a chase."""
+        lv = getattr(run, "level", None)
+        if self.mode == "return":
+            if self.home.rect.inflate(-30, -30).collidepoint(self.pos):
+                self.mode = "patrol"
+                self.target = V(self.pos)
+                return
+            d = lv.home_flow(self.home).dir(self.pos) if lv is not None else None
+            if d is None:
+                self.stuck_t += dt
+                if self.stuck_t > 1.0 and lv is not None:  # no way back: it slips home
+                    self.pos = lv.free_point(self.home.rect.inflate(-60, -60), 30)
+                    self.mode = "patrol"
+                self.vel *= 0.8
+                return
+            self.vel = d * max(140.0, self.speed * 1.2)  # back home briskly
+            return
+        # patrol
+        for p in run.alive_players():
+            dist = p.pos.distance_to(self.pos)
+            if dist < self.detect_range() and (lv is None or lv.line_clear(self.pos, p.pos)):
+                self.alert(run)
+                return
+        if self.patrol_pause > 0:
+            self.patrol_pause -= dt
+            self.vel *= 0.8
+            return
+        to = self.target - self.pos
+        if to.length() < 24 or self.stuck_t > 1.5 or not self.home.rect.collidepoint(self.target):
+            self.stuck_t = 0.0
+            self.patrol_pause = random.uniform(0.5, 2.0)
+            if lv is not None:
+                self.target = lv.free_point(self.home.rect.inflate(-80, -80), max(20, int(self.radius)))
+            self.vel = V()
+            return
+        last = getattr(self, "_last_pos", None)
+        if last is not None and last.distance_to(self.pos) < self.speed * 0.15 * dt:
+            self.stuck_t += dt  # walking into furniture: pick another spot soon
+        self._last_pos = V(self.pos)
+        self.vel = to.normalize() * self.speed * 0.6
 
     # -------------------------------------------------------------- helpers
     def tpos(self):
@@ -228,9 +323,14 @@ class Enemy:
             tempo = run.coop_tempo() if hasattr(run, "coop_tempo") and self.key not in TEMPO_EXEMPT else 1.0
             if self.elite == "swift":
                 tempo *= 1.3
-            self.think(dt * slow * tempo, run)
-            self.elite_update(dt, run)
-            self.route_around(run)
+            if self.mode == "alert" or self.home is None:
+                self.think(dt * slow * tempo, run)
+                self.elite_update(dt, run)
+                self.route_around(run)
+                if self.home is not None:
+                    self.check_leash(run)
+            else:
+                self.calm_move(dt * slow, run)
         step = (self.vel * slow + self.knock) * dt
         self.knock *= max(0.0, 1 - 9 * dt)
         solid = self.ai != "ghost" and self.ai not in _PHASE_AI and not self.boss
