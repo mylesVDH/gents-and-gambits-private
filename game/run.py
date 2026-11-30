@@ -992,11 +992,15 @@ class Run(World):
             xp *= C.XP_MINION
         return xp / self.coop()["count"]
 
+    def xp_mult(self):
+        """Every XP gain is x this: C.XP_GAIN, and C.XP_SOLO more when playing alone."""
+        return C.XP_GAIN * (C.XP_SOLO if len(self.players) == 1 else 1.0)
+
     def give_xp(self, amount, players=None):
         """XP for every player (shared like gold); each level-up banks one item pick."""
         if amount <= 0:
             return
-        amount *= C.XP_GAIN
+        amount *= self.xp_mult()
         for p in players or self.players:
             if p.dead:
                 continue

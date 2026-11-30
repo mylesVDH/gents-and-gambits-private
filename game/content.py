@@ -471,7 +471,7 @@ LATE_FROM, LATE_HP = 8, 0.05
 
 # --------------------------------------------------------------------------- bosses
 BOSSES = {
-    "marcel": dict(name="Marcel van Ginkel", sprite="Everyoen/Marcel van Ginkel", hp=2600, height=136, dmg=20,
+    "marcel": dict(name="Marcel van Ginkel", sprite="Everyoen/Marcel van Ginkel", hp=2200, height=136, dmg=16,
                    attacks=["bulldoze", "quake", "desk_toss", "roar", "rampage"], move="chase", subtitle="the bulldozer",
                    item="tie", speed=135),
     "mario": dict(name="Mario", sprite="Random shit/Mario", hp=620, height=110,
@@ -576,6 +576,7 @@ DIFF_LABELS = [(1.0, "CHILL", (120, 220, 140)), (1.6, "WARM", (190, 220, 100)), 
 # Big moments give a share of the current level instead (XP_SHARE), so they stay worth it at any level.
 XP_BASE, XP_GROWTH = 55, 1.22
 XP_GAIN = 1.1  # every XP gain (kills, bosses, pickups) x this
+XP_SOLO = 1.25  # ... and x this more when playing alone
 LEVEL_CHOICES = 3
 XP_ELITE, XP_MINION = 2.5, 0.25
 XP_SHARE = dict(boss=0.2, treasure=0.15, challenge=0.25, altar=0.15, slots=0.12, chest=0.1)  # kills do most

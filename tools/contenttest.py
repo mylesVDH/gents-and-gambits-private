@@ -267,7 +267,7 @@ def levels(app):
     run, me, e = fresh_fight(app)
     need = C.need_xp(1)
     res["starts at level 1"] = me.level == 1 and me.xp == 0 and me.level_bank == 0
-    run.give_xp(need / C.XP_GAIN)  # every gain is x XP_GAIN
+    run.give_xp(need / run.xp_mult())  # every gain is x xp_mult (XP_GAIN, XP_SOLO alone)
     res["level 2 after need_xp(1)"] = me.level == 2 and me.level_bank == 1
     run.room.cleared = False
     for _ in range(5):
@@ -286,7 +286,7 @@ def levels(app):
     pick(run, me, 1)
     res["pick gives that item"] = sum(me.items.values()) == n0 + 1 and me.items.get(offers[1]) and \
         not me.boon_choice and me.level_bank == 0
-    run.give_xp((C.need_xp(2) + C.need_xp(3)) / C.XP_GAIN)
+    run.give_xp((C.need_xp(2) + C.need_xp(3)) / run.xp_mult())
     res["two levels bank two picks"] = me.level == 4 and me.level_bank == 2
     for _ in range(3):
         run.update(1 / 60, {})
@@ -301,14 +301,14 @@ def levels(app):
     cost = C.ENEMIES["default"]["cost"]
     e.hp = 1
     run.damage_enemy(e, 50, src=me)
-    res["kill gives its cost x1.1"] = C.XP_GAIN == 1.1 and abs(me.xp - cost * C.XP_GAIN) < 1e-6
+    res["kill gives its cost x1.1 (x1.25 solo)"] = C.XP_GAIN == 1.1 and C.XP_SOLO == 1.25 and abs(me.xp - cost * 1.375) < 1e-6
     m = Enemy(run, "default", me.pos + V(200, 0), minion=True)
     m.spawn_t, m.active, m.resist = 0, True, 0
     run.enemies.append(m)
     x0 = me.xp
     m.hp = 1
     run.damage_enemy(m, 50, src=me)
-    res["minion gives a quarter"] = abs((me.xp - x0) - cost * 0.25 * C.XP_GAIN) < 1e-6
+    res["minion gives a quarter"] = abs((me.xp - x0) - cost * 0.25 * run.xp_mult()) < 1e-6
     for k, v in res.items():
         print(f"  {k:28s} {'OK' if v else 'FAIL'}")
     return all(res.values())
@@ -330,7 +330,7 @@ def sources(app):
     run, me, e = fresh_fight(app)
     pk = run.make_pickup(me.pos, "xp", 0.5)
     run.collect(pk, me)
-    res["xp pickup gives its share"] = abs(me.xp - 0.5 * C.need_xp(1) * C.XP_GAIN) < 1e-6
+    res["xp pickup gives its share"] = abs(me.xp - 0.5 * C.need_xp(1) * run.xp_mult()) < 1e-6
     run, me, e = fresh_fight(app)
     me.keys = 2
     ch = Chest(me.pos + V(40, 0), "small", cost_key=1)

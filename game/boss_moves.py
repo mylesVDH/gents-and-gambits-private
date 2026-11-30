@@ -160,18 +160,18 @@ def beam(run, origin, ang, length, width, dmg, life, tele, color=(255, 60, 90), 
 
 # ======================================================================= MARCEL VAN GINKEL - the bulldozer
 def bulldoze(self, run):
-    # easier to dodge: he aims with less lead, the line locks 0.3 s before he goes, and he charges a bit slower
-    for _ in range(self.n(4)):
+    # easier to dodge: he aims with less lead, the line locks 0.3 s before he goes, and he charges slower (680)
+    for _ in range(self.n(3)):
         self.vel = V()
         self.state = "windup"
         for _ in range(4):
-            self.lock_ang = self.aim(0.15, 780)
+            self.lock_ang = self.aim(0.15, 680)
             yield 0.07
         yield from lock_on(self)
         self.state = "charge"
         t = 0
         while t < 1.15:
-            self.vel = vec_from_angle(self.lock_ang, 780)
+            self.vel = vec_from_angle(self.lock_ang, 680)
             if t > 0.1 and near_wall(self):
                 break
             t += 0.02
@@ -181,12 +181,12 @@ def bulldoze(self, run):
         run.fx.add_shake(13)
         run.sound.play("explode", pos=self.pos)
         off = random.uniform(0, 1)
-        self.ring(self.n(16), 210, off)
-        for _ in range(6):  # debris rains down near the impact
-            self.lob_at(self.pos + vec_from_angle(random.uniform(0, TAU), random.uniform(120, 300)), 0.7, 9, split=5,
+        self.ring(self.n(12), 210, off)
+        for _ in range(4):  # debris rains down near the impact
+            self.lob_at(self.pos + vec_from_angle(random.uniform(0, TAU), random.uniform(120, 300)), 0.7, 9, split=4,
                         color=(130, 100, 70))
         yield 0.12
-        self.ring(self.n(16), 150, off + TAU / self.n(16) / 2)  # the second ring fills the gaps of the first
+        self.ring(self.n(12), 150, off + TAU / self.n(12) / 2)  # the second ring fills the gaps of the first
         yield 0.35
 
 
@@ -197,20 +197,20 @@ def quake(self, run):
         yield 0.3
         self.state = "idle"
         base = random.uniform(0, TAU)
-        for i in range(8):
-            beam(run, self.pos, base + TAU * i / 8, 950, 20, self.dmg, 0.3, 0.55, (210, 150, 80))
+        for i in range(6):
+            beam(run, self.pos, base + TAU * i / 6, 950, 20, self.dmg, 0.3, 0.55, (210, 150, 80))
         run.fx.add_shake(8)
         run.fx.ring(self.pos, 140, (210, 150, 80), 0.35)
         yield 0.45
-        for i in range(8):  # the aftershock: the cracks in between
-            beam(run, self.pos, base + TAU * (i + 0.5) / 8, 950, 20, self.dmg, 0.3, 0.55, (230, 120, 60))
+        for i in range(6):  # the aftershock: the cracks in between
+            beam(run, self.pos, base + TAU * (i + 0.5) / 6, 950, 20, self.dmg, 0.3, 0.55, (230, 120, 60))
         yield 0.75
 
 
 def desk_toss(self, run):
-    for i in range(self.n(6)):
+    for i in range(self.n(4)):
         p = random.choice(targets(run))
-        self.lob_at(p.pos + p.vel * 0.6, 0.85, 18, split=10, color=(120, 84, 58))
+        self.lob_at(p.pos + p.vel * 0.6, 0.85, 18, split=7, color=(120, 84, 58))
         run.sound.play("shoot_heavy", 0.1, self.pos)
         yield 0.28
 
@@ -230,11 +230,11 @@ def roar(self, run):
     run.fx.ring(self.pos, 420, (255, 200, 140), 0.5)
     run.fx.add_shake(16)
     run.sound.play("boss", pos=self.pos)
-    self.ring(self.n(30), 140)
+    self.ring(self.n(22), 140)
     yield 0.3
-    self.ring(self.n(18), 240, 0.13)
+    self.ring(self.n(14), 240, 0.13)
     yield 0.3
-    self.ring(self.n(12), 300, 0.31)
+    self.ring(self.n(10), 300, 0.31)
     yield 0.4
 
 
@@ -243,7 +243,7 @@ def rampage(self, run):
     self.vel = V()
     self.state = "windup"
     for _ in range(6):
-        self.lock_ang = self.aim(0.1, 820)
+        self.lock_ang = self.aim(0.1, 720)
         yield 0.07
     yield from lock_on(self)
     legs = self.n(3) + 1
@@ -251,7 +251,7 @@ def rampage(self, run):
         self.state = "charge"
         t = 0
         while t < 1.6:
-            self.vel = vec_from_angle(self.lock_ang, 820)
+            self.vel = vec_from_angle(self.lock_ang, 720)
             if t > 0.08 and near_wall(self):
                 break
             t += 0.02
@@ -260,11 +260,11 @@ def rampage(self, run):
         self.state = "windup"
         run.fx.add_shake(10)
         run.sound.play("explode", pos=self.pos)
-        self.ring(self.n(10), 190, random.uniform(0, 1))
+        self.ring(self.n(8), 190, random.uniform(0, 1))
         if k == legs - 1:
             break
         for _ in range(4):  # a short look at where the next leg goes, then the line locks
-            self.lock_ang = self.aim(0.1, 820)
+            self.lock_ang = self.aim(0.1, 720)
             yield 0.06
         yield from lock_on(self, 0.25)
     self.state = "idle"
