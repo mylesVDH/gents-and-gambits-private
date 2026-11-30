@@ -283,11 +283,6 @@ class World:
             draw_text(surf, self.assets.font(26, True), ch, (x, y), (20, 20, 20), "center", shadow=False)
             return
         rw = tr.reward
-        if rw == "boon" and tr.god:
-            img = self.assets.token(C.GODS[tr.god]["sprite"], 36)
-            pygame.draw.circle(surf, C.GODS[tr.god]["color"], (x, y), icon_r + 1)
-            surf.blit(img, img.get_rect(center=(x, y)))
-            return
         col = {"gold": GOLD, "item": (200, 200, 200), "heal": (255, 90, 110), "essence": (190, 110, 255),
                "weapon": (120, 180, 255), "key": (230, 230, 240), "blank": (140, 200, 255)}.get(rw, (150, 150, 150))
         ch = {"gold": "$", "item": "I", "heal": "+", "essence": "E", "weapon": "G", "key": "K", "blank": "B"}.get(rw,
@@ -383,6 +378,8 @@ class World:
         for p in self.visible_players():
             if not p.dead:
                 drawables.append((p.pos.y, 3, p))
+                # a melee player whose swing is on screen: the swing draws the blade (no second one in the hand)
+                p.swinging = any(abs(sw[0] - p.pos.x) < 90 and abs(sw[1] - p.pos.y) < 90 for sw in self.swings)
         drawables.sort(key=lambda d: (d[0], d[1]))
         for _, _, obj in drawables:
             if f is not None and getattr(obj, "key", "") == "boss:ali_final":

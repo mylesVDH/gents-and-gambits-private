@@ -1137,21 +1137,89 @@ INTERACTABLE_CLASSES = {c.__name__: c for c in (Pedestal, Chest, Shrine, Portal,
                                                  Fountain, QuestBoard)}
 
 
+# ---------------------------------------------------------------- Maikel's rapier (the Cyclops Blade)
+_RAPIER = {}
+RAPIER_PINK = (255, 120, 220)
+
+
+def _rapier_base():
+    """The rapier pointing right, its grip at the image centre (so rotating keeps the grip in the hand): a gold
+    pommel and swept guard, a dark grip, a long needle blade with a pink fuller."""
+    if "base" in _RAPIER:
+        return _RAPIER["base"]
+    L = 74
+    s = pygame.Surface((2 * L + 8, 26), pygame.SRCALPHA)
+    cx, cy = L + 4, 13
+    dark, gold, gold_d = (28, 18, 32), (240, 200, 90), (150, 110, 30)
+    steel, steel_l = (196, 202, 220), (245, 248, 255)
+    pygame.draw.circle(s, dark, (cx - 14, cy), 5)
+    pygame.draw.circle(s, gold, (cx - 14, cy), 4)                                       # pommel
+    pygame.draw.rect(s, dark, (cx - 11, cy - 3, 13, 6))
+    pygame.draw.rect(s, (60, 44, 70), (cx - 10, cy - 2, 11, 4))                         # grip
+    for gx in (cx - 8, cx - 4):
+        pygame.draw.line(s, gold_d, (gx, cy - 2), (gx + 2, cy + 2), 1)
+    pygame.draw.arc(s, dark, (cx - 3, cy - 11, 16, 22), -1.6, 1.6, 4)
+    pygame.draw.arc(s, gold, (cx - 3, cy - 11, 16, 22), -1.6, 1.6, 2)                  # swept guard
+    pygame.draw.rect(s, dark, (cx + 1, cy - 5, 5, 10))
+    pygame.draw.rect(s, gold, (cx + 2, cy - 4, 3, 8))                                   # cross-guard
+    tip = (cx + L, cy)
+    blade = [(cx + 5, cy - 2), (cx + L - 6, cy - 1), tip, (cx + L - 6, cy + 1), (cx + 5, cy + 2)]
+    pygame.draw.polygon(s, dark, blade, 3)
+    pygame.draw.polygon(s, steel, blade)
+    pygame.draw.line(s, RAPIER_PINK, (cx + 7, cy), (cx + L - 10, cy), 1)                # pink fuller
+    pygame.draw.line(s, steel_l, (cx + 8, cy - 1), (cx + L - 14, cy - 1), 1)
+    _RAPIER["base"] = s
+    return s
+
+
+def rapier_image(angle, alpha=255):
+    """The rapier rotated to `angle` (3-degree steps, cached), at one of a few fixed transparencies."""
+    step = int(round(math.degrees(angle) / 3.0)) % 120
+    a = 255 if alpha >= 250 else max(20, int(alpha) // 40 * 40)
+    key = (step, a)
+    if key not in _RAPIER:
+        img = pygame.transform.rotate(_rapier_base(), -step * 3.0)
+        if a < 255:
+            img = img.copy()
+            img.set_alpha(a)
+        _RAPIER[key] = img
+    return _RAPIER[key]
+
+
+def draw_rapier(surf, x, y, angle, alpha=255):
+    """Maikel's rapier held at (x, y) (the hand), pointing along `angle`."""
+    img = rapier_image(angle, alpha)
+    surf.blit(img, img.get_rect(center=(int(x), int(y))))
+
+
 def draw_swing(surf, off, sw):
-    """A blade swing's arc [x, y, angle, arc_deg, reach, life]: a pink crescent that fades out over 0.18 s."""
+    """A blade swing [x, y, angle, arc_deg, reach, life] over 0.18 s: the rapier itself sweeps through the arc,
+    leaving fading afterimages and a tapered pink crescent (thin at the ends, full in the middle)."""
     x, y, ang, arc, reach, life = sw
     k = max(0.0, min(1.0, life / 0.18))
+    p = 1.0 - k                                    # swing progress 0 -> 1
     half = math.radians(arc) / 2
+    hx, hy = x + off[0], y + off[1] - 12           # the hand
     cx, cy = x + off[0], y + off[1] - 14
-    n = 14
-    outer = [(cx + math.cos(ang - half + 2 * half * i / n) * reach, cy + math.sin(ang - half + 2 * half * i / n) * reach)
-             for i in range(n + 1)]
-    inner = [(cx + math.cos(ang - half + 2 * half * i / n) * reach * 0.62,
-              cy + math.sin(ang - half + 2 * half * i / n) * reach * 0.62) for i in range(n, -1, -1)]
-    size = int(reach * 2 + 8)
+    n = 18
+    span = 2 * half * min(1.0, p * 1.25 + 0.15)
+    outer, inner = [], []
+    for i in range(n + 1):
+        t = i / n
+        a = ang - half + span * t
+        w = math.sin(math.pi * t) * 0.34 * reach
+        outer.append((cx + math.cos(a) * reach, cy + math.sin(a) * reach))
+        inner.append((cx + math.cos(a) * (reach - w), cy + math.sin(a) * (reach - w)))
+    size = int(reach * 2 + 12)
     layer = pygame.Surface((size, size), pygame.SRCALPHA)
     ox, oy = cx - size / 2, cy - size / 2
-    pts = [(px - ox, py - oy) for px, py in outer + inner]
-    pygame.draw.polygon(layer, (255, 120, 220, int(150 * k)), pts)
-    pygame.draw.lines(layer, (255, 245, 255, int(255 * k)), False, [(px - ox, py - oy) for px, py in outer], 3)
+    fade = 0.35 + 0.65 * k
+    pygame.draw.polygon(layer, RAPIER_PINK + (int(150 * fade),), [(px - ox, py - oy) for px, py in outer + inner[::-1]])
+    pygame.draw.lines(layer, (255, 245, 255, int(255 * fade)), False, [(px - ox, py - oy) for px, py in outer], 3)
     surf.blit(layer, (ox, oy))
+    blade_a = ang - half + span
+    for g in (3, 2, 1):                            # afterimages trailing the blade
+        ga = blade_a - g * 0.22 * (2 * half)
+        if ga > ang - half:
+            draw_rapier(surf, hx, hy, ga, alpha=200 - g * 55)
+    draw_rapier(surf, hx, hy, blade_a)

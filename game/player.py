@@ -196,6 +196,7 @@ class Player:
         self.walk_t = 0.0
         self.kills = 0
         self.hits_taken = 0
+        self.first_level_done = False  # the first level-up of a run offers 3 blessings from 3 gods
         self.boon_choice = None  # an open picker: god upgrades (kind absent), a level-up item (kind="level") or a quest picker (kind="quests"/"quest_reward")
         self.level, self.xp, self.level_bank = 1, 0.0, 0  # level_bank: level-ups still to pick an item for
         self.quest_bank = 0  # Greater-quest upgrade picks still to open
@@ -1039,11 +1040,10 @@ class Player:
         w = self.weapon
         ang = self.aim
         kick = 0.0
-        if w.d.get("melee"):  # the blade: a short glowing edge in the hand, flashing while it swings
-            tip = V(x, y - 12) + vec_from_angle(ang, 46)
-            col = w.d["color"]
-            pygame.draw.line(surf, col, V(x, y - 12) + vec_from_angle(ang, 14), tip, 5)
-            pygame.draw.line(surf, (255, 245, 255), V(x, y - 12) + vec_from_angle(ang, 16), tip, 2)
+        if w.d.get("melee"):  # the rapier in the hand; while a swing is on screen the swing draws the sweeping blade
+            if not getattr(self, "swinging", False):
+                from .entities import draw_rapier
+                draw_rapier(surf, x, y - 12, ang)
             return
         if getattr(w, "reload_t", 0) > 0:
             ang += -0.6 if math.cos(ang) >= 0 else 0.6
