@@ -527,8 +527,8 @@ BOSSES = {
     "vanmeow": dict(name="David van Meow", sprite="Random shit/David van Meow", hp=1650, height=112, dmg=15,
                     attacks=["yarn_ball", "zoomies", "hairball", "laser_dot", "scratch"], move="prowl",
                     subtitle="nine lives", item="suit", speed=140),
-    "dealer": dict(name="Blackjack Dealer", sprite="Random shit/Blackjack Dealer", hp=1400, height=140,
-                   attacks=["cards", "hit_or_stand", "roulette", "bust"], move="blink", subtitle="the house always wins", item="deck", speed=110),
+    "dealer": dict(name="Blackjack Dealer", sprite="Random shit/Blackjack Dealer", hp=2200, height=140, dmg=16,
+                   attacks=["cards", "hit_or_stand", "roulette", "bust"], move="blink", subtitle="the house always wins", item="deck", speed=125),
 }
 
 # --------------------------------------------------------------------------- floors

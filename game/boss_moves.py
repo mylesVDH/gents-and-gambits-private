@@ -664,22 +664,23 @@ def jackpot(self, run):
 
 # ======================================================================= BLACKJACK DEALER
 def hit_or_stand(self, run):
-    for w in range(3):
-        for i in range(9):
-            x = ROOM.left + (i + 0.5) * ROOM.w / 9
+    for w in range(4):
+        cols = self.n(12)
+        for i in range(cols):
+            x = ROOM.left + (i + 0.5) * ROOM.w / cols
             b = self.shoot_from((x, ROOM.top + 10), math.pi / 2, 120, size=8, kind="card")
             b.delay = 0.7 + i * 0.04
         run.sound.play("slots", pos=self.pos)
-        yield 1.0
+        yield 0.9
 
 
 def roulette(self, run):
-    for w in range(3):
+    for w in range(4):
         n = 36
         gap = random.randrange(n)
         spin = random.choice([-0.5, 0.5])
         for i in range(n):
-            if (i - gap) % n < 4:
+            if (i - gap) % n < 3:
                 continue
             b = self.shoot(TAU * i / n, 180, size=7, color=(220, 40, 60) if i % 2 else (30, 30, 30))
             b.spin = spin
@@ -689,11 +690,12 @@ def roulette(self, run):
 
 def bust(self, run):
     p = random.choice(targets(run))
-    pts = [p.pos + vec_from_angle(random.uniform(0, TAU) + TAU * i / 3, 200) for i in range(3)]
+    off = random.uniform(0, TAU)
+    pts = [p.pos + vec_from_angle(off + TAU * i / 4, 200) for i in range(4)]
     for q in pts:
-        run.fx.ring(q, 60, (220, 40, 60), 0.8)
-        run.fx.text(q - V(0, 40), "21", (255, 255, 255), 36, 0.8)
-    yield 0.85
+        run.fx.ring(q, 60, (220, 40, 60), 0.7)
+        run.fx.text(q - V(0, 40), "21", (255, 255, 255), 36, 0.7)
+    yield 0.7
     for q in pts:
         for i in range(21):
             self.shoot_from(q, TAU * i / 21, 230, size=7, color=(220, 40, 60))
