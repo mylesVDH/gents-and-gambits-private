@@ -1788,7 +1788,8 @@ class Run(World):
 
     def resolve_heal_shot(self, b):
         """A Heal Gun shot touching a teammate: heals dmg x their max HP (through Player.heal, so Famine and Halo
-        apply), or speeds up the revive of a downed one. Enemies and enemy bullets don't touch it."""
+        apply), or speeds up the revive of a downed one. Enemy bullets don't touch it, and enemies only get hit by
+        it with the Antidote Rounds card."""
         for p in self.players:
             if not b.heal_target(p, self):
                 continue
@@ -1797,11 +1798,30 @@ class Run(World):
                     p.revive_t = min(REVIVE_TIME, p.revive_t + 0.15)
                     if p.revive_t >= REVIVE_TIME:
                         self.finish_revive(p, [b.src])
+                elif p.hp >= p.max_hp:  # only Overdose lets a shot in here: it gives a barrier instead of HP
+                    od = abilities.val(b.src, "heal_overdose")
+                    p.shield_hp = max(p.shield_hp, min(p.shield_hp + od, p.stats["shield"] + od))
                 else:
-                    p.heal(b.dmg * p.max_hp, self)
+                    amt = b.dmg * p.max_hp
+                    p.heal(amt, self)
+                    medic = abilities.val(b.src, "heal_medic")  # Field Medic: the shooter gets a share back
+                    if medic and b.src is not None:
+                        b.src.heal(amt * medic / 100, self)
                 self.fx.ring(p.pos, 50, (120, 255, 150), 0.3)
                 b.die(self)
                 return
+        src = b.src  # Antidote Rounds: the shot also hits an enemy (its damage goes through damage_enemy: Marked etc.)
+        dmg = abilities.val(src, "heal_antidote")
+        if dmg:
+            for e in self.enemies:
+                if not e.active or e.dead or getattr(e, "invuln", False) or e.state == "air" or e.alpha < 90:
+                    continue
+                hr = e.radius + b.size
+                if abs(b.pos.x - e.pos.x) < hr and abs(b.pos.y - (e.pos.y - e.height * 0.25)) < hr + e.height * 0.2:
+                    self.damage_enemy(e, dmg * src.damage_mult(), color=b.color, proc=0, chill=1, src=src)
+                    self.sound.play("hit", 0.03, e.pos)
+                    b.die(self)
+                    return
 
     def occupied_rooms(self):
         """The group's room first, then any room a player walked into alone."""

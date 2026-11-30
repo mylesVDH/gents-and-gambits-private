@@ -91,6 +91,10 @@ class Weapon:
         rate = p.stats["firerate"] * (2.0 if p.overclock_t > 0 else 1.0) * (1 + 0.07 * p.caffeine_stacks) * \
             (1.5 if getattr(p, "espresso_t", 0) > 0 else 1.0) * p.metronome_mult() * \
             (1.15 if getattr(p, "standard_t", 0) > 0 else 1.0)
+        if heal:
+            rate *= 1 + AB.val(p, "heal_rapid") / 100  # Rapid Doses
+        elif d.get("melee"):
+            rate *= 1 + AB.val(p, "blade_flurry") / 100  # Flurry
         self.cool = d["delay"] / rate
         if d.get("melee"):  # a swing, not a bullet: never touches the magazine
             p.swing(run, ang, d)
@@ -370,8 +374,8 @@ class Player:
         """A melee swing at angle `ang`: hits every enemy in the arc once and bats enemy bullets back. Item effects
         work as they do for bullets. Returns how many enemies it hit."""
         s = self.stats
-        reach = d["reach"] * self.reach_mult()
-        arc = d["arc"] + 15 * s["proj"]
+        reach = d["reach"] * self.reach_mult() * (1 + AB.val(self, "blade_edge") / 100)  # Long Edge
+        arc = d["arc"] + 15 * s["proj"] + AB.val(self, "blade_wide")  # Wide Swing
         half = math.radians(arc) / 2
         origin = V(self.pos)
         base = d["dmg"] * self.damage_mult() * self.melee_mult() * (1 + 0.1 * s["pierce"])
@@ -412,13 +416,16 @@ class Player:
         if targets and self.items.get("volcano"):  # Volcano Project: one small pop on the nearest hit
             near = min(targets, key=lambda e: e.pos.distance_to(origin))
             run.explode(near.pos, 75, base * 0.25 * proc ** 0.5, "player", (255, 150, 60), src=self)
+        riposte = AB.val(self, "blade_riposte")  # Riposte: batted bullets hit harder and fly faster
         for b in run.bullets:  # bat enemy bullets back along the aim (lobs, rain, beams and hazards are not bullets to bat)
             if b.alive and b.owner == "enemy" and b.lob is None and b.kind != "rain" and in_arc(b.pos, b.size):
                 b.owner = "player"
                 b.src = self
                 b.color = d["color"]
                 b.vel = vec_from_angle(ang, max(1.2 * b.vel.length(), 420) if b.delay > 0 else 1.2 * b.vel.length())
-                b.dmg = 0.6 * base
+                if riposte:
+                    b.vel *= 1.2
+                b.dmg = 0.6 * base * (1 + riposte / 100)
                 b.homing = 0.0
                 b.bounce += s["bounce"]
                 b.hit_ids = set()
@@ -427,13 +434,23 @@ class Player:
                 b.spin = 0.0
                 run.fx.ring(b.pos, 30, d["color"], 0.25)
         run.swings.append([origin.x, origin.y, ang, arc, reach, 0.18])
+        wave = AB.val(self, "blade_wave")  # Crescent Wave: every 3rd swing also sends a piercing wave (never chains)
+        if wave:
+            self.wave_n = getattr(self, "wave_n", 0) + 1
+            if self.wave_n % 3 == 0:
+                w = Bullet(origin + vec_from_angle(ang, 30), vec_from_angle(ang, 700), base * wave / 100, "player",
+                           d["color"], 15, 300, pierce=99, proc=0, streak=True, src=self)
+                run.bullets.append(w)
+                run.fx.ring(w.pos, 40, d["color"], 0.25)
         run.sound.play("shoot", 0.05, self.pos)
         return len(targets)
 
     def make_heal_shot(self, pos, ang, d):
-        """A Heal Gun shot: homes in on teammates; dmg is the fraction of the target's max HP it heals. No item
-        effect (pierce, bounce, burn, chill, explode, homing on enemies...) applies to it."""
-        return Bullet(pos, vec_from_angle(ang, d["speed"] * self.stats["shot_speed"]), d["dmg"], "heal", d["color"],
+        """A Heal Gun shot: homes in on teammates; dmg is the fraction of the target's max HP it heals (Triage). No
+        item effect (pierce, bounce, burn, chill, explode, homing on enemies...) applies to it; only the Heal Gun's
+        ability cards do (Run.resolve_heal_shot reads them when it lands)."""
+        return Bullet(pos, vec_from_angle(ang, d["speed"] * self.stats["shot_speed"]),
+                      d["dmg"] * (1 + AB.val(self, "heal_triage") / 100), "heal", d["color"],  # Triage
                       d["size"], d["range"], kind="heal", proc=0, src=self)
 
     def make_bullet(self, run, pos, ang, d, dmg_override=None, extra=False):

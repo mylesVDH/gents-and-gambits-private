@@ -3303,11 +3303,237 @@ def abilities_b(app):
     return all(res.values())
 
 
+def abilities_c(app):
+    """Ability cards of the Heal Gun and the Cyclops Blade: rank 0 against rank 3, each effect measured; the index
+    ABILITIES tab draws for every character."""
+    from game.entities import Bullet
+    from game.enemies import Enemy
+    from game import abilities as AB
+    res = {}
+    HG, BL = C.WEAPONS["healgun"], C.WEAPONS["blade"]
+
+    def top(*ids):
+        return {a: 3 for a in ids}
+
+    # --- Heal Gun
+    def shot_at(run, a, target):
+        """A Heal Gun shot of `a` lying on `target` (a player or an enemy): resolved once."""
+        b = a.make_heal_shot(V(target.pos) - V(0, 14), 0.0, HG)
+        run.bullets.append(b)
+        run.resolve_heal_shot(b)
+        return b
+
+    run, a, b, e = _ab_pair(app)
+    amts = []
+    for abil in ({}, top("heal_triage")):
+        a.abil = dict(abil)
+        amts.append(a.make_heal_shot(a.pos, 0.0, HG).dmg)
+    res["heal: Triage Lv 3 heals x1.9 per shot"] = abs(amts[0] - 0.015) < 1e-9 and abs(amts[1] / amts[0] - 1.9) < 1e-9
+    cools = []
+    for abil in ({}, top("heal_rapid")):
+        a.abil = dict(abil)
+        w = a.weapons[0]
+        w.cool, w.reload_t, w.mag_left, a.cur = 0.0, 0.0, 12, 0
+        w.try_fire(a, run, 0.0)
+        cools.append(w.cool)
+    res["heal: Rapid Doses Lv 3 fires 1.45x as often"] = abs(cools[0] / cools[1] - 1.45) < 1e-6
+    # Overdose: a full-HP teammate takes the shot and gets a barrier, never more than the card's value
+    run, a, b, e = _ab_pair(app)
+    b.hp, b.shield_hp = b.max_hp, 0
+    b.stats["shield"] = 0
+    a.abil = {}
+    pb = shot_at(run, a, b)
+    res["heal: without Overdose a full-HP teammate is passed through"] = pb.alive and b.shield_hp == 0
+    a.abil = top("heal_overdose")
+    pb = shot_at(run, a, b)
+    res["heal: Overdose gives a full-HP teammate 10 barrier and the shot is spent"] = \
+        not pb.alive and abs(b.shield_hp - 10) < 1e-9 and b.hp == b.max_hp
+    pb = shot_at(run, a, b)
+    res["heal: the Overdose barrier never stacks past 10; a full barrier lets the shot through"] = \
+        pb.alive and abs(b.shield_hp - 10) < 1e-9 and not pb.heal_target(b, run)
+    b.hp = b.max_hp - 50
+    pb = shot_at(run, a, b)
+    res["heal: a hurt teammate is healed as always (no barrier on top)"] = \
+        not pb.alive and abs(b.hp - (b.max_hp - 50 + 0.015 * b.max_hp)) < 1e-6 and abs(b.shield_hp - 10) < 1e-9
+    # Field Medic: David heals half of what he gives
+    run, a, b, e = _ab_pair(app)
+    b.max_hp, b.hp = 1000, 500
+    a.max_hp, a.hp = 200, 100
+    a.abil = top("heal_medic")
+    shot_at(run, a, b)
+    res["heal: Field Medic heals David for 50% of the 15 he gives"] = abs(b.hp - 515) < 1e-6 and abs(a.hp - 107.5) < 1e-6
+    a.abil = {}
+    a.hp = 100
+    shot_at(run, a, b)
+    res["heal: no Field Medic, no self heal"] = a.hp == 100
+    b.hp = b.max_hp
+    a.abil = top("heal_medic")
+    shot_at(run, a, b)
+    res["heal: Field Medic needs a heal to land (a full-HP teammate gives nothing)"] = a.hp == 100
+    # Antidote Rounds: a shot hitting an enemy deals 20 x damage_mult through damage_enemy (Marked applies), chills
+    run, a, b, e = _ab_pair(app)
+    calls = _ab_count(run, "damage_enemy")
+    a.abil = {}
+    pb = shot_at(run, a, e)
+    res["heal: without Antidote a shot passes through an enemy"] = pb.alive and e.hp == e.max_hp and not calls
+    a.abil = top("heal_antidote")
+    a.stats["dmg"] = 1.5
+    pb = shot_at(run, a, e)
+    res["heal: Antidote Lv 3 deals 20 x damage_mult and chills, spending the shot"] = \
+        not pb.alive and abs((e.max_hp - e.hp) - 30) < 1e-6 and e.chill_t > 0 and len(calls) == 1
+    e.hp, e.marked_t, e.marked_mult = e.max_hp, 3.0, 1.2
+    shot_at(run, a, e)
+    res["heal: Antidote damage goes through damage_enemy, so Marked adds to it"] = abs((e.max_hp - e.hp) - 36) < 1e-6
+    run, a, b, e = _ab_pair(app)
+    a.abil = top("heal_antidote")
+    b.hp = 1
+    pb = shot_at(run, a, b)
+    res["heal: Antidote leaves teammates healed as before"] = not pb.alive and b.hp > 1
+    # in flight: a shot fired at an enemy hits it (the run loop, not just the resolver)
+    run, a, b, e = _ab_pair(app)
+    a.abil = top("heal_antidote")
+    e.pos = V(900, 500)
+    a.pos, b.pos = V(500, 500), V(500, 900)
+    w = a.weapons[0]
+    w.cool, w.reload_t, w.mag_left, a.cur = 0.0, 0.0, 12, 0
+    w.try_fire(a, run, 0.0)
+    for _ in range(40):
+        run.update(1 / 60, {})
+    res["heal: a fired Antidote shot reaches and hurts an enemy"] = e.hp < e.max_hp and e.chill_t > 0
+
+    # --- Cyclops Blade
+    def setup(abil):
+        random.seed(5)
+        run = Run(app, [dict(pid=0, name="M", char="maikel", upgrades={})], 1, {"start_floor": 1}, 0)
+        run.enemies.clear()
+        run.bullets.clear()
+        me = run.players[0]
+        me.god, me.abil = True, dict(abil)
+        me.stats["crit"] = 0.0
+        me.pos, me.aim = V(600, 500), 0.0
+        return run, me
+
+    def foe(run, dx, dy=0):
+        e = Enemy(run, "default", V(600 + dx, 500 + dy), None)
+        e.spawn_t, e.active, e.resist = 0, True, 0
+        e.hp = e.max_hp = 10 ** 6
+        run.enemies.append(e)
+        return e
+
+    def step(run, n):
+        for _ in range(n):
+            for bl in run.bullets:
+                if bl.alive:
+                    bl.update(1 / 60, run)
+            run.resolve_bullets()
+            run.bullets = [bl for bl in run.bullets if bl.alive]
+
+    def swing_base(me):
+        return BL["dmg"] * me.damage_mult() * me.melee_mult() * (1 + 0.1 * me.stats["pierce"])
+
+    geo = []
+    for abil in ({}, top("blade_edge", "blade_wide")):
+        run, me = setup(abil)
+        me.swing(run, 0.0, BL)
+        geo.append(run.swings[-1])
+    res["blade: Long Edge Lv 3 reach x1.36"] = abs(geo[1][4] / geo[0][4] - 1.36) < 1e-6
+    res["blade: Wide Swing Lv 3 arc +45 degrees"] = abs((geo[1][3] - geo[0][3]) - 45) < 1e-6
+    hit = []
+    for abil in ({}, top("blade_edge")):
+        run, me = setup(abil)
+        far = foe(run, 150)
+        me.swing(run, 0.0, BL)
+        hit.append(far.hp < far.max_hp)
+    res["blade: an enemy 150 px out is only reached with Long Edge"] = hit == [False, True]
+    hit = []
+    for abil in ({}, top("blade_wide")):
+        run, me = setup(abil)
+        side = foe(run, 20, 80)
+        me.swing(run, 0.0, BL)
+        hit.append(side.hp < side.max_hp)
+    res["blade: an enemy off to the side is only reached with Wide Swing"] = hit == [False, True]
+    cools = []
+    for abil in ({}, top("blade_flurry")):
+        run, me = setup(abil)
+        me.weapons[0].cool = 0.0
+        me.weapons[0].try_fire(me, run, 0.0)
+        cools.append(me.weapons[0].cool)
+    res["blade: Flurry Lv 3 swings 1.3x as often"] = abs(cools[0] / cools[1] - 1.3) < 1e-6
+    # Riposte: a batted bullet
+    bat = []
+    for abil in ({}, top("blade_riposte")):
+        run, me = setup(abil)
+        eb = Bullet(me.pos + V(60, 0), V(-300, 0), 5, "enemy", (255, 0, 0), 6, 900)
+        run.bullets.append(eb)
+        me.swing(run, 0.0, BL)
+        bat.append((eb.owner, eb.dmg / swing_base(me), eb.vel.length()))
+    res["blade: a batted bullet deals 0.6 x the swing and flies 1.2 x faster"] = \
+        bat[0][0] == "player" and abs(bat[0][1] - 0.6) < 1e-6 and abs(bat[0][2] - 360) < 1e-6
+    res["blade: Riposte Lv 3 batted bullets x2.2 damage and x1.2 speed"] = \
+        abs(bat[1][1] / bat[0][1] - 2.2) < 1e-6 and abs(bat[1][2] / bat[0][2] - 1.2) < 1e-6
+    # Crescent Wave: every 3rd swing, once, piercing, 300 px, 100% of the swing, no chaining
+    run, me = setup({})
+    for _ in range(6):
+        me.swing(run, 0.0, BL)
+    res["blade: no Crescent Wave without the card"] = not run.bullets
+    run, me = setup(top("blade_wave"))
+    counts = []
+    for _ in range(7):
+        me.swing(run, 0.0, BL)
+        counts.append(len(run.bullets))
+    res["blade: a wave on swings 3 and 6 only"] = counts == [0, 0, 1, 1, 1, 2, 2]
+    run, me = setup(top("blade_wave"))
+    near, mid, edge, beyond = foe(run, 250), foe(run, 250, 5), foe(run, 280), foe(run, 480)
+    for _ in range(3):
+        me.swing(run, 0.0, BL)
+    wv = run.bullets[0]
+    base = swing_base(me)
+    step(run, 60)
+    res["blade: the wave pierces and deals 100% of the swing"] = all(
+        abs((x.max_hp - x.hp) - base) < 1e-6 for x in (near, mid, edge))
+    res["blade: the wave stops at 300 px"] = beyond.hp == beyond.max_hp and not wv.alive and wv.max_range == 300
+    res["blade: the wave never chains and rolls no on-hit procs"] = wv.chain == 0 and wv.proc == 0 and wv.explode == 0
+    run, me = setup(top("blade_wave"))
+    for _ in range(3):
+        me.swing(run, 0.0, BL)
+    n = len(run.bullets)
+    step(run, 60)
+    res["blade: a wave spawns no further waves"] = n == 1 and not run.bullets
+    run, me = setup({"blade_wave": 1})
+    x = foe(run, 250)
+    for _ in range(3):
+        me.swing(run, 0.0, BL)
+    step(run, 60)
+    res["blade: Crescent Wave Lv 1 is 50% of the swing"] = abs((x.max_hp - x.hp) - swing_base(me) * 0.5) < 1e-6
+
+    # --- the index ABILITIES tab draws for every character, and lists every card
+    from game.lobby import IndexScene
+    import pygame
+    sc = IndexScene(app, app.scene)
+    sc.set_tab("abilities")
+    surf = pygame.Surface((1280, 720))
+    ok, seen = True, set()
+    try:
+        for ch in C.CHARACTERS:
+            sc.set_sub(ch["id"])
+            sc.draw(surf)
+            held = set(ch.get("weapons") or [ch.get("weapon")])
+            seen |= {aid for aid, c in AB.ABILITIES.items() if c["owner"] == ch["special"] or c["owner"] in held}
+    except Exception:
+        traceback.print_exc()
+        ok = False
+    res["index: the ABILITIES tab draws for every character"] = ok
+    res["index: all 50 cards belong to a character the tab lists"] = len(seen) == 50 == len(AB.ABILITIES)
+    for k, v in res.items():
+        print(f"  {k:70s} {'OK' if v else 'FAIL'}")
+    return all(res.values())
+
+
 def main():
     app = A.fresh_app("content")
     good = True
     sections = (("actives", actives), ("synergies", synergies), ("daily", daily),
-                     ("new content", new_content), ("levels", no_ability_cards(levels)), ("blessing levels", no_ability_cards(blessing_levels)), ("abilities", abilities), ("ability cards a", abilities_a), ("ability cards b", abilities_b),
+                     ("new content", new_content), ("levels", no_ability_cards(levels)), ("blessing levels", no_ability_cards(blessing_levels)), ("abilities", abilities), ("ability cards a", abilities_a), ("ability cards b", abilities_b), ("ability cards c", abilities_c),
                      ("item sources", sources), ("picker safety", picker_safe), ("medic", medic), ("melee", melee), ("shots", shots), ("rocket", rocket), ("quest defs", quest_defs), ("quest progress", quest_progress),
                      ("quest board", quest_board), ("doors", doors), ("discord", discord))
     unknown = [n for n in ONLY if n not in dict(sections)]

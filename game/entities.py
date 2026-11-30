@@ -7,6 +7,7 @@ from .util import V, circle_rect_resolve, point_seg_dist, vec_from_angle, angle_
 from . import content as C
 from . import runlog
 from . import shots
+from . import abilities as AB
 
 CONTRAST = False  # Settings > Game > Enemy bullets: High contrast (bright core, white and black rims)
 
@@ -161,7 +162,12 @@ class Bullet:
 
     def heal_target(self, p, run):
         """Can this teammate be healed by this shot right now? (Not one who is in another room.)"""
-        return p is not self.src and not p.dead and run.here(p) and not p.boon_choice and (p.downed or p.hp < p.max_hp)
+        if p is self.src or p.dead or not run.here(p) or p.boon_choice:
+            return False
+        if p.downed or p.hp < p.max_hp:
+            return True
+        od = AB.val(self.src, "heal_overdose")  # Overdose: a full-HP teammate still takes it, until the barrier is full
+        return bool(od) and p.shield_hp < p.stats["shield"] + od
 
     def steer_heal(self, dt, run):
         """Heal shots bend towards the nearest hurt teammate within 700 px and a 120 degree cone ahead."""

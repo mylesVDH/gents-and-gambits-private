@@ -83,6 +83,14 @@ shot("index_quests")
 app.scene.set_sub("greater")
 step()
 shot("index_quests_greater")
+# ABILITIES tab: every character's cards (David and Maikel also list their Heal Gun / blade cards)
+from game import content as _C  # noqa: E402
+app.scene.set_tab("abilities")
+for _ch in _C.CHARACTERS:
+    app.scene.set_sub(_ch["id"])
+    step()
+    if _ch["id"] in ("david", "maikel"):
+        shot(f"index_abilities_{_ch['id']}")
 step(ev_key(pygame.K_ESCAPE))
 app.set_scene(AchievementsScene(app, app.scene))
 step()
