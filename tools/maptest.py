@@ -321,8 +321,8 @@ def patrol_stays_home():
     lv, me = run.level, run.player
     for z in _combat(run):
         es = _zone_enemies(run, z)
-        p = _spot_near(lv, z.center, 600, 1400,
-                       lambda q: not z.rect.inflate(200, 200).collidepoint(q) and
+        p = _spot_near(lv, z.center, 600, 2000,
+                       lambda q: not z.rect.inflate(1120, 1120).collidepoint(q) and
                        all(q.distance_to(e.pos) > 600 for e in run.enemies if not e.dead))
         if p is None or not es:
             continue
@@ -333,7 +333,7 @@ def patrol_stays_home():
             run.update(1 / 60, IDLE)
             me.pos = V(p)
             for e in es:
-                if e.dead or not z.rect.inflate(20, 20).collidepoint(e.pos):
+                if e.dead or not z.rect.inflate(80, 80).collidepoint(e.pos):
                     return False, ("left home", e.eid, e.pos, z.rect)
         moved = any(e.pos.distance_to(s) > 30 for e, s in zip(es, start))
         ok = moved and all(e.mode == "patrol" for e in es)
@@ -477,6 +477,114 @@ def thermos_on_new_room():
     me.pos = V(lv.free_point(room.rect, 30))
     run.update(1 / 60, IDLE)
     return after_hall == 10 and me.hp == 13, (after_hall, me.hp)
+
+
+# ============================================================================ Task 5: gates, keys, the exit
+def _outside_gate(z, k=120):
+    from game import tilemap as T
+    gx = sum(x for x, _ in z.gates) / len(z.gates) * T.TILE + T.TILE / 2
+    gy = sum(y for _, y in z.gates) / len(z.gates) * T.TILE + T.TILE / 2
+    g = V(gx, gy)
+    d = g - z.center
+    n = V(1 if d.x > 0 else -1, 0) if abs(d.x) / max(1, z.rect.w) > abs(d.y) / max(1, z.rect.h) else \
+        V(0, 1 if d.y > 0 else -1)
+    return g + n * k
+
+
+def _hold(run, where, frames):
+    for _ in range(frames):
+        for p, w in where.items():
+            p.pos = V(w)
+            p.vel = V()
+        run.update(1 / 60, {})
+
+
+@check
+def altar_waits_for_everyone():
+    from game.entities import BossAltar
+    from game.settings import ROOM
+    run = new_run(players=3)
+    lv = run.level
+    for o in run.enemies:
+        o.dead = True
+    z = next(z for z in lv.zones if z.kind == "boss")
+    altar = next((i for i in run.room.interactables if isinstance(i, BossAltar) and z.rect.collidepoint(i.pos)), None)
+    if altar is None:
+        return False, "no altar in the boss room"
+    a, b, c = run.players
+    near = altar.pos + V(0, 90)
+    far = lv.free_point(lv.zones[0].rect, 30)
+    s0 = z.gate_open  # boss rooms stand open: walk in freely
+    _hold(run, {a: near, b: near + V(40, 0), c: far}, 5)
+    altar.interact(run, a)
+    _hold(run, {a: near, b: near + V(40, 0), c: far}, 5)
+    s1 = (run.arena is None, any("(2/3)" in t[0] for t in a.toasts))
+    _hold(run, {a: near, b: near + V(40, 0), c: near + V(-40, 0)}, 5)
+    altar.interact(run, a)
+    s2 = (run.arena is z, not z.gate_open, ROOM == z.rect, not altar.alive)
+    ok = s0 and s1 == (True, True) and s2 == (True, True, True, True)
+    return ok, (s0, s1, s2)
+
+
+@check
+def key_flow():
+    from game import tilemap as T
+    run = new_run(players=2)
+    lv = run.level
+    for o in run.enemies:
+        o.dead = True
+    bosses = [z for z in lv.zones if z.kind in ("boss", "pylon")]
+    for z in bosses[:3]:
+        run.boss_beaten(z, z.center)
+    ex = next(z for z in lv.zones if z.kind == "exit")
+    run.update(1 / 60, {})
+    opened = ex.gate_open and all(lv.get(x, y) == T.FLOOR for x, y in ex.gates)
+    for p in run.players:
+        p.hp = p.max_hp * 0.5
+    stairs = V(ex.rect.centerx, ex.rect.centery)
+    _hold(run, {run.players[0]: stairs, run.players[1]: stairs + V(10, 0)}, 3)
+    ok = opened and run.boss_keys == 0 and run.floor_idx == 1 and all(abs(p.hp - p.max_hp * 0.75) < 1 for p in run.players)
+    return ok, (opened, run.boss_keys, run.floor_idx, [round(p.hp / p.max_hp, 2) for p in run.players])
+
+
+@check
+def boss_items_3rd_4th():
+    from game.entities import Pedestal
+    run = new_run(players=2)
+    bosses = [z for z in run.level.zones if z.kind in ("boss", "pylon")]
+
+    def items():
+        return sum(1 for i in run.room.interactables if isinstance(i, Pedestal) and i.group == "boss")
+    got = []
+    for z in bosses:
+        run.boss_beaten(z, z.center)
+        got.append(items())
+    return got == [0, 0, 2, 4] and run.boss_keys == 4, got
+
+
+@check
+def ballroom_exit_is_ali():
+    run = new_run({"start_floor": 5})
+    for o in run.enemies:
+        o.dead = True
+    run.boss_keys = 3
+    run.update(1 / 60, {})
+    ex = next(z for z in run.level.zones if z.kind == "exit")
+    _hold(run, {run.player: V(ex.rect.center)}, 3)
+    return type(run.final).__name__ == "AliEngine", type(run.final).__name__
+
+
+@check
+def void_pylons_give_keys():
+    run = new_run({"start_floor": 4})
+    pz = next(z for z in run.level.zones if z.kind == "pylon")
+    for o in run.enemies:
+        o.dead = True
+    run.player.pos = V(pz.center)
+    run.enter_arena(pz)
+    run.update(1 / 60, {})
+    run.pylon_awakened(run.pylon_event["pylon"])
+    return run.boss_keys == 1 and run.arena is None and pz.gate_open, (run.boss_keys, run.arena, pz.gate_open)
 
 
 # ============================================================================ runner

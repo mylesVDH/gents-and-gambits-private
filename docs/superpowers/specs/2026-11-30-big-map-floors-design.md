@@ -28,7 +28,9 @@ collect keys, open the exit).
   - A single thing (a weapon, a small key, a blank) is carried by the room's toughest enemy, an elite if there is
     one. That enemy glows, and drops it when it dies.
 - **4 bosses per floor.** Each boss sits in a boss room with one gate.
-  - When the whole team stands at the gate, it opens. Once everyone is inside, it shuts until the boss is dead.
+  - The gate stands open: you walk in freely. In the room stands a **boss altar**. Pressing it (E) with every living
+    player near it shuts the gate and starts the fight; the gate stays shut until the boss is dead. *(Changed by the
+    user during the build; it replaced "the whole team gathers at the gate".)*
   - Each boss drops one **Boss Key**. Boss Keys belong to the team; they're not the small keys that open treasure
     rooms.
 - **The exit opens with 3 Boss Keys.** It's a gated room on the far side of the map from the start, and its gate shows
@@ -227,15 +229,13 @@ fight room and every special:
   - The 4% locked chest from `clear_room` drops from the last enemy of the room instead.
 - **Room clear:** when a combat zone's last enemy dies, the zone is `cleared`. This gives the per-room bits of
   `clear_room` (essence +1, Mercy / Essence Heart heals, Interest, Battle Standard, Lunchbox) without the reward.
-- **Gates (boss, pylon, challenge):**
-  1. Standing at a closed gate shows "Everyone has to be here (n/N)" while fewer than all living, non-downed players
-     are within 200 px of it.
-  2. When all are there, the gate opens.
-  3. When every living player is inside the arena, the gate closes and the fight starts (`start_boss` /
-     `start_trickle` for the challenge room).
-  4. If the gate stays open 15 s without everyone inside, it closes again.
+- **Altars (boss, pylon, challenge rooms):** their gates stand open. A `BossAltar` stands in the middle of each.
+  - Pressed (E) while fewer than all living, non-downed players are within 320 px of it: "Everyone has to be at the
+    altar (n/N)".
+  - Pressed with everyone near: the altar goes, the gate shuts and the fight starts (`start_boss` / `start_trickle`
+    for the challenge room).
   - Dead (spectating) players are moved into the arena when it locks.
-  - Downed players block entry, as today ("Revive your teammates first").
+  - Downed players block it, as today ("Revive your teammates first").
 - **Boss dead:**
   1. The gate reopens and the team gets a Boss Key (`run.boss_keys += 1`).
   2. "BOSS KEY 2/3" appears as a banner.
@@ -295,6 +295,13 @@ fight room and every special:
   - Tiles within about 9 tiles of any player, with line of sight, become `seen`.
   - A zone becomes `seen` when any of its tiles is.
   - The `seen` grid is a bytearray; clients get it as seen-zone ids plus a coarse seen-chunk bitmap.
+
+### Added by the user during the build
+
+- **Zoom:** the mouse wheel zooms the map view in and out while playing (0.6× to 1.4×). Aim follows the zoom.
+- **Hidden rooms:** what you can't see is hidden. Tiles nobody has seen are black. Seen tiles out of your line of sight
+  are dimmed, and enemies there aren't drawn.
+- **Edge arrows** only point at enemies that are after you (alert), not at patrolling or sleeping ones.
 
 ### Map and minimap (`game/ui.py`)
 

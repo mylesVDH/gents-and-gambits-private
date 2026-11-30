@@ -369,8 +369,8 @@ V2 = pygame.math.Vector2
 
 
 def generate_level(floor_idx, floor_def, loop, players, rng, test_boss=None):
-    """The floor's TileMap: zones (zones[0] = the start), rewards, bosses, gates (closed: bosses, pylons, exit,
-    challenge; the treasure rooms from floor 2 need a small key; the shrine's stands open), furniture.
+    """The floor's TileMap: zones (zones[0] = the start), rewards, bosses, gates (closed: the exit; the treasure rooms
+    from floor 2 need a small key; boss, pylon, challenge and shrine gates stand open until a fight shuts them), furniture.
     test_boss: a tiny map - the start room, a hall and that boss's arena."""
     for _try in range(60):
         lay = _layout(floor_idx, floor_def, loop, players, rng, test_boss)
@@ -464,7 +464,8 @@ def _build(lay, floor_idx, rng):
             rz.gates = gates
     for z in zones:
         if z.gates:
-            closed = z.kind in ("boss", "pylon", "exit", "challenge") or (z.kind == "treasure" and floor_idx >= 1)
+            # fight rooms stand open (their altar shuts the gate); the exit needs 3 Boss Keys; treasure a small key
+            closed = z.kind == "exit" or (z.kind == "treasure" and floor_idx >= 1)
             z.key_gate = z.kind == "treasure" and floor_idx >= 1
             m.set_gate(z, not closed)
     # the exit's stairs: a 3x3 block in its middle

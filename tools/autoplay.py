@@ -29,7 +29,7 @@ from game.session import Session  # noqa: E402
 from game.scenes import GameScene, ClientGameScene, ResultScene  # noqa: E402
 from game.lobby import LobbyScene  # noqa: E402
 from game.settings import ROOM  # noqa: E402
-from game.entities import Pedestal, Chest, BoonOrb, Portal, Shrine, QuestBoard  # noqa: E402
+from game.entities import Pedestal, Chest, BoonOrb, Shrine, QuestBoard  # noqa: E402
 from game.util import random_room_point  # noqa: E402
 from game import content as C  # noqa: E402
 
@@ -99,55 +99,45 @@ class Bot:
         return next((i for i in order if free[bc["offers"][i][1]]), -1)
 
     def nav(self, w, p, goal):
-        """Straight at the goal, or round the walls (a distance field to it) when something is in the way."""
+        """Straight at the goal when the way is clear, else along a flow field over the map's tiles."""
         goal = V(goal)
-        obs = w.room.obstacles + getattr(w.room, "pits", [])
-        if not obs or not any(o.clipline(p.pos, goal) for o in obs):
+        lv = getattr(w, "level", None)
+        if lv is None or type(w.room).__name__ != "Level":
             return goal - p.pos
-        key = (id(w.room), int(goal.x) // 20, int(goal.y) // 20)
+        if p.pos.distance_to(goal) < 700 and lv.line_clear(p.pos, goal, walker=True):
+            return goal - p.pos
+        key = (id(lv), int(goal.x) // 40, int(goal.y) // 40)
         if getattr(self, "_nav_key", None) != key:
-            from game.dungeon import DistanceField
-            self._nav, self._nav_key = DistanceField(obs, [goal], pad=24), key
+            box = pygame.Rect(int(min(p.pos.x, goal.x)), int(min(p.pos.y, goal.y)), 1, 1)
+            box.union_ip(pygame.Rect(int(max(p.pos.x, goal.x)), int(max(p.pos.y, goal.y)), 1, 1))
+            self._nav, self._nav_key = lv.flow([goal], box.inflate(3000, 3000)), key
         d = self._nav.dir(p.pos)
+        if d is None:
+            self._nav = lv.flow([goal], lv.rect)
+            d = self._nav.dir(p.pos)
         return d if d is not None else goal - p.pos
 
-    def door_point(self, d, room=None):
-        """Just inside the door on side d of room (the current ROOM size; room None = a centred door)."""
-        from game.dungeon import door_pos
-        return V(door_pos(d, room, 5))
-
-    def choose_door(self, w):
-        room = w.room
-        start = room.pos
-        prev = {start: None}
-        q = deque([start])
-        found = boss = None
-        me = w.player
-        while q:
-            c = q.popleft()
-            r = w.rooms[c]
-            if c != start and not r.visited and r.kind != "boss":
-                found = c
-                break
-            if r.kind == "boss" and c != start:
-                boss = boss or c
-            for d, nc in r.doors.items():
-                nc = tuple(nc)
-                if nc not in prev:
-                    if d in r.locked and me.keys <= 0:
-                        continue
-                    prev[nc] = c
-                    q.append(nc)
-        target = found or boss
-        if target is None:
-            return random.choice(list(room.doors))
-        c = target
-        while prev[c] != start:
-            c = prev[c]
-        for d, nc in room.doors.items():
-            if tuple(nc) == c:
-                return d
-        return random.choice(list(room.doors))
+    def choose_goal(self, w, p):
+        """Where to head on the map: the exit with 3 Boss Keys; else an unvisited room, or after a while (or when every
+        room is seen) the nearest unbeaten boss room's altar."""
+        lv = w.level
+        if getattr(w, "boss_keys", 0) >= 3:
+            ex = next((z for z in lv.zones if z.kind == "exit"), None)
+            if ex is not None:
+                return V(ex.rect.center), "exit"
+        floor_t = w.time - getattr(w, "floor_started", 0.0)
+        rooms = [z for z in lv.zones if z.kind not in ("hall", "boss", "pylon", "exit") and not z.visited
+                 and not (z.key_gate and not z.gate_open and p.keys <= 0)]
+        altars = [it for it in w.room.interactables if type(it).__name__ == "BossAltar" and it.alive]
+        if altars and (not rooms or floor_t > 150):
+            a = min(altars, key=lambda it: it.pos.distance_to(p.pos))
+            return V(a.pos) + V(0, 60), "altar"
+        if rooms:
+            z = min(rooms, key=lambda z: z.center.distance_to(p.pos))
+            return lv.free_point(z.rect.inflate(-80, -80), 30, rng=random.Random(z.id)), "room"
+        if altars:
+            return V(altars[0].pos) + V(0, 60), "altar"
+        return V(lv.zones[0].center), "start"
 
     def final_input(self, w, f, inp):
         pressed = set()
@@ -179,7 +169,7 @@ class Bot:
         dt = 1 / 60
         self.t += dt
         p = w.player
-        if p is None or (not w.room.doors and w.room.kind != "final" and not getattr(w, "options", {}).get("enemy_test")):
+        if p is None or getattr(w, "level", None) is None and w.room.kind != "final":
             return inp
         if w.room is not self.room:
             self.room = w.room
@@ -192,8 +182,16 @@ class Bot:
             self.seen_clear = True
             self.room_time = 0.0
         self.room_time += dt
+        self.loot_t = getattr(self, "loot_t", 0.0) + dt
         pressed = set()
-        enemies = [e for e in w.enemies if e.active and not e.dead and e.spawn_t <= 0]
+        lv = getattr(w, "level", None)
+        on_map = lv is not None and type(w.room).__name__ == "Level"
+
+        def clear(a, b):
+            return not on_map or lv.line_clear(a, b)
+        enemies = [e for e in w.enemies if e.active and not e.dead and e.spawn_t <= 0 and
+                   (not on_map or e.pos.distance_to(p.pos) < 650 and clear(p.pos, e.pos) or
+                    getattr(e, "mode", "alert") == "alert" and e.pos.distance_to(p.pos) < 1100)]
         move = V()
         aim = V(p.pos.x + 100, p.pos.y)
         fire = False
@@ -227,10 +225,8 @@ class Bot:
             if move.length() < 30:
                 move = V()
         elif enemies:
-            obs = w.room.obstacles
-
             def seen(e):  # a clear line of fire (no wall / desk in between)
-                return not any(o.clipline(p.pos, e.pos) for o in obs)
+                return clear(p.pos, e.pos)
             vis = [e for e in enemies if seen(e)]
             e = min(vis or enemies, key=lambda e: e.pos.distance_to(p.pos))
             aim = V(e.pos)
@@ -255,19 +251,19 @@ class Bot:
             if random.random() < 0.01:
                 pressed.add("active")
         elif w.room.cleared:
-            board = next((it for it in w.room.interactables if isinstance(it, QuestBoard) and self.quests
+            near = [it for it in w.room.interactables if it.pos.distance_to(p.pos) < 900 and clear(p.pos, it.pos)]
+            board = next((it for it in near if isinstance(it, QuestBoard) and self.quests
                           and self.board_key(w, it) not in self.boards), None)
             if board is not None and self.room_time > 20:  # can't reach it: give up on this board
                 self.boards.add(self.board_key(w, board))
                 board = None
-            targets = [it for it in w.room.interactables if id(it) not in self.tried and
-                       (isinstance(it, (BoonOrb, Portal)) or
+            targets = [it for it in near if id(it) not in self.tried and
+                       (isinstance(it, BoonOrb) or
                         (isinstance(it, Pedestal) and (not it.price or w.price(it.price, p) <= p.gold)) or
                         (isinstance(it, Chest) and (not it.cost_gold or w.price(it.cost_gold, p) <= p.gold)
                          and (not it.cost_key or p.keys >= it.cost_key)) or
                         (isinstance(it, Shrine) and it.wins < 1 and w.price(it.cost, p) <= p.gold))]
-            portal = [it for it in targets if isinstance(it, Portal)]
-            non_portal = [it for it in targets if not isinstance(it, Portal)]
+            non_portal = targets
             if board is not None:  # the quest board first (once): claim, then take quests
                 d = board.pos - p.pos
                 if d.length() < 40:
@@ -277,7 +273,7 @@ class Bot:
                     self.room_time = 0.0  # the rest of the loot gets its usual time
                 else:
                     move = self.nav(w, p, board.pos)
-            elif non_portal and self.room_time < 15:
+            elif non_portal and self.loot_t < 15:
                 it = min(non_portal, key=lambda i: i.pos.distance_to(p.pos))
                 d = it.pos - p.pos
                 if d.length() < it.radius + 40:
@@ -285,23 +281,15 @@ class Bot:
                     self.tried.add(id(it))
                 else:
                     move = self.nav(w, p, it.pos)
-            elif portal:
-                d = portal[0].pos - p.pos
-                if d.length() < 60:
-                    pressed.add("interact")
+            elif on_map:
+                if not non_portal:
+                    self.loot_t = 0.0
+                goal, kind = self.choose_goal(w, p)
+                if kind == "altar" and goal.distance_to(p.pos) < 50:
+                    if random.random() < 0.1:
+                        pressed.add("interact")
                 else:
-                    move = d
-            elif w.room.doors:
-                if self.goal_door is None:
-                    self.goal_door = self.choose_door(w)
-                if not self.waypoint_hit:
-                    d = V(ROOM.center) - p.pos
-                    if d.length() < 90 or self.stuck > 0.3 or any(o.inflate(60, 60).collidepoint(ROOM.center)
-                                                                  for o in w.room.obstacles):
-                        self.waypoint_hit = True
-                    move = self.nav(w, p, V(ROOM.center))
-                else:
-                    move = self.nav(w, p, self.door_point(self.goal_door, w.room))
+                    move = self.nav(w, p, goal)
         if move.length_squared() > 0:
             move = move.normalize()
         if p.pos.distance_to(self.last_pos) < 0.5 and move.length_squared() > 0:
@@ -312,7 +300,10 @@ class Bot:
         if self.stuck > 1.0:
             move = V(random.uniform(-1, 1), random.uniform(-1, 1))
             if self.stuck > 2.5 and hasattr(w, "update") and w.__class__.__name__ == "Run":
-                p.pos = random_room_point(80, None, 0, w.room.obstacles)
+                if getattr(w, "level", None) is not None and type(w.room).__name__ == "Level":
+                    p.pos = w.level.free_point(pygame.Rect(int(p.pos.x) - 200, int(p.pos.y) - 200, 400, 400), 30)
+                else:
+                    p.pos = random_room_point(80, None, 0, w.room.obstacles)
                 self.stuck = 0
         if p.char["id"] == "david":
             aim, fire = self.medic(w, p, aim, fire, pressed)
@@ -630,8 +621,7 @@ def bosses(n_players, char=None):
             if run.final is not None and f % 300 == 150:
                 shot(app, ARGS.shots, f"final_{f // 600:02d}")
             room = run.room
-            if (bid == "ali_final" and run.over == "victory") or (bid != "ali_final" and room.kind == "boss"
-                                                                    and room.cleared):
+            if (bid == "ali_final" and run.over == "victory") or (bid != "ali_final" and run.bosses_beaten > 0):
                 t_beat = run.time
                 break
         print(f"  boss {bid:11s}: {'beaten in %.0fs' % t_beat if t_beat else 'NOT beaten'}"

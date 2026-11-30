@@ -21,7 +21,7 @@ MAIN = {
                    fail="Fails if anyone goes down", track="no_down", target=0),
     "sweep": dict(name="Clean Sweep", desc="Clear every room of the next floor before its last boss dies",
                   fail="Fails if the last boss dies with a room uncleared", track="sweep", target=0),
-    "speedrun": dict(name="Speedrunner", desc="Reach each boss room within {0} seconds of the subfloor starting",
+    "speedrun": dict(name="Speedrunner", desc="Reach a new boss room within {0} seconds of the floor starting or the last boss dying",
                      fail="Fails when the time runs out", track="speed", target=150),
 }
 
@@ -148,11 +148,11 @@ class QuestLog:
                     q["p"] += 1
                     if q["p"] >= q["n"]:
                         self._done(q)
-            elif kind == "subfloor_end" and tr == "sweep" and not d.get("all_cleared", True):
+            elif kind == "floor_end" and tr == "sweep" and not d.get("all_cleared", True):
                 self._fail(q, "a room was left uncleared")
             elif kind == "boss_room" and tr == "speed" and d.get("sub_time", 0.0) > df["target"]:
                 self._fail(q, "too slow to the boss room")
-            elif kind == "tick" and tr == "speed" and not run.boss_room_reached and                     run.time - run.subfloor_started > df["target"]:
+            elif kind == "tick" and tr == "speed" and not run.boss_room_reached and                     run.time - getattr(run, "boss_clock", 0.0) > df["target"]:
                 self._fail(q, "too slow to the boss room")
 
     def on_loop(self):

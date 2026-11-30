@@ -1138,6 +1138,42 @@ class Fountain(Interactable):
             pygame.draw.circle(surf, (150, 210, 255), (int(x + math.sin(a) * 10), int(y - 60 + (k * 7 + self.t * 30) % 34)), 2)
 
 
+class BossAltar(Interactable):
+    """In a boss / pylon / challenge room: pressed (E) with the whole team gathered round it, the room's gate shuts and
+    the fight starts. kind: the zone kind (boss | pylon | challenge)."""
+    radius = 34
+    NEAR = 320  # every living player within this of the altar
+
+    def __init__(self, pos, kind="boss"):
+        super().__init__(pos)
+        self.kind = kind
+
+    def prompt(self, run, player):
+        verb = {"pylon": "Wake the pylon", "challenge": "Start the challenge"}.get(self.kind, "Summon the boss")
+        return f"[E] {verb}" + ("  (everyone gathers here)" if getattr(run, "multiplayer", False) else "")
+
+    def interact(self, run, player):
+        if hasattr(run, "activate_altar"):
+            run.activate_altar(self, player)
+
+    def draw(self, surf, off, assets):
+        x, y = int(self.pos.x + off[0]), int(self.pos.y + off[1])
+        glow = 0.5 + 0.5 * math.sin(self.t * 3)
+        col = {"pylon": (255, 90, 200), "challenge": (255, 140, 60)}.get(self.kind, (230, 50, 60))
+        pygame.draw.ellipse(surf, (0, 0, 0), (x - 50, y - 6, 100, 30))
+        g = pygame.Surface((160, 160), pygame.SRCALPHA)
+        pygame.draw.circle(g, (*col, int(40 + 50 * glow)), (80, 80), 70)
+        surf.blit(g, (x - 80, y - 110))
+        pygame.draw.polygon(surf, (70, 64, 80), [(x - 44, y + 10), (x + 44, y + 10), (x + 34, y - 30), (x - 34, y - 30)])
+        pygame.draw.polygon(surf, (110, 104, 124), [(x - 44, y + 10), (x + 44, y + 10), (x + 34, y - 30), (x - 34, y - 30)], 3)
+        pygame.draw.rect(surf, (90, 84, 100), (x - 40, y - 42, 80, 14), border_radius=4)
+        pygame.draw.circle(surf, col, (x, y - 64), int(13 + 4 * glow))
+        pygame.draw.circle(surf, (255, 240, 240), (x, y - 64), int(5 + 2 * glow))
+        for k in range(3):  # a rune ring
+            a = self.t * 1.5 + k * 2.09
+            pygame.draw.circle(surf, col, (int(x + math.cos(a) * 26), int(y - 64 + math.sin(a) * 10)), 3)
+
+
 class QuestBoard(Interactable):
     """The quest board with the quest giver beside it. Claims finished quests and offers new ones; never goes away.
     claim_only: it only pays out (the Ball Room's board, where nothing taken could pay out)."""
@@ -1178,7 +1214,7 @@ class QuestBoard(Interactable):
 
 
 INTERACTABLE_CLASSES = {c.__name__: c for c in (Pedestal, Chest, Shrine, Portal, Shopkeeper, BoonOrb, Altar,
-                                                 Fountain, QuestBoard)}
+                                                 Fountain, QuestBoard, BossAltar)}
 
 
 # ---------------------------------------------------------------- Maikel's rapier (the Cyclops Blade)

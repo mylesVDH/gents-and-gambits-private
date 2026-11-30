@@ -4,7 +4,7 @@ import random
 import pygame
 from .settings import ROOM, GOLD, RARITY_COL, BOON_RARITY, set_room_rect
 from .util import V, vec_from_angle, roll, random_room_point
-from .entities import (Bullet, Pickup, Hazard, Pedestal, Chest, Shrine, Shopkeeper, BoonOrb, Altar, Fountain,
+from .entities import (Bullet, Pickup, Hazard, Pedestal, Chest, Shrine, Shopkeeper, BoonOrb, Altar, Fountain, BossAltar,
                        random_item, roll_rarity)
 from .enemies import Enemy, Boss, AWAKE
 from .player import Player, Weapon, REVIVE_TIME, SCRAP_MAX
@@ -243,6 +243,10 @@ class Run(World):
         sub = f"Floor {self.floor_idx + 1}  -  Boss Keys 0/3" + (f"  -  Loop {self.loop}" if self.loop else "")
         self.banner(self.floor_def["name"].upper(), sub)
         self.emit("floor", None, floor=self.floor_idx)
+        for z in self.level.zones:  # the fight rooms' altars: the whole team gathers, someone presses E
+            if z.kind in ("boss", "pylon", "challenge"):
+                self.room.interactables.append(BossAltar(self.level.free_point(
+                    pygame.Rect(int(z.center.x) - 60, int(z.center.y) - 60, 120, 120), 60), z.kind))
         for p in self.players:
             self.enter_zone(p, self.level.zone_at(p.pos))
         if not test:  # every floor: the start room has the quest board
@@ -412,6 +416,9 @@ class Run(World):
         set_room_rect(zone.rect)
         zone.visited = zone.seen = True
         self.clear_effects()
+        for it in self.room.interactables:  # the altar has done its job
+            if isinstance(it, BossAltar) and zone.rect.collidepoint(it.pos):
+                it.alive = False
         for p in self.players:  # spectators and stragglers are brought in
             if not zone.rect.inflate(-40, -40).collidepoint(p.pos):
                 p.pos = self.level.free_point(zone.rect.inflate(-80, -80), 30, rng=random)
@@ -763,6 +770,9 @@ class Run(World):
         self.boss_hits_start = {p.pid: p.hits_taken for p in self.players}
 
     def start_dealer_fight(self, pos):
+        z = self.level.zone_at(pos) if self.level is not None else None
+        if z is not None and z.gates and self.arena is None:  # the shrine's gate shuts: the dealer's table
+            self.enter_arena(z)
         self.dealer_fight = True
         self.room.cleared = False
         self.room.started = True
@@ -854,23 +864,9 @@ class Run(World):
             self.leave_arena()
             return
         if room.kind in ("boss", "pylon"):
-            self.stats["bosses"] += 1
-            self.give_level_share(C.XP_SHARE["boss"])
-            for p in self.players:
-                p.essence += 10 + 5 * self.floor_idx
-            # boss items only from a floor's last boss (6 a run, not 18): the earlier bosses give hearts and coins
-            # (blessings come from level-ups). A boss item nobody holds yet comes first.
-            pool = [b for b in C.ITEM_POOLS["boss"] if not any(b in q.items for q in self.players)]
-            pool = pool or list(C.ITEM_POOLS["boss"])
-            random.shuffle(pool)
-            if getattr(self, "last_boss", "") == "celestial":
-                pool = ["blossom"]
-            pylon_room = getattr(self, "last_boss", "") == "pylon"
-            self.boss_rewards(c, pool, pylon_room)
-            for _ in range(n):
-                room.pickups.append(self.make_pickup(c + V(0, 140 if pylon_room else 20), "heart"))
-            self.toast("The pylon is awake." if pylon_room else "Boss defeated!", GOLD)
+            zone = self.arena
             self.leave_arena()
+            self.boss_beaten(zone, c)
             return
         if room.kind == "challenge":  # a big chunk of XP and coins (items come from levels now)
             room.pickups.append(self.make_pickup(c, "xp", C.XP_SHARE["challenge"]))
@@ -880,8 +876,125 @@ class Run(World):
             self.leave_arena()
             return
 
-    def boss_rewards(self, c, pool, pylon_room):
-        """Boss items for the team (filled in with the Boss Keys)."""
+    def boss_beaten(self, zone, c):
+        """A boss (or a Void pylon) is beaten: a Boss Key for the team, XP, essence, hearts; boss items from the
+        floor's 3rd and 4th boss (the 4th is optional: it pays an extra one)."""
+        n = len(self.players)
+        if zone is not None:
+            zone.beaten = zone.cleared = True
+        self.bosses_beaten += 1
+        self.boss_keys += 1
+        self.boss_clock = self.time  # Speedrunner: the next boss room is timed from here
+        self.boss_room_reached = False
+        self.stats["bosses"] += 1
+        self.give_level_share(C.XP_SHARE["boss"])
+        for p in self.players:
+            p.essence += 10 + 5 * self.floor_idx
+        pylon_room = getattr(self, "last_boss", "") == "pylon"
+        if self.bosses_beaten in (3, 4):  # a boss item nobody holds yet comes first
+            pool = [b for b in C.ITEM_POOLS["boss"] if not any(b in q.items for q in self.players)]
+            pool = pool or list(C.ITEM_POOLS["boss"])
+            random.shuffle(pool)
+            if getattr(self, "last_boss", "") == "celestial":
+                pool = ["blossom"]
+            for i in range(n):  # pylon room: rewards to the side, the pylon owns the middle
+                x = (i - (n - 1) / 2) * 100 + (-340 if pylon_room else -60)
+                spot = self.free_spot(c + V(x, 60 if pylon_room else -90), 40)
+                self.room.interactables.append(Pedestal(spot, "item", pool[i % len(pool)], group="boss"))
+        for _ in range(n):
+            self.room.pickups.append(self.make_pickup(self.free_spot(c + V(0, 140 if pylon_room else 20), 20), "heart"))
+        k = min(3, self.boss_keys)
+        self.banner(f"BOSS KEY {k}/3", "the exit is open" if self.boss_keys >= 3 else
+                    ("the pylon is awake" if pylon_room else "boss defeated"))
+        self.toast("The pylon is awake." if pylon_room else "Boss defeated!", GOLD)
+        self.sound.play("item")
+
+    # ------------------------------------------------------------- gates and the exit
+    def gate_spot(self, zone, out=120):
+        """In front of a zone's gate, `out` px outside the zone."""
+        from .tilemap import TILE
+        g = V(sum(x for x, _ in zone.gates) / len(zone.gates) * TILE + TILE / 2,
+              sum(y for _, y in zone.gates) / len(zone.gates) * TILE + TILE / 2)
+        d = g - zone.center
+        if abs(d.x) / max(1, zone.rect.w) > abs(d.y) / max(1, zone.rect.h):
+            nrm = V(1 if d.x > 0 else -1, 0)
+        else:
+            nrm = V(0, 1 if d.y > 0 else -1)
+        return g + nrm * out
+
+    def gate_toast(self, p, msg, color=(255, 200, 120)):
+        if not p.toasts or p.toasts[-1][0] != msg:
+            self.toast(msg, color, p)
+
+    def update_gates(self, dt):
+        """The treasure room's gate opens with a small key, the exit's with 3 Boss Keys. (Boss, pylon and challenge
+        gates stand open; their altar shuts them.)"""
+        lv = self.level
+        if lv is None or isinstance(self.room, ArenaRoom) or self.arena is not None:
+            return
+        everyone = [p for p in self.players if not p.dead and not p.downed]
+        if not everyone:
+            return
+        for z in lv.zones:
+            if not z.gates:
+                continue
+            if z.kind == "treasure":
+                if z.key_gate and not z.gate_open:
+                    for p in everyone:
+                        if p.pos.distance_to(self.gate_spot(z, 40)) < 110:
+                            if p.keys > 0:
+                                p.keys -= 1
+                                lv.set_gate(z, True)
+                                self.toast(f"{p.name} unlocked the door", (230, 230, 240))
+                                self.sound.play("pickup")
+                            else:
+                                self.gate_toast(p, "Locked - needs a key", (255, 150, 150))
+                continue
+            if z.kind == "exit":
+                if self.boss_keys >= 3 and not z.gate_open:
+                    lv.set_gate(z, True)
+                    self.toast("The exit is open!", GOLD)
+                    self.sound.play("door")
+                elif not z.gate_open:
+                    for p in everyone:
+                        if p.pos.distance_to(self.gate_spot(z, 40)) < 160:
+                            self.gate_toast(p, f"The exit needs 3 Boss Keys ({self.boss_keys}/3)")
+                continue
+
+    def activate_altar(self, altar, player):
+        """A fight room's altar pressed: with every living player near it, the gate shuts and the fight starts."""
+        lv = self.level
+        zone = lv.zone_at(altar.pos) if lv is not None else None
+        if zone is None or self.arena is not None or zone.cleared:
+            return
+        if self.multiplayer and any(q.downed for q in self.players):
+            self.gate_toast(player, "Revive your teammates first!", (255, 150, 150))
+            return
+        everyone = [p for p in self.players if not p.dead and not p.downed]
+        near = [p for p in everyone if p.pos.distance_to(altar.pos) < altar.NEAR]
+        if len(near) < len(everyone):
+            for p in self.players:
+                self.gate_toast(p, f"Everyone has to be at the altar ({len(near)}/{len(everyone)})")
+            return
+        altar.alive = False
+        self.sound.play("door")
+        self.enter_arena(zone)
+
+    def update_exit(self):
+        """Everyone standing on the exit's stairs: down to the next floor."""
+        lv = self.level
+        if lv is None or isinstance(self.room, ArenaRoom) or self.arena is not None or self.boss_keys < 3:
+            return
+        from .tilemap import STAIRS
+        everyone = [p for p in self.players if not p.dead and not p.downed]
+        on = [p for p in everyone if lv.kind_at(p.pos) == STAIRS]
+        if not on:
+            return
+        if len(on) < len(everyone):
+            for p in on:
+                self.gate_toast(p, f"Everyone on the stairs to go down ({len(on)}/{len(everyone)})")
+            return
+        self.next_floor()
 
     def flow_dir(self, pos):
         """Around-the-walls direction toward the nearest player (a flow field round the players, ~3x a second)."""
@@ -1757,7 +1870,10 @@ class Run(World):
             sw[5] -= dt
         self.swings = [sw for sw in self.swings if sw[5] > 0]
 
-
+        self.update_gates(dt)
+        self.update_exit()
+        if self.over or self.final is not None and isinstance(self.room, ArenaRoom):
+            return
         self.fx.update(dt)
         if self.banner_data:
             self.banner_data[2] -= dt

@@ -222,8 +222,8 @@ def _depth_panel(surf, run, in_final):
 
 
 def draw_offscreen(surf, w):
-    """Arrows at the edge of the view for what you can't see in a big room: enemies (red; elites in their colour),
-    bosses (bigger, gold, pulsing) and teammates in your room (their colour). Drawn over the HUD so a corner panel
+    """Arrows at the edge of the view for what you can't see: enemies that are after you (red; elites in their
+    colour; not the ones still patrolling their rooms), bosses (bigger, gold, pulsing) and teammates (their colour). Drawn over the HUD so a corner panel
     never hides one; nearer ones are drawn bigger."""
     off = getattr(w, "view_off", None)
     if off is None:
@@ -234,6 +234,8 @@ def draw_offscreen(surf, w):
     marks = []
     for e in w.enemies:
         if e.dead or not getattr(e, "active", True):
+            continue
+        if getattr(e, "mode", "alert") != "alert":  # patrolling / walking home / asleep: no arrow, only what's after you
             continue
         sx, sy = e.pos.x + off[0], e.pos.y + off[1] - getattr(e, "height", 60) * 0.35
         if seen.collidepoint(sx, sy):

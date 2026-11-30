@@ -332,11 +332,22 @@ Steps:
     `game/ui.py:207-211,524`.
   - `game/tilemap.py`: `seen: bytearray` per tile and `reveal(pos, radius_tiles=9)` with line of sight, called by
     `Run.update` every 0.2 s per player.
-- Test: `tools/ui_smoke.py`
+  - **Zoom (added by the user mid-build):** the mouse wheel zooms the map view in and out while playing (0.6× to
+    1.4×, in steps, smoothed). The world is drawn to an offscreen surface sized `VIEW / zoom` and scaled to the view.
+    Mouse aim is converted screen → world through the zoom. The M screen keeps its wheel for scrolling. Zoom is per
+    machine (not synced), and resets to 1× in Ali's arena.
+  - **Hidden rooms (added by the user mid-build):** the world view is drawn through the fog. Never-seen tiles are
+    black. Seen tiles outside the local player's current sight are dimmed. Enemies, pickups and bullets on tiles out
+    of sight aren't drawn. Current sight is the tiles within 1000 px with line of sight from the local player (raycast
+    every 0.15 s), plus the whole zone they stand in.
+- Test: `tools/ui_smoke.py`. Add `hidden_behind_walls`: an enemy in another room behind a wall isn't in the draw list,
+  and its tiles are dimmed or black. Add `zoom_aims_right`: at zoom 0.6, a click at the screen point of an enemy aims at that
+  enemy's world position (within 4 px). The wheel changes `World.zoom` in steps and keeps it within [0.6, 1.4].
 
 **Interfaces:**
 - Consumes: Tasks 1–5.
-- Produces: `World.chunk_surface`, `TileMap.reveal`, `TileMap.seen`.
+- Produces: `World.chunk_surface`, `TileMap.reveal`, `TileMap.seen`, `World.zoom`,
+  `World.screen_to_world(pos) -> V`.
 
 Steps:
 - [ ] **Step 1: failing checks in `ui_smoke.py`.**
