@@ -6,6 +6,7 @@ import os
 os.environ.setdefault("GG_NO_UPNP", "1")  # tests never open ports on the router
 os.environ.setdefault("GG_RAISE", "1")  # errors must fail tests
 os.environ.setdefault("GG_NO_DISCORD", "1")  # tests never set the real Discord status
+os.environ.setdefault("GG_RELAY", "")  # tests never use the real join-code relay (tools/relaytest.py sets it)
 import sys
 import tempfile
 

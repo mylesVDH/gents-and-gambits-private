@@ -12,13 +12,22 @@ import socket
 import ssl
 import struct
 import threading
+import time
 from urllib.parse import urlparse
 
-GUID = b"258EAFA5-E914-47DA-95CA-C5AB0DC11B65"
+GUID = b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11"  # RFC 6455: proxies (Render / Cloudflare) check the accept key with it
+
+
+def accept_key(key):
+    """The Sec-WebSocket-Accept answer for a client's Sec-WebSocket-Key."""
+    return base64.b64encode(hashlib.sha1(key.encode() + GUID).digest()).decode()
+
+
 # The relay this build uses (set after deploying relay/, see relay/README.md). GG_RELAY overrides it (tests, testing a
 # new relay); an empty URL turns join codes off and the lobby works exactly as before.
-RELAY_URL = ""
+RELAY_URL = "wss://gents-relay.onrender.com"  # Render free plan (render.yaml), Frankfurt
 CODE_RX = re.compile(r"^[A-Za-z2-9]{5}$")
+WAKE_TIMEOUT = 90.0  # a free relay (Render) sleeps after 15 idle minutes and takes up to a minute to wake: the host waits
 
 
 def relay_url():
@@ -53,8 +62,7 @@ class WS:
             if len(head) > 16384:
                 raise OSError("bad answer from the relay")
         head, self.rest = head.split(b"\r\n\r\n", 1)
-        want = base64.b64encode(hashlib.sha1(key.encode() + GUID).digest()).decode()
-        if b" 101 " not in head.split(b"\r\n")[0] or want.encode() not in head:
+        if b" 101 " not in head.split(b"\r\n")[0] or accept_key(key).encode() not in head:
             raise OSError("the relay refused the connection")
         raw.settimeout(None)
         self.sock = raw
@@ -186,11 +194,16 @@ class RelayHost:
         self.error = ""
         self.new = queue.Queue()
         self.ws = None
+        self.started = time.monotonic()
         threading.Thread(target=self._run, daemon=True).start()
+
+    def waking(self):
+        """True while a sleeping relay (free hosting) is still starting up: the lobby says so."""
+        return self.state == "connecting" and time.monotonic() - self.started > 3
 
     def _run(self):
         try:
-            self.ws = WS(_url("/host"))
+            self.ws = WS(_url("/host"), timeout=WAKE_TIMEOUT)
             op, msg = self.ws.recv()
             text = msg.decode("utf-8", "replace")
             if not text.startswith("CODE "):

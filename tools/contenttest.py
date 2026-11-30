@@ -2514,13 +2514,107 @@ def join_hints(app):
     return all(res.values())
 
 
+def relay_proxy(app):
+    """Join codes through a hosting proxy (Render / Cloudflare): the proxy answers the web socket handshake with its
+    own Sec-WebSocket-Accept, which must not be taken as a refusal; a real refusal (404) still fails; the host waits
+    long enough for a sleeping free relay to wake up."""
+    import socket
+    import threading
+    import time
+    from game import wsrelay as R
+    res = {}
+
+    def fake_relay(answer):
+        srv = socket.socket()
+        srv.bind(("127.0.0.1", 0))
+        srv.listen(4)
+
+        def serve():
+            try:
+                c, _ = srv.accept()
+                head = b""
+                while b"\r\n\r\n" not in head:
+                    head += c.recv(4096)
+                out = answer
+                if isinstance(answer, str):  # a 101 whose accept key uses the RFC 6455 GUID, or the old wrong one
+                    import base64
+                    import hashlib
+                    key = next(ln.split(b":", 1)[1].strip() for ln in head.split(b"\r\n")
+                               if ln.lower().startswith(b"sec-websocket-key:"))
+                    guid = {"rfc": b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11",
+                            "old": b"258EAFA5-E914-47DA-95CA-C5AB0DC11B65"}[answer]
+                    acc = base64.b64encode(hashlib.sha1(key + guid).digest())
+                    out = (b"HTTP/1.1 101 Switching Protocols\r\nConnection: upgrade\r\nSec-Websocket-Accept: " + acc +
+                           b"\r\nUpgrade: websocket\r\nServer: cloudflare\r\n\r\n")
+                c.sendall(out)
+                if b" 101 " in out:
+                    msg = b"CODE KZ7QF"
+                    c.sendall(bytes([0x81, len(msg)]) + msg)
+                time.sleep(1.0)
+                c.close()
+            except OSError:
+                pass
+            srv.close()
+
+        threading.Thread(target=serve, daemon=True).start()
+        return f"ws://127.0.0.1:{srv.getsockname()[1]}"
+
+    old = os.environ.get("GG_RELAY")
+
+    def host_with(answer):
+        os.environ["GG_RELAY"] = fake_relay(answer)
+        h = R.RelayHost()
+        t = time.time()
+        while time.time() - t < 3 and h.state == "connecting":
+            time.sleep(0.02)
+        h.seen_state = h.state
+        h.close()
+        return h
+
+    try:
+        h = host_with("rfc")
+        res["standard handshake (Render/Cloudflare): code arrives"] = h.code == "KZ7QF"
+        h = host_with("old")
+        res["the old wrong handshake key: refused"] = h.seen_state == "failed" and h.code is None
+        h = host_with(b"HTTP/1.1 404 Not Found\r\nX-Render-Routing: no-server\r\nContent-Length: 10\r\n\r\nNot Found\n")
+        res["404 from the host: refused"] = h.seen_state == "failed" and h.code is None
+    finally:
+        if old is None:
+            os.environ.pop("GG_RELAY", None)
+        else:
+            os.environ["GG_RELAY"] = old
+    seen = []
+    real = R.WS
+
+    class Spy:
+        def __init__(self, url, timeout=8.0):
+            seen.append(timeout)
+            raise OSError("stop here")
+
+    R.WS = Spy
+    try:
+        R.RelayHost()
+        time.sleep(0.2)
+    finally:
+        R.WS = real
+    res["host waits >= 60 s for a sleeping relay"] = bool(seen) and seen[0] >= 60
+    # the relay itself (relay/relay.py) answers with the standard key too: proxies check it (RFC 6455 example)
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "relay"))
+    import relay as RL
+    res["relay uses the RFC 6455 key"] = RL.accept_key("dGhlIHNhbXBsZSBub25jZQ==") == "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="
+    res["game uses the RFC 6455 key"] = R.accept_key("dGhlIHNhbXBsZSBub25jZQ==") == "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="
+    for k, v in res.items():
+        print(f"  {k:55s} {'OK' if v else 'FAIL'}")
+    return all(res.values())
+
+
 def main():
     app = A.fresh_app("content")
     good = True
     for name, fn in (("actives", actives), ("synergies", synergies), ("daily", daily),
                      ("new content", new_content), ("levels", levels), ("blessing levels", blessing_levels),
                      ("item sources", sources), ("picker safety", picker_safe), ("medic", medic), ("melee", melee), ("shots", shots), ("rocket", rocket), ("quest defs", quest_defs), ("quest progress", quest_progress),
-                     ("quest board", quest_board), ("doors", doors), ("discord", discord), ("join hints", join_hints)):
+                     ("quest board", quest_board), ("doors", doors), ("discord", discord), ("join hints", join_hints), ("relay proxy", relay_proxy)):
         print(name.upper())
         try:
             r = fn(app)

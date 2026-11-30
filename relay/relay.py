@@ -21,7 +21,14 @@ import random
 import struct
 import time
 
-GUID = b"258EAFA5-E914-47DA-95CA-C5AB0DC11B65"
+GUID = b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11"  # RFC 6455: proxies (Render / Cloudflare) check the accept key with it
+
+
+def accept_key(key):
+    """The Sec-WebSocket-Accept answer for a client's Sec-WebSocket-Key."""
+    return base64.b64encode(hashlib.sha1(key.encode() + GUID).digest()).decode()
+
+
 ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # no 0/O, 1/I
 CODE_LEN = 5
 MAX_ROOMS = 2000
@@ -141,7 +148,7 @@ async def handshake(reader, writer):
             pass
         writer.close()
         return None
-    accept = base64.b64encode(hashlib.sha1(key.encode() + GUID).digest()).decode()
+    accept = accept_key(key)
     writer.write(("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
                   f"Sec-WebSocket-Accept: {accept}\r\n\r\n").encode())
     await writer.drain()

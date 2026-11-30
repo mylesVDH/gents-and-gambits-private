@@ -1037,7 +1037,9 @@ class LobbyScene(MenuScene):
             relay = getattr(s, "relay", None)
             if relay is not None and relay.state in ("connecting", "ready"):  # join code: friends anywhere
                 r2 = T.text(surf, T.body(13), "Join code ", (hx, 58), T.MUTED, "midleft")
-                r2 = T.text(surf, T.body(15, True), relay.code or "...", (r2.right, 58), T.GREEN, "midleft")
+                r2 = T.text(surf, T.body(15, True), relay.code or (
+                    "waking up the server, up to a minute..." if relay.waking() else "..."), (r2.right, 58), T.GREEN,
+                    "midleft")
                 bx = max(r.right, r2.right) + 12
                 self.ui.button(surf, pygame.Rect(bx, 31, 58, 19), "COPY", lambda: self.copy_address("lan"), size=13)
                 self.ui.button(surf, pygame.Rect(bx, 50, 58, 19), "COPY", lambda: self.copy_address("code"),
