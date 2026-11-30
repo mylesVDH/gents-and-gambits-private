@@ -20,6 +20,10 @@ WEAPONS = {
                         speed=900, range=700, ammo=None, size=5, color=(255, 255, 200)),
     "healgun": dict(name="Heal Gun", dmg=0.015, delay=0.22, mag=12, reload=1.0, spread=0, pellets=1,
                     speed=900, range=1600, ammo=None, size=7, color=(110, 255, 150), heal=True),
+    # melee: a swing, not a bullet. arc = degrees, reach = px from the player; hits everything in front and bats
+    # enemy bullets back. mag/reload are unused (it never runs dry).
+    "blade": dict(name="Cyclops Blade", dmg=26, delay=0.32, mag=999, reload=0.0, spread=0, pellets=1, speed=0,
+                  range=0, ammo=None, size=0, color=(255, 120, 220), melee=True, arc=110, reach=95),
     "sniper": dict(name="Sniper Rifle", dmg=75, delay=0.85, mag=4, reload=1.5, spread=0, pellets=1,
                    speed=2100, range=1400, ammo=None, size=6, color=(255, 255, 255), pierce=3, streak=True),
     "flamer": dict(name="Hair-Spray Flamer", dmg=5.5, delay=0.04, mag=90, reload=1.4, spread=18, pellets=1,
@@ -97,6 +101,11 @@ CHARACTERS = [
          desc="Co-op healer. Heal Gun: long-range shots that home in on teammates. Special: Med Station heals "
               "everyone near it.",
          stats=dict(regen=0.8, max_hp=10)),
+    dict(id="maikel", name="Maikel Cyclaas", title="The Cyclops", sprite="Everyoen/Maikel Cyclaas",
+         weapons=["blade"], special="blink", cost=60,
+         desc="Fast and fearless, melee only. Swings hit everything in front of him and bat bullets back. "
+              "Special: Blink Strike.",
+         stats=dict(speed=0.2, dash=2, max_hp=30)),
     dict(id="ali", name="Ali Shali", title="The Sharpshooter", sprite="Everyoen/Ali Shali",
          weapon="sniper", special="beam", cost=60,
          desc="One shot, one kill. Special: Piercing Beam across the room.",
@@ -127,6 +136,7 @@ SPECIALS = {
     "beam": dict(name="Piercing Beam", cd=7.0),
     "sunbathe": dict(name="Sunbathe", cd=16.0),
     "grenade": dict(name="Grenade", cd=5.0),
+    "blink": dict(name="Blink Strike", cd=6.0),
 }
 
 # --------------------------------------------------------------------------- items

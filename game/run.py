@@ -384,6 +384,7 @@ class Run(World):
         self.markers = []
         self.heal_lines = []
         self.zaps = []
+        self.swings = []  # [x, y, angle, arc_deg, reach, life]: a blade swing's arc, for the draw
         self.timers = []
         self.fx.clear()
 
@@ -1640,6 +1641,9 @@ class Run(World):
         for z in self.zaps:
             z[1] -= dt
         self.zaps = [z for z in self.zaps if z[1] > 0]
+        for sw in self.swings:
+            sw[5] -= dt
+        self.swings = [sw for sw in self.swings if sw[5] > 0]
 
         self.check_doors()
 

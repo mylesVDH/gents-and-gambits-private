@@ -5,7 +5,7 @@ import pygame
 from .settings import VIEW, VIEW_INNER, world_size, ROOM, ROOM_OUTER, W, H, GOLD
 from .util import V, draw_text
 from .dungeon import door_rect
-from .entities import Pedestal
+from .entities import Pedestal, draw_swing
 from . import content as C
 
 
@@ -36,6 +36,7 @@ class World:
         self.markers = []
         self.heal_lines = []
         self.zaps = []
+        self.swings = []
         self.banner_data = None
         self.fade = 0.0
         self.toasts = []  # unused (per-player toasts live on players); kept for compatibility
@@ -399,6 +400,8 @@ class World:
             if len(pts) > 1:
                 pygame.draw.lines(surf, z[2], False, pts, 3)
                 pygame.draw.lines(surf, (255, 255, 255), False, pts, 1)
+        for sw in self.swings:
+            draw_swing(surf, off, sw)
         for b in self.bullets:
             b.draw(surf, off)
         for bm in self.beams:

@@ -86,6 +86,9 @@ class Weapon:
             (1.5 if getattr(p, "espresso_t", 0) > 0 else 1.0) * p.metronome_mult() * \
             (1.15 if getattr(p, "standard_t", 0) > 0 else 1.0)
         self.cool = d["delay"] / rate
+        if d.get("melee"):  # a swing, not a bullet: never touches the magazine
+            p.swing(run, ang, d)
+            return True
         if not p.free_ammo_t > 0:
             self.mag_left -= 1
         pellets = d["pellets"]
@@ -197,6 +200,7 @@ class Player:
         self.screen_flash = None
         self.god = False
         self.hit_shield = 0  # The Celestial's shields: each one absorbs a whole hit
+        self.scrap = 0  # Scrap Steel: each one is +8% melee damage (melee_mult)
 
     # ------------------------------------------------------------------ stats
     def recalc(self):
@@ -296,6 +300,72 @@ class Player:
         return not self.dead and not self.downed
 
     # --------------------------------------------------------------- bullets
+    def melee_mult(self):
+        """Scrap Steel: +8% melee damage per piece."""
+        return 1 + 0.08 * self.scrap
+
+    def reach_mult(self):
+        """Range items lengthen the blade's reach (up to +60%)."""
+        return min(1.6, self.stats["shot_speed"])
+
+    def swing(self, run, ang, d):
+        """A melee swing at angle `ang`: hits every enemy in the arc once and bats enemy bullets back. Item effects
+        work as they do for bullets. Returns how many enemies it hit."""
+        s = self.stats
+        reach = d["reach"] * self.reach_mult()
+        arc = d["arc"] + 15 * s["proj"]
+        half = math.radians(arc) / 2
+        origin = V(self.pos)
+        base = d["dmg"] * self.damage_mult() * self.melee_mult() * (1 + 0.1 * s["pierce"])
+        burn = d.get("burn", 0) + (self.boon("inf_attack") if self.slots["attack"] == "inf_attack" else 0)
+        chill = d.get("chill", 0) or (1 if self.slots["attack"] == "fr_attack" else 0) or             (1 if self.items.get("bluepaint") else 0)
+        proc = min(1.0, d["delay"] / 0.25)  # on-hit effects roll per hit; a fast swing rolls them less often
+
+        def in_arc(pt, rad):
+            off = pt - origin
+            dist = off.length()
+            if dist > reach + rad:
+                return False
+            if dist <= rad:
+                return True
+            diff = abs((math.atan2(off.y, off.x) - ang + math.pi) % math.tau - math.pi)
+            return diff <= half + math.asin(min(1.0, rad / dist))
+
+        targets = []
+        for e in run.enemies:
+            if not e.active or e.dead or getattr(e, "invuln", False) or e.state == "air" or e.alpha < 90:
+                continue
+            if in_arc(V(e.pos.x, e.pos.y - e.height * 0.25), e.radius):
+                targets.append(e)
+        if s["homing"] >= 1 and targets:  # a lunge toward the nearest enemy in the arc
+            near = min(targets, key=lambda e: e.pos.distance_to(origin))
+            step = near.pos - origin
+            if step.length_squared() > 1:
+                self.pos += step.normalize() * min(40.0, step.length())
+                keep_in_room(self.pos, self.radius)
+        for e in targets:
+            crit = random.random() < s["crit"]
+            dmg = base * (2.0 + (s["critdmg"] - 1.0) if crit else 1.0)
+            run.damage_enemy(e, dmg, crit=crit, color=d["color"], proc=proc, burn=burn, chill=chill, src=self)
+            if self.slots["attack"] == "bw_attack" and not e.boss and e.pos != self.pos:
+                e.knock += (e.pos - self.pos).normalize() * 180
+        for b in run.bullets:  # bat enemy bullets back along the aim
+            if b.alive and b.owner == "enemy" and in_arc(b.pos, b.size):
+                b.owner = "player"
+                b.src = self
+                b.vel = vec_from_angle(ang, 1.2 * b.vel.length())
+                b.dmg = 0.6 * base
+                b.homing = 0.0
+                b.bounce += s["bounce"]
+                b.hit_ids = set()
+                b.by = None
+                b.delay = 0.0
+                b.spin = 0.0
+                run.fx.ring(b.pos, 30, d["color"], 0.25)
+        run.swings.append([origin.x, origin.y, ang, arc, reach, 0.18])
+        run.sound.play("shoot", 0.05, self.pos)
+        return len(targets)
+
     def make_heal_shot(self, pos, ang, d):
         """A Heal Gun shot: homes in on teammates; dmg is the fraction of the target's max HP it heals. No item
         effect (pierce, bounce, burn, chill, explode, homing on enemies...) applies to it."""
@@ -896,6 +966,12 @@ class Player:
         w = self.weapon
         ang = self.aim
         kick = 0.0
+        if w.d.get("melee"):  # the blade: a short glowing edge in the hand, flashing while it swings
+            tip = V(x, y - 12) + vec_from_angle(ang, 46)
+            col = w.d["color"]
+            pygame.draw.line(surf, col, V(x, y - 12) + vec_from_angle(ang, 14), tip, 5)
+            pygame.draw.line(surf, (255, 245, 255), V(x, y - 12) + vec_from_angle(ang, 16), tip, 2)
+            return
         if getattr(w, "reload_t", 0) > 0:
             ang += -0.6 if math.cos(ang) >= 0 else 0.6
         elif getattr(w, "cool", 0) > 0:

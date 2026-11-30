@@ -1113,3 +1113,23 @@ class QuestBoard(Interactable):
 
 INTERACTABLE_CLASSES = {c.__name__: c for c in (Pedestal, Chest, Shrine, Portal, Shopkeeper, BoonOrb, Altar,
                                                  Fountain, QuestBoard)}
+
+
+def draw_swing(surf, off, sw):
+    """A blade swing's arc [x, y, angle, arc_deg, reach, life]: a pink crescent that fades out over 0.18 s."""
+    x, y, ang, arc, reach, life = sw
+    k = max(0.0, min(1.0, life / 0.18))
+    half = math.radians(arc) / 2
+    cx, cy = x + off[0], y + off[1] - 14
+    n = 14
+    outer = [(cx + math.cos(ang - half + 2 * half * i / n) * reach, cy + math.sin(ang - half + 2 * half * i / n) * reach)
+             for i in range(n + 1)]
+    inner = [(cx + math.cos(ang - half + 2 * half * i / n) * reach * 0.62,
+              cy + math.sin(ang - half + 2 * half * i / n) * reach * 0.62) for i in range(n, -1, -1)]
+    size = int(reach * 2 + 8)
+    layer = pygame.Surface((size, size), pygame.SRCALPHA)
+    ox, oy = cx - size / 2, cy - size / 2
+    pts = [(px - ox, py - oy) for px, py in outer + inner]
+    pygame.draw.polygon(layer, (255, 120, 220, int(150 * k)), pts)
+    pygame.draw.lines(layer, (255, 245, 255, int(255 * k)), False, [(px - ox, py - oy) for px, py in outer], 3)
+    surf.blit(layer, (ox, oy))

@@ -1159,12 +1159,154 @@ def medic(app):
     return all(res.values())
 
 
+def melee(app):
+    """Maikel Cyclaas and the Cyclops Blade: swings hit everything in the arc, bat enemy bullets back, and take the
+    usual item effects; it never fires a bullet of its own."""
+    from game.enemies import Enemy
+    from game.entities import Bullet, Beam, Hazard
+    res = {}
+
+    def setup():
+        random.seed(5)
+        roster = [dict(pid=0, name="M", char="maikel", upgrades={})]
+        run = Run(app, roster, 1, {"start_floor": 1}, 0)
+        run.enemies.clear()
+        run.bullets.clear()
+        me = run.players[0]
+        me.god = False
+        me.stats["crit"] = 0.0
+        me.pos = V(600, 500)
+        me.aim = 0.0
+        return run, me
+
+    def foe(run, dx, dy=0, hp=10 ** 6):
+        e = Enemy(run, "default", V(600 + dx, 500 + dy), None)
+        e.spawn_t, e.active, e.resist = 0, True, 0
+        e.hp = e.max_hp = hp
+        run.enemies.append(e)
+        return e
+
+    def step(run, n):
+        for _ in range(n):
+            for bl in run.bullets:
+                if bl.alive:
+                    bl.update(1 / 60, run)
+            run.resolve_bullets()
+            run.bullets = [bl for bl in run.bullets if bl.alive]
+
+    ch = next(c for c in C.CHARACTERS if c["id"] == "maikel")
+    run, me = setup()
+    blade = C.WEAPONS["blade"]
+    res["one weapon, no gun"] = [w.id for w in me.weapons] == ["blade"] and C.starter_weapon(ch) == "blade"
+    res["blade values"] = (blade["name"], blade["dmg"], blade["delay"], blade["arc"], blade["reach"], blade["mag"],
+                           blade["reload"], blade["ammo"], blade["color"], blade["melee"]) == (
+        "Cyclops Blade", 26, 0.32, 110, 95, 999, 0, None, (255, 120, 220), True)
+    res["character"] = (ch["name"], ch["title"], ch["special"], ch["cost"], ch["stats"]) == (
+        "Maikel Cyclaas", "The Cyclops", "blink", 60, dict(speed=0.2, dash=2, max_hp=30)) and "blink" in C.SPECIALS
+    res["sprite file"] = os.path.exists(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                                                     "assets", "sprites", "Everyoen", "Maikel Cyclaas.png"))
+    res["scrap default"] = me.scrap == 0 and me.melee_mult() == 1.0
+    me.scrap = 5
+    res["melee_mult"] = abs(me.melee_mult() - 1.4) < 1e-9
+    me.scrap = 0
+
+    # damage: 80 px ahead is hit, 80 px behind is not, a big boss body 120 px ahead is hit
+    run, me = setup()
+    front, back = foe(run, 80), foe(run, -80)
+    n = me.swing(run, 0.0, blade)
+    lost = front.max_hp - front.hp
+    res["front hit for 26 x damage_mult"] = n == 1 and abs(lost - 26 * me.damage_mult()) < 0.01
+    res["behind untouched"] = back.hp == back.max_hp
+    run, me = setup()
+    big = foe(run, 120)
+    big.radius = 60
+    me.swing(run, 0.0, blade)
+    res["big body 120 px ahead hit"] = big.hp < big.max_hp
+    run, me = setup()
+    far = foe(run, 240)
+    me.swing(run, 0.0, blade)
+    res["out of reach untouched"] = far.hp == far.max_hp
+    # one swing hits every enemy in the arc
+    run, me = setup()
+    trio = [foe(run, 80), foe(run, 70, -35), foe(run, 70, 35)]
+    n = me.swing(run, 0.0, blade)
+    res["3 in the arc, 3 hit"] = n == 3 and all(e.hp < e.max_hp for e in trio)
+
+    # reflecting enemy bullets
+    run, me = setup()
+    bul = Bullet(me.pos + V(60, 0), V(-300, 0), 8, "enemy", (255, 0, 0), 6, 900, homing=1.0)
+    behind = Bullet(me.pos + V(-60, 0), V(-300, 0), 8, "enemy", (255, 0, 0), 6, 900)
+    run.bullets += [bul, behind]
+    tgt = foe(run, 400)
+    n_b = len(run.bullets)
+    beam = Beam(me.pos, 0.0, 300, 20, 5, 1.0, "enemy")
+    haz = Hazard(me.pos + V(50, 0), 40, 5, 3.0, "enemy")
+    run.beams.append(beam)
+    run.hazards.append(haz)
+    me.swing(run, 0.0, blade)
+    res["bullet reflected"] = bul.owner == "player" and bul.src is me and bul.homing == 0 and         bul.vel.x > 0 and abs(bul.vel.y) < 1e-6 and abs(bul.vel.length() - 360) < 1e-6
+    res["reflect damage 60%"] = abs(bul.dmg - 0.6 * 26 * me.damage_mult()) < 0.01
+    res["bullet behind kept"] = behind.owner == "enemy"
+    res["beam and hazard untouched"] = beam.side == "enemy" and haz.side == "enemy" and beam.alive and haz.life == 3.0         and len(run.bullets) == n_b
+    step(run, 60)
+    res["reflected bullet hurts"] = tgt.hp < tgt.max_hp
+    res["swing recorded"] = len(run.swings) == 1 and run.swings[0][3:5] == [110, 95.0]
+    run.update(0.1, {})
+    res["swing lives 0.18 s"] = len(run.swings) == 1
+    run.update(0.1, {})
+    res["swing ages out"] = run.swings == []
+
+    # item effects
+    run, me = setup()
+    me.stats["firerate"] = 1.5
+    me.weapon.cool = 0
+    me.weapon.try_fire(me, run, 0.0)
+    res["fire rate shortens the swing"] = abs(me.weapon.cool - 0.32 / 1.5) < 1e-9
+    run, me = setup()
+    me.stats["proj"] = 1
+    me.swing(run, 0.0, blade)
+    res["+1 projectile widens to 125"] = run.swings[-1][3] == 125
+    run, me = setup()
+    me.stats["shot_speed"] = 3.0
+    me.swing(run, 0.0, blade)
+    res["reach capped at x1.6"] = abs(run.swings[-1][4] - 95 * 1.6) < 1e-6
+    run, me = setup()
+    e = foe(run, 80)
+    me.stats["pierce"] = 2
+    me.swing(run, 0.0, blade)
+    res["pierce +10% per point"] = abs((e.max_hp - e.hp) - 26 * me.damage_mult() * 1.2) < 0.01
+    run, me = setup()
+    e = foe(run, 80)
+    me.scrap = 5
+    me.swing(run, 0.0, blade)
+    res["scrap multiplies"] = abs((e.max_hp - e.hp) - 26 * me.damage_mult() * 1.4) < 0.01
+    run, me = setup()
+    e = foe(run, 200)
+    me.stats["homing"] = 1.0
+    x0 = me.pos.x
+    me.swing(run, 0.0, blade)
+    res["homing lunge"] = e.hp == e.max_hp and abs(me.pos.x - x0) < 1e-6  # 200 px is out of reach: no lunge
+    e.pos = V(me.pos.x + 90, me.pos.y)
+    me.swing(run, 0.0, blade)
+    res["homing lunge toward the foe"] = me.pos.x > x0 + 20
+    run, me = setup()
+    foe(run, 80)
+    b0 = len(run.bullets)
+    for _ in range(5):
+        me.weapon.cool = 0
+        me.weapon.try_fire(me, run, 0.0)
+    res["try_fire adds no bullet"] = len(run.bullets) == b0 and me.weapon.mag_left == blade["mag"]
+    for k, v in res.items():
+        print(f"  {k:38s} {'OK' if v else 'FAIL'}")
+    return all(res.values())
+
+
 def main():
     app = A.fresh_app("content")
     good = True
     for name, fn in (("actives", actives), ("synergies", synergies), ("daily", daily),
                      ("new content", new_content), ("levels", levels),
-                     ("item sources", sources), ("picker safety", picker_safe), ("medic", medic), ("quest defs", quest_defs), ("quest progress", quest_progress),
+                     ("item sources", sources), ("picker safety", picker_safe), ("medic", medic), ("melee", melee), ("quest defs", quest_defs), ("quest progress", quest_progress),
                      ("quest board", quest_board)):
         print(name.upper())
         try:
