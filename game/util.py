@@ -74,7 +74,16 @@ def random_room_point(margin=60, avoid=None, avoid_dist=0, obstacles=(), tries=4
         if any(o.inflate(50, 50).collidepoint(p) for o in obstacles):
             continue
         return p
-    return V(ROOM.center)
+    # no luck: the free grid point nearest the centre (the centre can be inside a pillar or a court wall)
+    best = None
+    for gx in range(int(ROOM.left + margin), int(ROOM.right - margin) + 1, 40):
+        for gy in range(int(ROOM.top + margin), int(ROOM.bottom - margin) + 1, 40):
+            q = V(gx, gy)
+            if any(o.inflate(50, 50).collidepoint(q) for o in obstacles):
+                continue
+            if best is None or q.distance_squared_to(ROOM.center) < best.distance_squared_to(ROOM.center):
+                best = q
+    return best if best is not None else V(ROOM.center)
 
 
 LUCK_BONUS = 0.5  # each point of luck makes a chance effect 50% likelier

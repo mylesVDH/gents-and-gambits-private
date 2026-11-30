@@ -18,7 +18,7 @@ def mv_wander(b, dt, run):
     b.move_t -= dt
     if b.move_t <= 0:
         b.move_t = random.uniform(0.8, 1.6)
-        b.target = random_room_point(140, b.tpos(), 260, ())
+        b.target = random_room_point(140, b.tpos(), 260, run.room.obstacles + getattr(run.room, "pits", []))
     d = b.target - b.pos
     if d.length() > 10:
         b.steer(d.normalize() * b.speed, dt, 4)
@@ -91,7 +91,7 @@ def mv_blink(b, dt, run):
     if b.move_t <= 0:
         b.move_t = random.uniform(1.3, 1.9)
         run.fx.burst(b.pos, (240, 240, 240), 10, 200)
-        b.pos = random_room_point(120, b.tpos(), 260, ())
+        b.pos = random_room_point(120, b.tpos(), 260, run.room.obstacles + getattr(run.room, "pits", []))
         run.fx.burst(b.pos, (220, 40, 60), 10, 200)
         run.sound.play("slots", 0.2, b.pos)
 

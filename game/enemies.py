@@ -231,11 +231,26 @@ class Enemy:
             self.think(dt * slow * tempo, run)
             self.elite_update(dt, run)
             self.route_around(run)
-        self.pos += (self.vel * slow + self.knock) * dt
+        step = (self.vel * slow + self.knock) * dt
         self.knock *= max(0.0, 1 - 9 * dt)
-        if self.ai != "ghost" and self.ai not in _PHASE_AI and not self.boss:
-            for o in run.room.obstacles + getattr(run.room, "pits", []):
-                circle_rect_resolve(self.pos, self.radius * 0.8, o)
+        solid = self.ai != "ghost" and self.ai not in _PHASE_AI and not self.boss
+        walls = run.room.obstacles + getattr(run.room, "pits", []) if solid else run.room.obstacles
+        # move in pieces no longer than half the body, so a hard knockback can't carry it through a thin wall
+        n = 1 if not solid else min(6, max(1, int(step.length() / max(8.0, self.radius * 0.5)) + 1))
+        for _ in range(n):
+            self.pos += step / n
+            if solid:
+                for o in walls:
+                    circle_rect_resolve(self.pos, self.radius * 0.8, o)
+        if not solid:
+            # ghosts / phasing enemies may drift through walls (bosses ignore them), but none stays inside one:
+            # walls stop bullets, so an enemy parked in a wall can't be hit. Out after 0.4 s (bosses at once).
+            stuck = [o for o in walls if o.collidepoint(self.pos)]
+            self.wall_t = (getattr(self, "wall_t", 0.0) + dt) if stuck else 0.0
+            if stuck and (self.boss or self.wall_t > 0.4 or self.vel.length() < 60):
+                for o in stuck:
+                    circle_rect_resolve(self.pos, 1.0, o)
+                self.wall_t = 0.0
         keep_in_room(self.pos, self.radius * 0.8)
         if abs(self.vel.x) > 5:
             self.facing = 1 if self.vel.x > 0 else -1
@@ -906,7 +921,7 @@ class Boss(Enemy):
             for i in range(6):
                 self.alpha = int(255 * (1 - (i + 1) / 6))
                 yield 0.05
-            self.pos = random_room_point(120, self.tpos(), 280, ())
+            self.pos = random_room_point(120, self.tpos(), 280, run.room.obstacles + getattr(run.room, "pits", []))
             for i in range(6):
                 self.alpha = int(255 * (i + 1) / 6)
                 yield 0.05
