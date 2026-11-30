@@ -1333,14 +1333,11 @@ def melee(app):
     res["dash hits each foe once for 60%"] = all(abs((e.max_hp - e.hp) - 0.6 * swing_dmg) < 0.01 for e in (d1, d2))
     res["dash refunds 0.25 per foe"] = abs(me.dash_charges - ctrl - 0.5) < 1e-6
     run, me = setup()
-    me.stats["dash"] = 2
-    d1 = foe(run, 80)
-    me.dash_charges = 2.0
-    me.update(1 / 60, run, {"pressed": ("dash",), "move": (1, 0), "aim": me.pos + V(100, 0)})
-    for _ in range(30):
-        me.update(1 / 60, run, {"move": (0, 0), "aim": me.pos + V(100, 0)})
-    res["dash refund capped at max"] = me.dash_charges <= 2.0 + 1e-9
-    run, me = setup()
+    me.stats["dash"] = 1
+    for dx in (70, 100, 130, 160, 190):  # five refunds of 0.25 would overshoot a max of 1
+        foe(run, dx)
+    dash_through(run, me)
+    res["dash refund capped at max"] = me.dash_charges == 1.0
 
     # Blink Strike
     run, me = setup()
@@ -1368,6 +1365,14 @@ def melee(app):
     me.pos = V(ROOM.left + 100, 500)
     me.use_special(run, V(-3000, 500))
     res["blink stays in the room"] = me.pos.x >= ROOM.left + me.radius - 1e-6
+    run, me = setup()
+    run.room.obstacles, run.room.pits = [], []
+    from game.entities import Interactable
+    box = Interactable(V(800, 500))
+    run.room.interactables.append(box)
+    me.use_special(run, V(1000, 500))
+    res["blink stops before a solid interactable"] = (me.pos.x > 650 and
+                                                      me.pos.distance_to(box.pos) >= me.radius + box.radius - 1e-6)
     for flag in ("downed", "picker"):
         run, me = setup()
         run.room.obstacles, run.room.pits = [], []

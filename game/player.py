@@ -314,7 +314,7 @@ class Player:
         return bool(self.weapons) and all(C.WEAPONS[w.id].get("melee") for w in self.weapons)
 
     def travel(self, run, direction, dist):
-        """Move up to `dist` px along `direction`, stopping before walls, obstacles, pits and the room edge (used by
+        """Move up to `dist` px along `direction`, stopping before walls, obstacles, pits, solid interactables and the room edge (used by
         the homing lunge and Blink Strike). Returns the start and end points of the move."""
         start = V(self.pos)
         solids = run.room.obstacles + getattr(run.room, "pits", [])
@@ -324,7 +324,9 @@ class Player:
             hit = keep_in_room(nxt, self.radius)
             if not hit:
                 probe = V(nxt)
-                hit = any(circle_rect_resolve(probe, self.radius, o) is not None for o in solids)
+                hit = (any(circle_rect_resolve(probe, self.radius, o) is not None for o in solids) or
+                       any(it.solid and it.alive and nxt.distance_to(it.pos) < self.radius + it.radius
+                           for it in run.room.interactables))
             if hit:
                 break
             self.pos = nxt
