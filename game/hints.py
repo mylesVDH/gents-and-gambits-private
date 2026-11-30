@@ -17,6 +17,14 @@ def _others_down(w, me):
     return [p for p in w.visible_players() if p is not me and getattr(p, "downed", False) and not p.dead]
 
 
+def _level_hint(me):
+    first = "item" not in (me.boon_choice.get("types") or ["item"])
+    if first:
+        return "Level up! Kills fill the blue bar under your HP. Your first level lets you pick a god's blessing."
+    return ("Level up! Kills fill the blue bar under your HP, and every level you pick one card: "
+            "two items and a god's blessing.")
+
+
 def _interactable(w, cls_name):
     return any(type(it).__name__ == cls_name and getattr(it, "alive", True)
                for it in getattr(w.room, "interactables", []))
@@ -30,10 +38,8 @@ HINTS = [
                             f"Move with {c.move_label(pad)}, aim with the mouse and hold {c.label('fire', pad)} "
                             "to shoot.")),
     ("level", lambda w, me: bool(me.boon_choice) and me.boon_choice.get("kind") == "level",
-     lambda c, pad, w, me: ("Level up! Kills fill the blue bar under your HP, and every level you pick one item. "
-                            "Point at it with the left stick and press A." if pad else
-                            "Level up! Kills fill the blue bar under your HP, and every level you pick one item. "
-                            "Click it twice, or press 1, 2 or 3.")),
+     lambda c, pad, w, me: (_level_hint(me) + " Point at it with the left stick and press A." if pad else
+                            _level_hint(me) + " Click it twice, or press 1, 2 or 3.")),
     ("boon", lambda w, me: bool(me.boon_choice) and me.boon_choice.get("kind") != "level",
      lambda c, pad, w, me: ("Pick one upgrade: point at it with the left stick and press A." if pad else
                             "Pick one upgrade: click it twice, or press 1, 2 or 3.")),

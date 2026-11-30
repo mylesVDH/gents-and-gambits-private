@@ -71,7 +71,10 @@ class Bot:
 
     def pick(self, w, bc):
         """The card to take in an open picker. The quest board: a Greater quest whose slot is free, then main
-        quests, else leave (-1). Anything else (level-ups, the quest-reward pick): the first card."""
+        quests, else leave (-1). A level-up: its blessing card (so runs exercise them); anything else (the
+        quest-reward pick): the first card."""
+        if bc.get("kind") == "level" and "boon" in (bc.get("types") or ()):
+            return bc["types"].index("boon")
         if bc.get("kind") != "quests":
             return 0
         if not self.quests:

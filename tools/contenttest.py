@@ -266,6 +266,7 @@ def levels(app):
     from game.enemies import Enemy
     res = {}
     run, me, e = fresh_fight(app)
+    me.first_level_done = True  # (the first level-up of a run is 3 blessings: see blessing_levels)
     need = C.need_xp(1)
     res["starts at level 1"] = me.level == 1 and me.xp == 0 and me.level_bank == 0
     run.give_xp(need / run.xp_mult())  # every gain is x xp_mult (XP_GAIN, XP_SOLO alone)
@@ -279,10 +280,10 @@ def levels(app):
     for _ in range(3):
         run.update(1 / 60, {})
     bc = me.boon_choice or {}
-    offers = [o[0] for o in bc.get("offers", [])]
+    offers = [o[0] for o, t in zip(bc.get("offers", []), bc.get("types", [])) if t == "item"]
     res["picker opens when clear"] = bc.get("kind") == "level"
-    res["3 different non-boss items"] = len(set(offers)) == 3 and all(
-        C.ITEMS[i]["rarity"] != "boss" for i in offers)
+    res["2 different non-boss items + a blessing"] = len(set(offers)) == 2 and all(
+        C.ITEMS[i]["rarity"] != "boss" for i in offers) and bc["types"].count("boon") == 1
     n0 = sum(me.items.values())
     pick(run, me, 1)
     res["pick gives that item"] = sum(me.items.values()) == n0 + 1 and me.items.get(offers[1]) and \
@@ -312,6 +313,126 @@ def levels(app):
     res["minion gives a quarter"] = abs((me.xp - x0) - cost * 0.25 * run.xp_mult()) < 1e-6
     for k, v in res.items():
         print(f"  {k:28s} {'OK' if v else 'FAIL'}")
+    return all(res.values())
+
+
+def blessing_levels(app):
+    """God blessings come from level-ups: 2 items + 1 blessing card (the first level of a run: 3 blessings from 3
+    gods), taking one applies it like the old orb, and no god orb is ever placed."""
+    import inspect
+    from game import dungeon as D
+    from game.entities import BoonOrb
+    from game.settings import set_room_size
+    res = {}
+    run, me, e = fresh_fight(app)
+    me.first_level_done = True
+
+    def open_level(p):
+        p.level_bank = max(1, p.level_bank)
+        p.boon_choice = None
+        run.open_level_choice(p)
+        return p.boon_choice
+
+    ok = True
+    for _ in range(40):
+        bc = open_level(me)
+        items = [o[0] for o, t in zip(bc["offers"], bc["types"]) if t == "item"]
+        ok &= len(bc["offers"]) == 3 and bc["types"].count("boon") == 1 and len(set(items)) == 2
+    res["normal level: 2 distinct items + 1 blessing"] = ok
+    # the first level of a fresh player: 3 blessings from 3 different gods; the second level has 1
+    run, me, e = fresh_fight(app)
+    res["first_level_done starts False"] = me.first_level_done is False
+    bc = open_level(me)
+    gods = [C.BOONS[o[0]]["god"] for o in bc["offers"]]
+    res["first level: 3 blessings, 3 gods"] = bc["types"] == ["boon"] * 3 and len(set(gods)) == 3
+    pick(run, me, 0)
+    res["first level done after taking it"] = me.first_level_done is True
+    bc = open_level(me)
+    res["second level: 1 blessing"] = bc["types"].count("boon") == 1 and len(bc["offers"]) == 3
+    me.boon_choice = None
+    # taking the blessing card applies it like apply_boon; taking an item card still gives the item
+    run, me, e = fresh_fight(app)
+    me.first_level_done = True
+    me.level_bank = 2
+    bc = open_level(me)
+    bi = bc["types"].index("boon")
+    bid, ri = bc["offers"][bi]
+    slot = C.BOONS[bid]["slot"]
+    bank0 = me.level_bank
+    pick(run, me, bi)
+    res["blessing card applies the blessing"] = me.boons.get(bid, [0, 0])[1] == 1 and not me.boon_choice and         (slot == "passive" or me.slots.get(slot) == bid) and me.inv >= 1.0
+    res["blessing card consumes one banked level"] = me.level_bank == bank0 - 1
+    bc = open_level(me)
+    ii = bc["types"].index("item")
+    iid = bc["offers"][ii][0]
+    n0 = sum(me.items.values())
+    pick(run, me, ii)
+    res["item card still gives the item"] = sum(me.items.values()) == n0 + 1 and me.items.get(iid, 0) >= 1
+    # a god with nothing left still yields a blessing (from another god)
+    run, me, e = fresh_fight(app)
+    me.first_level_done = True
+    for bid, d in C.BOONS.items():
+        if d["god"] == "frost" and d.get("unique"):
+            me.boons[bid] = [1, 1, 0]
+    ok = True
+    for _ in range(60):
+        r = run.roll_blessing(me, god="frost")
+        ok &= r is not None and r[0] in C.BOONS and r[1] in (0, 1, 2, 3)
+        r = run.roll_blessing(me, exclude_gods=("frost",))
+        ok &= r is not None and C.BOONS[r[0]]["god"] != "frost"
+    res["roll_blessing: valid when a god is exhausted"] = ok
+    for bid, d in C.BOONS.items():
+        if d.get("unique"):
+            me.boons[bid] = [1, 1, 0]
+    for _ in range(20):
+        bc = open_level(me)
+        ok &= len(bc["offers"]) == 3 and bc["types"].count("boon") <= 1
+        for o, t in zip(bc["offers"], bc["types"]):
+            ok &= (o[0] in C.BOONS) if t == "boon" else (o[0] in C.ITEMS)
+    res["level picker valid when blessings run out"] = ok
+    # co-op: player 2's pick changes player 2 only
+    random.seed(2)
+    s = Session.solo(app)
+    run2 = Run(app, s.roster() + [dict(pid=1, name="B", char="mika", upgrades={})], 1, {"start_floor": 1}, 0)
+    a, b = run2.players
+    a.god = b.god = False
+    a.first_level_done = b.first_level_done = True
+    run = run2
+    b.level_bank = 1
+    bcb = open_level(b)
+    bi = bcb["types"].index("boon")
+    bid = bcb["offers"][bi][0]
+    pick(run2, b, bi)
+    res["co-op: player 2's blessing is theirs"] = bid in b.boons and bid not in a.boons and not a.boons
+    # an old orb-style picker still applies
+    run, me, e = fresh_fight(app)
+    run.open_boon_choice("frost", me)
+    obid = me.boon_choice["offers"][0][0]
+    pick(run, me, 0)
+    res["old orb picker still applies"] = me.boons.get(obid, [0, 0])[1] == 1 and not me.boon_choice
+    # no orbs, no blessing rooms
+    ok = True
+    for fl in range(30):
+        rooms = D.generate_floor(8, fl % 6, None, None)
+        ok &= all(r.reward != "boon" for r in rooms.values())
+    res["30 floors: no room has reward boon"] = ok
+    ok = True
+    for fl in range(4):
+        random.seed(50 + fl)
+        r3, sc3 = new_run(app, {"start_floor": fl % 3, "god": True})
+        ok &= not any(isinstance(i, BoonOrb) for rm in r3.rooms.values() for i in rm.interactables)
+        for rm in list(r3.rooms.values()):
+            if rm.kind not in ("combat", "boss"):
+                continue
+            r3.room = rm
+            set_room_size(rm.size)
+            r3.enemies = []
+            r3.clear_room()
+            ok &= not any(isinstance(i, BoonOrb) for i in rm.interactables)
+    res["no BoonOrb placed in first/boss/reward rooms"] = ok
+    res["BoonOrb( absent from run.py"] = "BoonOrb(" not in inspect.getsource(sys.modules["game.run"])
+    for k, v in res.items():
+        print(f"  {k:46s} {'OK' if v else 'FAIL'}")
     return all(res.values())
 
 
@@ -879,7 +1000,7 @@ def quest_board(app):
         rr.choose_boon(m, bad)
     res["bad client index ignored"] = m.boon_choice is not None and not rr.quests.active
     far = [i for i in rr.room.interactables if not isinstance(i, QuestBoard)]
-    res["f1-1 board vs orb"] = far and all(bd.pos.distance_to(o.pos) > 90 for o in far)
+    res["f1-1 board clear of the rest"] = all(bd.pos.distance_to(o.pos) > 90 for o in far)
     r, bs = boss_room(5, 1)
     far = [i for i in r.room.interactables if not isinstance(i, QuestBoard)]
     res["f6-2 board clear"] = far and all(bs[0].pos.distance_to(o.pos) > 90 for o in far)
@@ -2126,7 +2247,7 @@ def main():
     app = A.fresh_app("content")
     good = True
     for name, fn in (("actives", actives), ("synergies", synergies), ("daily", daily),
-                     ("new content", new_content), ("levels", levels),
+                     ("new content", new_content), ("levels", levels), ("blessing levels", blessing_levels),
                      ("item sources", sources), ("picker safety", picker_safe), ("medic", medic), ("melee", melee), ("shots", shots), ("rocket", rocket), ("quest defs", quest_defs), ("quest progress", quest_progress),
                      ("quest board", quest_board), ("doors", doors)):
         print(name.upper())

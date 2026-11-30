@@ -223,11 +223,8 @@ class Run(World):
             pool = list(self.floor_def["bosses"])
             random.shuffle(pool)
             self.boss_order = pool
-        gods = list(C.GODS)
         for r in self.rooms.values():
             r.group_claims = {}
-            if r.reward == "boon":
-                r.god = random.choice(gods)
         if seed is not None:
             random.setstate(keep)
         self.room = self.rooms[(0, 0)]
@@ -245,8 +242,6 @@ class Run(World):
             (f"  -  Loop {self.loop}" if self.loop else "")
         self.banner(self.floor_def["name"].upper(), sub)
         self.emit("floor", None, floor=self.floor_idx)
-        if self.floor_idx == 0 and self.sub == 0 and self.loop == 0 and not self.options.get("boss"):
-            self.room.interactables.append(BoonOrb(V(ROOM.centerx, ROOM.centery - 60), random.choice(gods)))
         if self.floor_idx == 0 and self.sub == 0:  # every loop: the first room has the quest board
             self.place_board(self.room, V(ROOM.centerx - 230, ROOM.centery - 30))
 
@@ -773,8 +768,8 @@ class Run(World):
             self.give_level_share(C.XP_SHARE["boss"])
             for p in self.players:
                 p.essence += 10 + 5 * self.floor_idx
-            # boss items only from a floor's last boss (6 a run, not 18): the earlier bosses give an upgrade orb,
-            # hearts and coins. A boss item nobody holds yet comes first.
+            # boss items only from a floor's last boss (6 a run, not 18): the earlier bosses give hearts and coins
+            # (blessings come from level-ups). A boss item nobody holds yet comes first.
             pool = [b for b in C.ITEM_POOLS["boss"] if not any(b in q.items for q in self.players)]
             pool = pool or list(C.ITEM_POOLS["boss"])
             random.shuffle(pool)
@@ -786,8 +781,6 @@ class Run(World):
                 x = (i - (n - 1) / 2) * 100 + (-340 if pylon_room else -60)
                 room.interactables.append(Pedestal(c + V(x, 60 if pylon_room else -90), "item", pool[i % len(pool)],
                                                    group="boss"))
-            room.interactables.append(BoonOrb(c + V(340 if pylon_room else 170, 60 if pylon_room else 30),
-                                              random.choice(list(C.GODS))))
             room.interactables.append(Portal(c + V(0, 200 if pylon_room else 130)))
             style = self.floor_def.get("style")
             if floor_end and not pylon_room and style != "ballroom":
@@ -809,9 +802,7 @@ class Run(World):
             self.toast("Challenge complete! XP for everyone.", GOLD)
             return
         r = room.reward
-        if r == "boon":
-            room.interactables.append(BoonOrb(c, room.god or random.choice(list(C.GODS))))
-        elif r == "gold":
+        if r == "gold":
             for _ in range(5 + self.floor_idx * 2):
                 room.pickups.append(self.make_pickup(c, "coin", 5))
         elif r == "xp":
@@ -1016,16 +1007,34 @@ class Run(World):
                                        homing=2.0, explode=50, proc=0.0, src=p))
 
     # ================================================================ boons
+    @staticmethod
+    def boon_pool(p, god):
+        """The blessings of `god` this player can still be offered (a unique one only once)."""
+        return [b for b, d in C.BOONS.items() if d["god"] == god and not (d.get("unique") and b in p.boons)]
+
+    @staticmethod
+    def roll_boon_rarity(p):
+        """A blessing's rarity index (0-3): the Mirror's Favor and luck raise it."""
+        r = random.random() + 0.05 * p.meta.get("favor", 0) + 0.03 * p.stats["luck"]
+        return 3 if r > 0.985 else 2 if r > 0.9 else 1 if r > 0.66 else 0
+
+    def roll_blessing(self, p, god=None, exclude_gods=()):
+        """One blessing offer (bid, rarity index) from `god`, or from a random god not in `exclude_gods` (other gods
+        when one has nothing left). None only when no god has anything to offer."""
+        gods = [god] if god else []
+        others = [g for g in C.GODS if g != god and g not in exclude_gods]
+        random.shuffle(others)
+        for g in gods + others:
+            pool = self.boon_pool(p, g)
+            if pool:
+                return random.choice(pool), self.roll_boon_rarity(p)
+        return None
+
     def open_boon_choice(self, god, player):
         p = player
-        pool = [b for b, d in C.BOONS.items() if d["god"] == god and not (d.get("unique") and b in p.boons)]
+        pool = self.boon_pool(p, god)
         random.shuffle(pool)
-        offers = []
-        favor = p.meta.get("favor", 0)
-        for bid in pool[:3]:
-            r = random.random() + 0.05 * favor + 0.03 * p.stats["luck"]
-            ri = 3 if r > 0.985 else 2 if r > 0.9 else 1 if r > 0.66 else 0
-            offers.append((bid, ri))
+        offers = [(bid, self.roll_boon_rarity(p)) for bid in pool[:3]]
         p.boon_choice = dict(god=god, offers=offers, opened=self.time)
         self.sound.play("item", pos=p.pos)
 
@@ -1084,18 +1093,28 @@ class Run(World):
                 self.open_level_choice(p)
 
     def open_level_choice(self, p):
-        """LEVEL_CHOICES different items (never boss items), preferring ones nobody holds; better odds when higher."""
+        """A level-up's cards: LEVEL_CHOICES - 1 different items (never boss items, better odds when higher) and one
+        god blessing (last). A player's first level-up of the run is 3 blessings from 3 different gods. `types` says
+        which card is which ("item" / "boon"); a picker without it (old state) is all items."""
         bias = min(0.25, 0.015 * (p.level - 1))
-        offers, seen = [], set()
-        for _ in range(C.LEVEL_CHOICES):
+        boons, gods = [], []
+        for _ in range(C.LEVEL_CHOICES if not getattr(p, "first_level_done", False) else 1):
+            o = self.roll_blessing(p, exclude_gods=gods)
+            if o is None:
+                break
+            gods.append(C.BOONS[o[0]]["god"])
+            boons.append(o)
+        items, seen = [], set()
+        for _ in range(C.LEVEL_CHOICES - len(boons)):
             for _try in range(20):
                 rar = roll_rarity(self, bias, p)
                 iid = random_item(rar, self)
                 if iid not in seen and not (iid in C.GUN_ONLY_ITEMS and p.melee_only()):
                     break
             seen.add(iid)
-            offers.append((iid, rar))
-        p.boon_choice = dict(kind="level", level=p.level - p.level_bank + 1, offers=offers, left=p.level_bank,
+            items.append((iid, rar))
+        p.boon_choice = dict(kind="level", level=p.level - p.level_bank + 1, offers=items + boons,
+                             types=["item"] * len(items) + ["boon"] * len(boons), left=p.level_bank,
                              opened=self.time)
         self.sound.play("item", pos=p.pos)
 
@@ -1132,8 +1151,15 @@ class Run(World):
     def choose_level_item(self, p, iid):
         p.boon_choice = None
         p.level_bank = max(0, p.level_bank - 1)
+        p.first_level_done = True
         p.inv = max(p.inv, 1.0)
         self.give_item(iid, p)
+
+    def choose_level_blessing(self, p, bid, ri):
+        """A level-up's blessing card: one banked level, then the blessing as the orb gave it."""
+        p.level_bank = max(0, p.level_bank - 1)
+        p.first_level_done = True
+        self.apply_boon(p, bid, ri)
 
     def boon_value(self, bid, ri, level=0):
         from .ui import boon_value
@@ -1154,7 +1180,11 @@ class Run(World):
         if self.time - bc.get("opened", -99.0) < 0.5:  # a picker that just opened ignores clicks/keys for a moment
             return                                      # (1-3 swap guns, A dashes: no item taken unread)
         if bc.get("kind") == "level":
-            self.choose_level_item(player, bc["offers"][index][0])
+            types = bc.get("types")
+            if types and types[index] == "boon":
+                self.choose_level_blessing(player, *bc["offers"][index])
+            else:
+                self.choose_level_item(player, bc["offers"][index][0])
             return
         if bc.get("kind") == "quests":
             self.choose_quest(player, index)

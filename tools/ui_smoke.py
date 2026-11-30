@@ -196,6 +196,25 @@ for _ in range(35):  # a picker ignores keys for its first 0.5 s (no item taken 
 step(ev_key(pygame.K_2))
 step()
 assert run.player.boon_choice is None and run.player.boons
+# level-up picker: 2 item cards + a blessing card (and the first level-up: 3 blessings)
+run.player.level_bank = 1
+run.player.first_level_done = False
+run.open_level_choice(run.player)
+assert run.player.boon_choice["types"] == ["boon"] * 3, run.player.boon_choice
+step()
+shot("level_first")
+run.player.boon_choice["opened"] = -99.0
+run.choose_boon(run.player, 0)
+assert run.player.boon_choice is None and run.player.first_level_done
+run.player.level_bank = 1
+run.open_level_choice(run.player)
+assert run.player.boon_choice["types"] == ["item", "item", "boon"], run.player.boon_choice
+step()
+shot("level_blessing")
+assert len(app.scene.boon_ui["cards"]) == 3
+run.player.boon_choice["opened"] = -99.0
+run.choose_boon(run.player, 2)
+assert run.player.boon_choice is None
 # quest board picker: opens in the room with the board, Esc leaves without pausing, a pick takes after the lock
 from game.util import V  # noqa: E402
 board = run.quests.spawn_board(run.room, run.player.pos + V(110, 0))

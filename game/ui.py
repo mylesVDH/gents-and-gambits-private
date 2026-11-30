@@ -613,6 +613,51 @@ def draw_big_map(surf, run, mouse=(0, 0)):
 
 
 # ------------------------------------------------------------------ upgrade choice
+def draw_blessing_card(surf, run, r, bid, ri, on, idx):
+    """One god blessing card in rect r: the god, slot, portrait, name, text, what it replaces, rarity. Used by the
+    blessing picker and by a level-up's blessing card."""
+    a = run.assets
+    p = run.player
+    d = C.BOONS[bid]
+    g = C.GODS[d["god"]]
+    rname, _, rcol = BOON_RARITY[ri]
+    T.box(surf, r, T.SURF, T.GOLD if on else T.LINE, 3)
+    head = pygame.Rect(r.x + 3, r.y + 3, r.width - 6, 48)
+    pygame.draw.rect(surf, tuple(c // 5 for c in g["color"]), head)
+    T.text(surf, T.display(17), g["name"].upper(), (head.x + 16, head.centery), g["color"], "midleft")
+    T.caps(surf, d["slot"], (head.right - 16, head.centery), T.TEXT, 12, 0.12, "midright")
+    ic = pygame.Rect(r.x + 18, head.bottom + 22, 84, 84)
+    T.box(surf, ic, tuple(c // 5 for c in g["color"]), g["color"], 2)
+    tok = T.portrait(a, g["sprite"], 80)
+    surf.blit(tok, tok.get_rect(center=ic.center))
+    T.text(surf, T.display(26), T.fit(T.display(26), d["name"], r.width - 36), (r.x + 18, ic.bottom + 16), T.TEXT)
+    owned = p.boons.get(bid)
+    val = boon_value(bid, ri, owned[1] if owned else 0)
+    val_txt = d["desc"].format(v=f"{owned[0]:g} → {owned[0] + val:g}" if owned else f"{val:g}")
+    fy = ic.bottom + 56
+    for j, ln in enumerate(T.wrap(T.body(16), val_txt, r.width - 36)[:4]):
+        T.text(surf, T.body(16), ln, (r.x + 18, fy + j * 21), T.TEXT_2)
+    # what the slot means, beside the portrait
+    hint = {"attack": "Attack upgrade: changes every shot. You hold one at a time.",
+            "dash": "Dash upgrade: happens every time you dash. You hold one at a time.",
+            "special": "Special upgrade: changes your special ability. You hold one at a time.",
+            "passive": "Passive: always on. You can hold as many as you like."}.get(d["slot"])
+    if hint:
+        hx = ic.right + 14
+        for j, ln in enumerate(T.wrap(T.body(13), hint, r.right - hx - 14)[:4]):
+            T.text(surf, T.body(13), ln, (hx, ic.y + 4 + j * 18), T.MUTED)
+    note = None
+    if owned:
+        note = f"Level up → Lv {owned[1] + 1}"
+    elif d["slot"] != "passive" and p.slots.get(d["slot"]):
+        note = f"Replaces {C.BOONS[p.slots[d['slot']]]['name']}"
+    if note:
+        T.text(surf, T.body(14, True), note, (r.x + 18, r.bottom - 76), T.ORANGE)
+    pygame.draw.line(surf, T.LINE, (r.x + 3, r.bottom - 44), (r.right - 4, r.bottom - 44))
+    T.text(surf, T.body(14, True), rname, (r.x + 18, r.bottom - 22), rcol, "midleft")
+    T.text(surf, T.body(14), f"Press {idx + 1}", (r.right - 18, r.bottom - 22), T.MUTED, "midright")
+
+
 def draw_boon_choice(surf, run, mouse, sel=None):
     """Three upgrade cards. Returns {'cards': [rect, ...], 'accept': rect, 'picked': index}."""
     a = run.assets
@@ -639,45 +684,7 @@ def draw_boon_choice(surf, run, mouse, sel=None):
         cards.append(r)
     active = sel if sel is not None and sel < n else hover_i
     for i, (bid, ri) in enumerate(offers):
-        d = C.BOONS[bid]
-        rname, _, rcol = BOON_RARITY[ri]
-        r = cards[i].move(0, -8 if i == active else 0)
-        on = i == active
-        T.box(surf, r, T.SURF, T.GOLD if on else T.LINE, 3)
-        head = pygame.Rect(r.x + 3, r.y + 3, r.width - 6, 48)
-        pygame.draw.rect(surf, tuple(c // 5 for c in g["color"]), head)
-        T.text(surf, T.display(17), g["name"].upper(), (head.x + 16, head.centery), g["color"], "midleft")
-        T.caps(surf, d["slot"], (head.right - 16, head.centery), T.TEXT, 12, 0.12, "midright")
-        ic = pygame.Rect(r.x + 18, head.bottom + 22, 84, 84)
-        T.box(surf, ic, tuple(c // 5 for c in g["color"]), g["color"], 2)
-        tok = T.portrait(a, g["sprite"], 80)
-        surf.blit(tok, tok.get_rect(center=ic.center))
-        T.text(surf, T.display(26), T.fit(T.display(26), d["name"], r.width - 36), (r.x + 18, ic.bottom + 16), T.TEXT)
-        owned = p.boons.get(bid)
-        val = boon_value(bid, ri, owned[1] if owned else 0)
-        val_txt = d["desc"].format(v=f"{owned[0]:g} → {owned[0] + val:g}" if owned else f"{val:g}")
-        fy = ic.bottom + 56
-        for j, ln in enumerate(T.wrap(T.body(16), val_txt, r.width - 36)[:4]):
-            T.text(surf, T.body(16), ln, (r.x + 18, fy + j * 21), T.TEXT_2)
-        # what the slot means, beside the portrait
-        hint = {"attack": "Attack upgrade: changes every shot. You hold one at a time.",
-                "dash": "Dash upgrade: happens every time you dash. You hold one at a time.",
-                "special": "Special upgrade: changes your special ability. You hold one at a time.",
-                "passive": "Passive: always on. You can hold as many as you like."}.get(d["slot"])
-        if hint:
-            hx = ic.right + 14
-            for j, ln in enumerate(T.wrap(T.body(13), hint, r.right - hx - 14)[:4]):
-                T.text(surf, T.body(13), ln, (hx, ic.y + 4 + j * 18), T.MUTED)
-        note = None
-        if owned:
-            note = f"Level up → Lv {owned[1] + 1}"
-        elif d["slot"] != "passive" and p.slots.get(d["slot"]):
-            note = f"Replaces {C.BOONS[p.slots[d['slot']]]['name']}"
-        if note:
-            T.text(surf, T.body(14, True), note, (r.x + 18, r.bottom - 76), T.ORANGE)
-        pygame.draw.line(surf, T.LINE, (r.x + 3, r.bottom - 44), (r.right - 4, r.bottom - 44))
-        T.text(surf, T.body(14, True), rname, (r.x + 18, r.bottom - 22), rcol, "midleft")
-        T.text(surf, T.body(14), f"Press {i + 1}", (r.right - 18, r.bottom - 22), T.MUTED, "midright")
+        draw_blessing_card(surf, run, cards[i].move(0, -8 if i == active else 0), bid, ri, i == active, i)
     # footer: owned upgrades + accept
     fy = 580
     T.text(surf, T.body(14), "Your upgrades", (x0, fy + 26), T.MUTED, "midleft")
@@ -885,7 +892,15 @@ def draw_level_choice(surf, run, mouse, sel=None):
     reward = bc.get("kind") == "quest_reward"
     T.text(surf, T.display(46), "QUEST REWARD" if reward else "LEVEL UP!", (W // 2, 54),
            T.GOLD if reward else blue, "midtop")
-    sub = "Pick one quest upgrade" if reward else f"Level {bc.get('level', p.level)} · pick one item"
+    types = bc.get("types") or ["item"] * len(bc["offers"])
+    if reward:
+        sub = "Pick one quest upgrade"
+    elif "item" not in types:
+        sub = f"Level {bc.get('level', p.level)} · pick a blessing"
+    elif "boon" in types:
+        sub = f"Level {bc.get('level', p.level)} · pick an item or a blessing"
+    else:
+        sub = f"Level {bc.get('level', p.level)} · pick one item"
     if bc.get("left", 1) > 1:
         sub += f" · {bc['left'] - 1} more to pick after this"
     T.text(surf, T.body(16), sub, (W // 2, 112), T.TEXT_2, "midtop")
@@ -897,6 +912,9 @@ def draw_level_choice(surf, run, mouse, sel=None):
     hover_i = next((i for i, r in enumerate(cards) if r.collidepoint(mouse)), None)
     active = sel if sel is not None and sel < n else hover_i
     for i, (iid, _rar) in enumerate(offers):
+        if types[i] == "boon":
+            draw_blessing_card(surf, run, cards[i].move(0, -8 if i == active else 0), iid, _rar, i == active, i)
+            continue
         d = C.ITEMS[iid]
         col = RARITY_COL.get(d["rarity"], T.LINE_HI)
         r = cards[i].move(0, -8 if i == active else 0)
@@ -921,7 +939,10 @@ def draw_level_choice(surf, run, mouse, sel=None):
     can = active is not None
     T.box(surf, accept, (tuple(min(255, c + 18) for c in T.GOLD) if accept.collidepoint(mouse) else T.GOLD)
           if can else T.SURF, T.GOLD if can else T.LINE_HI, 2)
-    label = f"TAKE {C.ITEMS[offers[active][0]]['name'].upper()}" if can else "PICK AN ITEM"
+    if can:
+        nm = (C.BOONS if types[active] == "boon" else C.ITEMS)[offers[active][0]]["name"]
+    label = f"TAKE {nm.upper()}" if can else ("PICK A BLESSING" if "item" not in types else
+                                               "PICK A CARD" if "boon" in types else "PICK AN ITEM")
     f = T.display(18)
     T.text(surf, f, T.fit(f, label, accept.width - 20), accept.center, T.BG if can else T.MUTED, "center")
     return {"cards": cards, "accept": accept, "active": active}

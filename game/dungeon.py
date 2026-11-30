@@ -9,7 +9,7 @@ DIRS = {"N": (0, -1), "S": (0, 1), "W": (-1, 0), "E": (1, 0)}
 OPP = {"N": "S", "S": "N", "W": "E", "E": "W"}
 
 # upgrades are rarer than they used to be (boon 30 -> 14, item 15 -> 8, weapon 8 -> 5); more gold / healing instead
-REWARD_WEIGHTS = [("boon", 14), ("gold", 22), ("xp", 4), ("heal", 11), ("essence", 10), ("weapon", 5),
+REWARD_WEIGHTS = [("gold", 22), ("xp", 4), ("heal", 11), ("essence", 10), ("weapon", 5),
                   ("key", 7), ("blank", 6)]
 # special rooms beyond treasure / shop / shrine; a few of these are rolled onto every floor
 EXTRA_ROOMS = ["shrine", "challenge", "sacrifice", "fountain", "armory"]
@@ -752,14 +752,4 @@ def generate_floor(n_rooms, floor_index, size=None, boss_size=None, treasure=Tru
             set_room_size(r.size)
             build_room(r)
     set_room_size(rooms[(0, 0)].size)
-    boons = [r for r in combat if r.reward == "boon"]
-    for r in combat:
-        if len(boons) >= 1:  # at least one upgrade room per subfloor (used to be two)
-            break
-        if r.reward != "boon":
-            r.reward = "boon"
-            boons.append(r)
-    for r in rooms.values():
-        if r.reward == "boon":
-            r.god = None  # rolled when the room is generated for the player
     return rooms
