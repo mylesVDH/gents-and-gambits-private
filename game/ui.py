@@ -461,7 +461,7 @@ def draw_level_map(surf, run, area, center=None, span=None, labels=True):
         x0, y0 = to(z.rect.left, z.rect.top)
         x1, y1 = to(z.rect.right, z.rect.bottom)
         zr = pygame.Rect(int(x0), int(y0), max(2, int(x1 - x0)), max(2, int(y1 - y0)))
-        if z.kind == "combat" and not z.cleared:
+        if z.kind == "combat" and not z.cleared and z.visited:
             tint = pygame.Surface(zr.size, pygame.SRCALPHA)
             tint.fill((200, 60, 80, 70))
             surf.blit(tint, zr.topleft)
@@ -479,13 +479,25 @@ def draw_level_map(surf, run, area, center=None, span=None, labels=True):
             T.text(surf, f, mark[0], zr.center, (20, 16, 26), "center")
         if id(z) in board_zones:
             draw_quest_badge(surf, pygame.Rect(zr.right - 14, zr.top + 2, 12, 12))
-    for p in run.players:
+    fn = T.display(11)
+    for p in sorted(run.players, key=lambda q: q is run.player):  # you on top
         if getattr(p, "dead", False):
             continue
         x, y = to(p.pos.x, p.pos.y)
         me = p is run.player
-        pygame.draw.circle(surf, (15, 12, 22), (int(x), int(y)), 6 if me else 5)
-        pygame.draw.circle(surf, T.GOLD if me else T.TEXT, (int(x), int(y)), 4 if me else 3)
+        col = getattr(p, "color", T.TEXT)
+        if not dest.inflate(-8, -8).collidepoint(x, y) and not me:  # off the shown part: pinned to its edge
+            x = max(dest.left + 8, min(dest.right - 8, x))
+            y = max(dest.top + 8, min(dest.bottom - 8, y))
+        rad = 7 if me else 6
+        pygame.draw.circle(surf, (15, 12, 22), (int(x), int(y)), rad + 2)
+        pygame.draw.circle(surf, col, (int(x), int(y)), rad)
+        if me:
+            pygame.draw.circle(surf, (255, 255, 255), (int(x), int(y)), rad, 2)
+        elif getattr(p, "name", ""):
+            T.text(surf, fn, p.name[0].upper(), (int(x), int(y)), (15, 12, 22), "center")
+            if labels and k >= 1.2:
+                T.text(surf, T.body(11), p.name, (int(x), int(y) - rad - 2), col, "midbottom")
     surf.set_clip(clip)
     return dest
 

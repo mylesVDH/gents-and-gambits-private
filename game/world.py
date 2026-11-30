@@ -345,9 +345,26 @@ class World:
     # ------------------------------------------------------------- zoom, sight
     ZOOM_MIN, ZOOM_MAX, ZOOM_STEP = 0.6, 1.4, 0.1
 
+    def zoom_floor(self):
+        """How far out you may zoom: until the room you are in (the last room, in a hall) fills the view - never
+        past ZOOM_MIN. A locked arena counts as the room."""
+        lv = getattr(self, "level", None)
+        me = self.player
+        if lv is None or me is None:
+            return self.ZOOM_MIN
+        z = getattr(self, "arena", None) or lv.zone_at(me.pos)
+        if z is not None and z.kind != "hall":
+            self._zoom_room = z
+        z = getattr(self, "_zoom_room", None)
+        if z is None:
+            return self.ZOOM_MIN
+        fit = max(VIEW.w / (z.rect.w + 160), VIEW.h / (z.rect.h + 160))
+        return round(max(self.ZOOM_MIN, min(1.0, fit)), 3)
+
     def wheel_zoom(self, dy):
-        """The mouse wheel in play: up zooms in, down zooms out."""
-        self.zoom_t = round(max(self.ZOOM_MIN, min(self.ZOOM_MAX, self.zoom_t + self.ZOOM_STEP * (1 if dy > 0 else -1))), 2)
+        """The mouse wheel in play: up zooms in, down zooms out (no further than the room fills the view)."""
+        want = self.zoom_t + self.ZOOM_STEP * (1 if dy > 0 else -1)
+        self.zoom_t = round(max(self.ZOOM_MIN, min(self.ZOOM_MAX, want)), 2)
 
     def screen_to_world(self, pos):
         cam = getattr(self, "cam", None) or V()
@@ -465,9 +482,13 @@ class World:
     def draw_world(self, surf, speaking=()):
         """The world view, zoomed: drawn at 1/zoom size, scaled to the screen (one screen in the boss finales)."""
         f = self.final or self.final_view
-        self.zoom += (self.zoom_t - self.zoom) * 0.25
-        if abs(self.zoom - self.zoom_t) < 0.005:
-            self.zoom = self.zoom_t
+        now = pygame.time.get_ticks() / 1000
+        dt = max(0.0, min(0.1, now - getattr(self, "_zoom_clock", now)))
+        self._zoom_clock = now
+        goal = max(self.zoom_t, self.zoom_floor())  # a small room caps how far out the view goes
+        self.zoom += (goal - self.zoom) * (1 - math.exp(-7.0 * dt))  # eased over ~0.4 s, the same at any frame rate
+        if abs(self.zoom - goal) < 0.002:
+            self.zoom = goal
         z = self.zoom if (f is None and self.on_map()) else 1.0
         if abs(z - 1.0) < 0.01:
             self.view_zoom = 1.0

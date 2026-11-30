@@ -375,7 +375,11 @@ class Enemy:
             stuck = [o for o in walls if o.collidepoint(self.pos)]
             self.wall_t = (getattr(self, "wall_t", 0.0) + dt) if stuck else 0.0
             if stuck and (self.boss or self.wall_t > 0.4 or self.vel.length() < 60):
-                self._leave_walls(stuck, walls)
+                lv = getattr(run, "level", None)
+                if lv is not None and type(run.room).__name__ == "Level":  # map walls can be thick: nearest free spot
+                    self.pos = run.free_spot(self.pos, int(self.radius * 0.8) + 2)
+                else:
+                    self._leave_walls(stuck, walls)
                 self.wall_t = 0.0
         keep_in_room(self.pos, self.radius * 0.8)
         if abs(self.vel.x) > 5:

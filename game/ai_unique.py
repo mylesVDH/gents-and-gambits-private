@@ -351,6 +351,9 @@ def ai_zoomies(self, dt, run):
                 run.fx.burst(self.pos, (255, 180, 230), 8, 160)
                 self.pos = V(max(ROOM.left + 30, min(ROOM.right - 30, tgt.x)),
                              max(ROOM.top + 30, min(ROOM.bottom - 30, tgt.y)))
+                lv = getattr(run, "level", None)
+                if lv is not None and hasattr(run, "free_spot") and not lv.spot_free(self.pos, self.radius * 0.8):
+                    self.pos = run.free_spot(self.pos, int(self.radius))  # never blink into a wall or a pit
                 run.fx.burst(self.pos, (255, 180, 230), 8, 160)
                 b = self.shoot_from(old, angle_to(old, self.tpos()), speed=40, size=8, color=(255, 170, 220))
                 b.delay = 0.75
