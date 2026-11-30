@@ -248,8 +248,7 @@ class Enemy:
             stuck = [o for o in walls if o.collidepoint(self.pos)]
             self.wall_t = (getattr(self, "wall_t", 0.0) + dt) if stuck else 0.0
             if stuck and (self.boss or self.wall_t > 0.4 or self.vel.length() < 60):
-                for o in stuck:
-                    circle_rect_resolve(self.pos, 1.0, o)
+                self._leave_walls(stuck, walls)
                 self.wall_t = 0.0
         keep_in_room(self.pos, self.radius * 0.8)
         if abs(self.vel.x) > 5:
@@ -260,6 +259,24 @@ class Enemy:
                 if self.pos.distance_to(p.pos) < self.radius + p.radius:
                     if p.hurt(self.dmg, run) and self.elite == "gilded" and p.gold > 0:
                         p.gold = max(0, p.gold - 3)
+
+    def _leave_walls(self, stuck, walls):
+        """Step out of the walls it is inside, to the nearest spot clear of ALL of them: with two touching walls,
+        pushing out of one lands inside the other, so try every side of every wall it overlaps."""
+        best, bd = None, 1e9
+        for o in stuck:
+            for c in (V(o.left - 1, self.pos.y), V(o.right + 1, self.pos.y),
+                      V(self.pos.x, o.top - 1), V(self.pos.x, o.bottom + 1)):
+                if any(w.collidepoint(c) for w in walls):
+                    continue
+                d = c.distance_squared_to(self.pos)
+                if d < bd:
+                    best, bd = c, d
+        if best is not None:
+            self.pos.update(best)
+        else:
+            for o in stuck:
+                circle_rect_resolve(self.pos, 1.0, o)
 
     def route_around(self, run):
         """Heading for a player with a wall / desk in the way: follow the room's distance field round it instead of

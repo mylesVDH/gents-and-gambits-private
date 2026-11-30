@@ -52,13 +52,21 @@ def main():
                 if d.length() > 1:
                     e.knock = d.normalize() * 2400
             run.enemies = [e]
+            from game import enemies as EN
+            solid = e.ai != "ghost" and e.ai not in EN._PHASE_AI and not e.boss
+            run_in, longest = 0, 0  # frames in a row with the centre inside an obstacle
             for _f in range(90):
                 try:
                     e.update(1 / 60, run)
                 except Exception:
                     break
+                run_in = run_in + 1 if inside(e.pos, room.obstacles) else 0
+                longest = max(longest, run_in)
             total += 1
-            hit = inside(e.pos, room.obstacles) and getattr(e, "wall_t", 0.0) > 0.45  # passing through is fine
+            if solid:  # solid enemies must end clear of every wall and pit
+                hit = bool(inside(e.pos, [o.inflate(-2, -2) for o in room.obstacles + room.pits]))
+            else:  # ghosts / phasers may drift through, but never for longer than 0.5 s
+                hit = longest / 60.0 > 0.5
             if hit:
                 bad.append((shape, eid, e.ai, (round(e.pos.x), round(e.pos.y))))
     res[f"{total} enemies knocked into walls in {len(shapes)} shapes: none ends inside a wall"] = not bad
