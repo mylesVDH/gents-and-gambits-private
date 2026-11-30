@@ -19,13 +19,20 @@ SPIN = frozenset({"starcannon", "boomerang", "ricochet", "curveball"})
 SPIN_RATE = {"starcannon": 4.0, "boomerang": 12.0, "ricochet": 9.0, "curveball": 10.0}  # rad/s
 TAU = math.tau
 STEPS = 120
+ROT_STEPS = {"flamer": 24, "zapper": 30}  # round-ish blobs need fewer turns (15 degree steps)
+SPIN_LIFE = 0.8  # s a typical shot is in the air: the spin angle is SPIN_RATE * SPIN_LIFE * the fraction of range used
 
-_BASE = {}  # (look, size, color, stage, glow) -> the shot pointing right
+_BASE = {}  # (look, size, color, stage, glow) -> (the shot pointing right, cropped to what was drawn; its centre point)
 _ROT = {}   # (..., step) -> rotated copy
+_OFF = {}   # id(rotated image) -> (x, y) of the bullet's centre inside it
 
 
 def cache_size():
     return len(_BASE) + len(_ROT)
+
+
+def cache_bytes():
+    return sum(i.get_width() * i.get_height() * 4 for i in list(_ROT.values()) + [e[0] for e in _BASE.values()])
 
 
 # --------------------------------------------------------------------------- drawing helpers
@@ -303,7 +310,7 @@ _DRAW = {"revolver": _revolver, "shotgun": _shotgun, "smg": _smg, "laser": _lase
          "triple": _triple, "starcannon": _starcannon, "zapper": _zapper, "golden": _golden,
          "frostgun": _frostgun, "boomerang": _boomerang, "paperplane": _paperplane, "curveball": _curveball,
          "ricochet~": _ricochet_t, "boomerang~": _boomerang_t, "curveball~": _curveball_t}
-_EXT = {"sniper": 56, "railgun": 56, "golden": 50, "rocket": 48, "paperplane": 40, "smg": 34, "minigun": 28,
+_EXT = {"laser": 40, "zapper": 36, "sniper": 56, "railgun": 56, "golden": 50, "rocket": 60, "paperplane": 40, "smg": 34, "minigun": 28,
         "crossbow": 32, "revolver": 32, "pistol": 22, "flamer": 20, "boomerang": 18, "ricochet": 18,
         "boomerang~": 20, "ricochet~": 28, "curveball~": 22, "frostgun": 52}
 _REF = {"pistol": 5}  # the size each look was drawn for; others use their gun's own shot size
@@ -313,16 +320,39 @@ def _ref(look):
     return _REF.get(look) or C.WEAPONS.get(look.rstrip("~"), {}).get("size", 6) or 6
 
 
+def _canvas(look, size, color, stage, glow):
+    """The look drawn on its working canvas (uncropped; nothing may touch the canvas edge or it would be clipped)."""
+    k = min(2.0, max(0.5, size / _ref(look)))
+    ext = int(_EXT.get(look, 16) * k) + 4
+    img = pygame.Surface((ext * 2, ext * 2), pygame.SRCALPHA)
+    _DRAW[look](_Pen(img, k), color, stage, glow)
+    return img
+
+
 def _base(look, size, color, stage, glow):
     key = (look, size, color, stage, glow)
     img = _BASE.get(key)
     if img is None:
-        k = min(2.0, max(0.5, size / _ref(look)))
-        ext = int(_EXT.get(look, 16) * k) + 4
-        img = pygame.Surface((ext * 2, ext * 2), pygame.SRCALPHA)
-        _DRAW[look](_Pen(img, k), color, stage, glow)
+        img = _crop(_canvas(look, size, color, stage, glow))
         _BASE[key] = img
     return img
+
+
+def _crop(img):
+    """Cut the canvas down to the drawn pixels. Returns (tight image, pivot): where the shot's centre sits inside it."""
+    w, h = img.get_size()
+    r = img.get_bounding_rect()
+    if r.w == 0:
+        return img, (w / 2, h / 2)
+    return img.subsurface(r).copy(), (w / 2 - r.x, h / 2 - r.y)
+
+
+def _base(look, size, color, stage, glow):
+    key = (look, size, color, stage, glow)
+    ent = _BASE.get(key)
+    if ent is None:
+        ent = _BASE[key] = _crop(_canvas(look, size, color, stage, glow))
+    return ent
 
 
 def shot_image(look, size, angle, color, stage=0, glow=True):
@@ -331,17 +361,28 @@ def shot_image(look, size, angle, color, stage=0, glow=True):
     size = max(2, min(20, int(round(size))))
     color = tuple(color)[:3]
     stage = max(0, min(7, int(stage)))
-    step = int(round(math.degrees(angle) / (360 / STEPS))) % STEPS
+    n = ROT_STEPS.get(look, STEPS)
+    step = int(round(math.degrees(angle) / (360 / n))) % n
     key = (look, size, color, stage, glow, step)
     img = _ROT.get(key)
     if img is None:
-        img = pygame.transform.rotate(_base(look, size, color, stage, glow), -step * (360 / STEPS))
+        base, (px, py) = _base(look, size, color, stage, glow)
+        a = -step * (360 / n)  # pygame turns counter-clockwise on screen
+        img = pygame.transform.rotate(base, a)
+        ca, sa = math.cos(math.radians(a)), math.sin(math.radians(a))
+        vx, vy = px - base.get_width() / 2, py - base.get_height() / 2
+        _OFF[id(img)] = (img.get_width() / 2 + vx * ca + vy * sa, img.get_height() / 2 - vx * sa + vy * ca)
         _ROT[key] = img
     return img
 
 
+def shot_pivot(img):
+    """Where the bullet's centre sits inside a `shot_image` (the cropped image is not centred on it)."""
+    return _OFF.get(id(img)) or (img.get_width() / 2, img.get_height() / 2)
+
+
 def draw_shot(surf, b, x, y):
-    """Draw player bullet `b` centred at (x, y). Spinning looks turn with the clock, the rest point along the flight."""
+    """Draw player bullet `b` centred at (x, y). Spinning looks turn with the distance flown, the rest point along the flight."""
     look = b.look
     v = b.vel
     flight = math.atan2(v.y, v.x) if (v.x or v.y) else 0.0
@@ -358,9 +399,12 @@ def draw_shot(surf, b, x, y):
     if look in SPIN:
         if look + "~" in _DRAW:
             t = shot_image(look + "~", size, flight, col, 0, glow)
-            surf.blit(t, (x - t.get_width() / 2, y - t.get_height() / 2))
-        ang = pygame.time.get_ticks() / 1000.0 * SPIN_RATE[look]
+            ox, oy = shot_pivot(t)
+            surf.blit(t, (round(x - ox), round(y - oy)))
+        used = 1 - max(0.0, b.range) / max(1, b.max_range)  # distance flown, so each shot has its own phase
+        ang = used * SPIN_RATE[look] * SPIN_LIFE
     else:
         ang = flight
     img = shot_image(look, size, ang, col, stage, glow)
-    surf.blit(img, (x - img.get_width() / 2, y - img.get_height() / 2))
+    ox, oy = shot_pivot(img)
+    surf.blit(img, (round(x - ox), round(y - oy)))

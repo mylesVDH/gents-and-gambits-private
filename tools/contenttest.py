@@ -1591,6 +1591,62 @@ def shots(app):
     print(f"   cache {sizes[4]} -> {sizes[29]} entries; 25 frames of 600 shots: {dt:.2f}s")
     res["cache steady after warm-up"] = sizes[4] == sizes[29]
     res["600 shots x 25 frames under 3 s"] = dt < 3.0
+    # memory: warm every look at its gun's size and a crit's (+1), glow on and off (high contrast = off, 0.7 x size)
+    S._BASE.clear()
+    S._ROT.clear()
+    S._OFF.clear()
+    for lk in S.LOOKS:
+        n0 = C.WEAPONS[lk]["size"] if lk in C.WEAPONS else 5
+        for sz in (n0, n0 + 1):
+            for glow_on in (True, False):
+                for st in (range(8) if lk == "flamer" else (0, 1, 2) if lk == "zapper" else (0,)):
+                    for stp in range(S.ROT_STEPS.get(lk, S.STEPS)):
+                        a = math.tau * stp / S.ROT_STEPS.get(lk, S.STEPS)
+                        S.shot_image(lk, sz if glow_on else max(2, sz * 0.7), a, (255, 200, 100), st, glow_on)
+                        if lk in S.SPIN and lk + "~" in S._DRAW:
+                            S.shot_image(lk + "~", sz, a, (255, 200, 100), 0, glow_on)
+    mb = S.cache_bytes() / 1e6
+    print(f"   full warm-up: {S.cache_size()} surfaces, {mb:.1f} MB")
+    res["shot cache under 80 MB at full warm-up"] = mb < 80
+    # nothing is clipped by its working canvas (sizes 4-10, glow on and off)
+    clipped = []
+    for lk in list(S.LOOKS) + [k for k in S._DRAW if k.endswith("~")]:
+        for sz in range(4, 11):
+            for glow_on in (True, False):
+                for st in (range(8) if lk == "flamer" else (0, 1, 2) if lk == "zapper" else (0,)):
+                    cv = S._canvas(lk, sz, (255, 200, 100), st, glow_on)
+                    rr = cv.get_bounding_rect()
+                    if rr.left <= 0 or rr.top <= 0 or rr.right >= cv.get_width() or rr.bottom >= cv.get_height():
+                        clipped.append((lk, sz, st, glow_on))
+    res["no look touches its canvas edge"] = not clipped
+    if clipped:
+        print("   clipped:", clipped[:6])
+    # the crop keeps the bullet's centre where it was: the pivot is inside the image and the unrotated one is the canvas centre
+    piv_ok = True
+    for lk in S.LOOKS:
+        im0 = S.shot_image(lk, 6, 0.0, (255, 200, 100))
+        px, py = S.shot_pivot(im0)
+        cv = S._canvas(lk, 6, (255, 200, 100), 0, True)
+        rr = cv.get_bounding_rect()
+        piv_ok &= 0 <= px <= im0.get_width() and 0 <= py <= im0.get_height()
+        piv_ok &= abs(px - (cv.get_width() / 2 - rr.x)) < 0.01 and abs(py - (cv.get_height() / 2 - rr.y)) < 0.01
+    res["crop keeps the bullet centre (pivot)"] = piv_ok
+    # spinning looks turn with the distance flown: own phase per shot, frozen while the game is paused
+    scr2 = pygame.Surface((200, 200), pygame.SRCALPHA)
+
+    def spin_pic(rng_left, ticks):
+        pygame.time.get_ticks = lambda: ticks
+        sb = Bullet((100, 100), V(500, 0), 1, "player", (255, 200, 100), 7)
+        sb.look, sb.max_range, sb.range = "starcannon", 300, rng_left
+        scr2.fill((0, 0, 0, 0))
+        S.draw_shot(scr2, sb, 100, 100)
+        return pygame.image.tobytes(scr2, "RGBA")
+    try:
+        a1, a2, a3 = spin_pic(250, 1000), spin_pic(250, 9000), spin_pic(100, 1000)
+    finally:
+        pygame.time.get_ticks = real_ticks
+    res["spinning shots don't turn with the clock"] = a1 == a2
+    res["spinning shots turn with distance flown"] = a1 != a3
     # co-op: the look travels in the snapshot; a legacy / unknown record still rebuilds and draws
     run, me, e = fresh_fight(app)
     run.bullets.append(me.make_bullet(run, me.pos, 0.0, C.WEAPONS["shotgun"]))
