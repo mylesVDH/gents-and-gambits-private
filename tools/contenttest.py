@@ -1202,7 +1202,7 @@ def melee(app):
     res["one weapon, no gun"] = [w.id for w in me.weapons] == ["blade"] and C.starter_weapon(ch) == "blade"
     res["blade values"] = (blade["name"], blade["dmg"], blade["delay"], blade["arc"], blade["reach"], blade["mag"],
                            blade["reload"], blade["ammo"], blade["color"], blade["melee"]) == (
-        "Cyclops Blade", 26, 0.32, 110, 95, 999, 0, None, (255, 120, 220), True)
+        "Cyclops Blade", 22, 0.32, 110, 95, 999, 0, None, (255, 120, 220), True)
     res["character"] = (ch["name"], ch["title"], ch["special"], ch["cost"], ch["stats"]) == (
         "Maikel Cyclaas", "The Cyclops", "blink", 60, dict(speed=0.2, dash=2, max_hp=30)) and "blink" in C.SPECIALS
     res["sprite file"] = os.path.exists(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
@@ -1217,7 +1217,7 @@ def melee(app):
     front, back = foe(run, 80), foe(run, -80)
     n = me.swing(run, 0.0, blade)
     lost = front.max_hp - front.hp
-    res["front hit for 26 x damage_mult"] = n == 1 and abs(lost - 26 * me.damage_mult()) < 0.01
+    res["front hit for blade dmg x damage_mult"] = n == 1 and abs(lost - 22 * me.damage_mult()) < 0.01
     res["behind untouched"] = back.hp == back.max_hp
     run, me = setup()
     big = foe(run, 120)
@@ -1248,7 +1248,7 @@ def melee(app):
     me.swing(run, 0.0, blade)
     res["bullet reflected"] = bul.owner == "player" and bul.src is me and (bul.homing == 0 and bul.vel.x > 0 and abs(bul.vel.y) < 1e-6
                                 and abs(bul.vel.length() - 360) < 1e-6)
-    res["reflect damage 60%"] = abs(bul.dmg - 0.6 * 26 * me.damage_mult()) < 0.01
+    res["reflect damage 60%"] = abs(bul.dmg - 0.6 * 22 * me.damage_mult()) < 0.01
     res["bullet behind kept"] = behind.owner == "enemy"
     res["beam and hazard untouched"] = (beam.side == "enemy" and haz.side == "enemy" and beam.alive and haz.life == 3.0
                                        and len(run.bullets) == n_b)
@@ -1278,12 +1278,12 @@ def melee(app):
     e = foe(run, 80)
     me.stats["pierce"] = 2
     me.swing(run, 0.0, blade)
-    res["pierce +10% per point"] = abs((e.max_hp - e.hp) - 26 * me.damage_mult() * 1.2) < 0.01
+    res["pierce +10% per point"] = abs((e.max_hp - e.hp) - 22 * me.damage_mult() * 1.2) < 0.01
     run, me = setup()
     e = foe(run, 80)
     me.scrap = 5
     me.swing(run, 0.0, blade)
-    res["scrap multiplies"] = abs((e.max_hp - e.hp) - 26 * me.damage_mult() * 1.4) < 0.01
+    res["scrap multiplies"] = abs((e.max_hp - e.hp) - 22 * me.damage_mult() * 1.4) < 0.01
     run, me = setup()
     e = foe(run, 200)
     me.stats["homing"] = 1.0
@@ -1329,7 +1329,7 @@ def melee(app):
     run, me = setup()
     d1, d2 = foe(run, 80), foe(run, 160)
     dash_through(run, me)
-    swing_dmg = 26 * me.damage_mult()
+    swing_dmg = C.WEAPONS["blade"]["dmg"] * me.damage_mult()
     res["dash hits each foe once for 60%"] = all(abs((e.max_hp - e.hp) - 0.6 * swing_dmg) < 0.01 for e in (d1, d2))
     res["dash refunds 0.25 per foe"] = abs(me.dash_charges - ctrl - 0.5) < 1e-6
     run, me = setup()
@@ -1392,7 +1392,7 @@ def melee(app):
                                 any("Scrap Steel" in str(t) for t in (me.item_toast or [])))
     e = foe(run, 80)
     me.swing(run, 0.0, blade)
-    res["scrap swing 1.08x"] = abs((e.max_hp - e.hp) - 26 * me.damage_mult() * 1.08) < 0.01
+    res["scrap swing 1.08x"] = abs((e.max_hp - e.hp) - C.WEAPONS["blade"]["dmg"] * me.damage_mult() * 1.08) < 0.01
     for k, v in res.items():
         print(f"  {k:38s} {'OK' if v else 'FAIL'}")
     return all(res.values())

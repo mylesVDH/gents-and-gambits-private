@@ -1,8 +1,8 @@
 """Headless test harness (bots play the real game code).
 
     python tools/autoplay.py solo   [--minutes N] [--god] [--char ID] [--shots DIR]
-    python tools/autoplay.py coop   [--players N] [--minutes N] [--god] [--shots DIR]   # real sockets on localhost
-    python tools/autoplay.py bosses [--players N]                                         # every boss incl. Ali final
+    python tools/autoplay.py coop   [--players N] [--minutes N] [--god] [--char ID] [--shots DIR]   # real sockets on localhost
+    python tools/autoplay.py bosses [--players N] [--char ID]                                        # every boss incl. Ali final
     python tools/autoplay.py floor  --floor I [--shots DIR]                               # floor tester
 """
 import argparse
@@ -235,6 +235,8 @@ class Bot:
                 pressed.add("dash")
             if random.random() < 0.02:
                 pressed.add("special")
+            if p.melee_only():
+                move = self.melee(w, p, e, vis, pressed, enemies)
             if random.random() < 0.01:
                 pressed.add("active")
         elif w.room.cleared:
@@ -300,6 +302,26 @@ class Bot:
         if p.char["id"] == "david":
             aim, fire = self.medic(w, p, aim, fire, pressed)
         return dict(move=move, aim=aim, fire=fire, pressed=pressed | set(inp["pressed"]), focus=False)
+
+    def melee(self, w, p, e, vis, pressed, enemies):
+        """Maikel: closes to ~70 px of the target and swings; dashes through the group when 2+ dashes are ready;
+        Blink Strike toward a target 200-380 px away. Returns the move vector."""
+        d = e.pos - p.pos
+        dist = d.length()
+        n = d / dist if dist > 1 else V(1, 0)
+        pressed.discard("special")
+        pressed.discard("dash")
+        if vis and 200 <= dist <= 380 and getattr(p, "special_cd", 0) <= 0:
+            pressed.add("special")
+        if (getattr(p, "dash_charges", 0) >= 2 and dist < 260 and sum(1 for o in enemies if o.pos.distance_to(p.pos) < 260) >= 2
+                and random.random() < 0.1):
+            pressed.add("dash")
+        if not vis:
+            side = 1 if int(self.t / 3.5) % 2 else -1
+            return V(-n.y, n.x) * side * 1.6 + n * 0.6
+        if dist > 70:
+            return n
+        return V(-n.y, n.x) * (1 if int(self.t / 2) % 2 else -1) * 0.5 + n * (0.3 if dist > 55 else -0.2)
 
     def medic(self, w, p, aim, fire, pressed):
         """David: the Heal Gun at a teammate within 700 px who is below 70% HP or downed (nearest first), the Field
@@ -368,6 +390,8 @@ def coop(n_players, minutes, god, shots, opts=None, label="coop", char=None):
     port = random.randint(48000, 49000)
     host_app = fresh_app("host")
     host_app.meta.settings["port"] = port
+    host_app.meta.unlocked = [c["id"] for c in C.CHARACTERS]
+    host_app.meta.last_char = char or host_app.meta.last_char
     hs = Session.hosting(host_app, port)
     lobby = LobbyScene(host_app, hs)
     host_app.set_scene(lobby)
@@ -426,6 +450,7 @@ def coop(n_players, minutes, god, shots, opts=None, label="coop", char=None):
     revived = False
     quest_taken = None
     heal_seen = False  # a client saw a Heal Gun shot (bullet kind "heal") in a snapshot
+    swing_seen = False  # a client saw a blade swing in a snapshot
     quest_seen = []  # one result per check of the clients' quest view (mid-run, and at the end if still in game)
     for f in range(int(minutes * 3600)):
         try:
@@ -439,6 +464,8 @@ def coop(n_players, minutes, god, shots, opts=None, label="coop", char=None):
             if not heal_seen:
                 heal_seen = any(isinstance(a.scene, ClientGameScene) and
                                 any(b.kind == "heal" and b.owner == "heal" for b in a.scene.cw.bullets) for a, _ in clients)
+            if not swing_seen:
+                swing_seen = any(isinstance(a.scene, ClientGameScene) and a.scene.cw.swings for a, _ in clients)
             if f == 900:  # checked while everyone is still in the game (bots that die end the run early)
                 quest_seen.append(client_quest_check(clients, quest_taken))
         except Exception:
@@ -477,6 +504,14 @@ def coop(n_players, minutes, god, shots, opts=None, label="coop", char=None):
     if david_in and not god:  # (under --god nobody is hurt, so no heal shot is ever fired)
         print(f"  heal shot seen by a client: {'yes' if heal_seen else 'NO'}")
         if not heal_seen:
+            for a, cs in clients:
+                cs.close()
+            hs.close()
+            return False
+    print("  chars:", [p.char["id"] for p in run.players])
+    if all(p.char["id"] == "maikel" for p in run.players):
+        print(f"  blade swing seen by a client: {'yes' if swing_seen else 'NO'}")
+        if not swing_seen:
             for a, cs in clients:
                 cs.close()
             hs.close()
@@ -542,7 +577,7 @@ class _As:
         return getattr(self._run, k)
 
 
-def bosses(n_players):
+def bosses(n_players, char=None):
     ok = True
     for bid in list(C.BOSSES) + ["celestial", "ali_final"]:
         if ARGS.boss and bid != ARGS.boss:
@@ -552,7 +587,7 @@ def bosses(n_players):
         s = Session.solo(app)
         roster = s.roster()
         for i in range(1, n_players):
-            roster.append(dict(pid=i, name=f"Bot{i}", char=C.CHARACTERS[i % 9]["id"], upgrades={}))
+            roster.append(dict(pid=i, name=f"Bot{i}", char=char or C.CHARACTERS[i % 9]["id"], upgrades={}))
         # a build that fits the boss's floor: 4 items, +3 per floor (a late boss against a floor-1 build never ends)
         fi = next((i for i, f in enumerate(C.FLOORS) if bid in f["bosses"]), len(C.FLOORS) - 1)
         run = Run(app, roster, 1, {"boss": bid, "god": True, "items": 4 + 3 * fi}, 0)
@@ -622,7 +657,7 @@ def main():
         ok = coop(ARGS.players, ARGS.minutes, ARGS.god, ARGS.shots, {"boss": ARGS.boss} if ARGS.boss else None,
                     char=ARGS.char)
     elif ARGS.mode == "bosses":
-        ok = bosses(ARGS.players)
+        ok = bosses(ARGS.players, char=ARGS.char)
     else:
         ok = floor_test(ARGS.floor, ARGS.shots)
     print("ALL OK" if ok else "FAILURES")

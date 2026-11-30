@@ -22,7 +22,7 @@ WEAPONS = {
                     speed=900, range=1600, ammo=None, size=7, color=(110, 255, 150), heal=True),
     # melee: a swing, not a bullet. arc = degrees, reach = px from the player; hits everything in front and bats
     # enemy bullets back. mag/reload are unused (it never runs dry).
-    "blade": dict(name="Cyclops Blade", dmg=26, delay=0.32, mag=999, reload=0.0, spread=0, pellets=1, speed=0,
+    "blade": dict(name="Cyclops Blade", dmg=22, delay=0.32, mag=999, reload=0.0, spread=0, pellets=1, speed=0,
                   range=0, ammo=None, size=0, color=(255, 120, 220), melee=True, arc=110, reach=95),
     "sniper": dict(name="Sniper Rifle", dmg=75, delay=0.85, mag=4, reload=1.5, spread=0, pellets=1,
                    speed=2100, range=1400, ammo=None, size=6, color=(255, 255, 255), pierce=3, streak=True),

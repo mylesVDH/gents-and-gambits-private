@@ -1093,6 +1093,8 @@ class LobbyScene(MenuScene):
                ("DAMAGE", f"{w['dmg']:g}" + (f" x{w['pellets']}" if w.get("pellets", 1) > 1 else "")))  # (% of max HP)
         stats = [dmg,
                  ("SHOTS/S", f"{1 / w['delay']:.1f}"), ("MAG", str(w["mag"])), ("RELOAD", f"{w['reload']:g}s")]
+        if w.get("melee"):  # a blade never runs dry: how far and how wide it cuts instead
+            stats = [dmg, ("SWINGS/S", f"{1 / w['delay']:.1f}"), ("REACH", f"{w['reach']:g}"), ("ARC", f"{w['arc']:g}°")]
         cw = (tw - 24) // 4
         for i, (k, v) in enumerate(stats):
             b = pygame.Rect(x + i * (cw + 8), y + 12, cw, 58)
@@ -1330,7 +1332,9 @@ class LobbyScene(MenuScene):
         wd = (f"heals {w['dmg'] * 100:g}%" if w.get("heal") else
               f"{w['dmg']:g} dmg" + (f" x{w['pellets']}" if w.get("pellets", 1) > 1 else ""))
         rows = [("WEAPON", " + ".join(C.WEAPONS[k]["name"] for k in ch.get("weapons", [C.starter_weapon(ch)]))),
-                ("", wd + f" · {1 / w['delay']:.1f} shots/s · mag {w['mag']} · reload {w['reload']:g}s"),
+                ("", wd + (f" · {1 / w['delay']:.1f} swings/s · reach {w['reach']:g} · arc {w['arc']:g}°"
+                           if w.get("melee") else
+                           f" · {1 / w['delay']:.1f} shots/s · mag {w['mag']} · reload {w['reload']:g}s")),
                 ("SPECIAL", f"{sp['name']} (right mouse) · {sp['cd']:g}s cooldown")]
         if " Special:" in ch.get("desc", ""):
             rows.append(("", ch["desc"].split(" Special:")[1].split(" - ", 1)[-1].strip()))

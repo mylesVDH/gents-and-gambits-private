@@ -221,6 +221,10 @@ def probe(app, snap, secs, group):
     p.pos = V(ROOM.centerx - 250, ROOM.centery)
     rng = p.weapon.d["range"] * p.stats["range"]
     dist = max(120, min(320, rng * 0.55))
+    melee = bool(p.weapon.d.get("melee"))
+    if melee:  # a blade: the dummies stand inside its reach, and the build stays put (Blink Strike would carry it off)
+        dist = p.weapon.d["reach"] * p.reach_mult() * 0.6
+    start = V(p.pos)
     eid = sorted(floor_enemies(fi), key=lambda e: C.ENEMIES[e]["hp"])[len(floor_enemies(fi)) // 2]
     dummies = []
     for i in range(group):
@@ -238,6 +242,8 @@ def probe(app, snap, secs, group):
     for fr in range(int(secs * 60)):
         pressed = {"special"} if p.special_cd <= 0 else set()
         run.update(1 / 60, {0: dict(inp, pressed=pressed)})
+        if melee:
+            p.pos = V(start)
         for e, home in zip(dummies, homes):
             e.stun_t = 1.0
             e.active = True

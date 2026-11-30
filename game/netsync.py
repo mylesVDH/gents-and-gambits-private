@@ -91,11 +91,12 @@ def common_snapshot(run, events):
     mk = [[r(m[0].x), r(m[0].y), r(m[1]), round(m[2], 2), ci(m[3])] for m in run.markers]
     hl = [[r(h[0].x), r(h[0].y), r(h[1].pos.x), r(h[1].pos.y), round(h[2], 2)] for h in run.heal_lines]
     zp = [[[[r(p.x), r(p.y)] for p in z[0]], round(z[1], 2), ci(z[2])] for z in run.zaps]
+    sw = [[r(w[0]), r(w[1]), int(round(w[2] * 100)), int(w[3]), r(w[4]), int(round(w[5] * 100))] for w in run.swings]
     rs = [[gx, gy, int(rm.visited), int(rm.cleared), "".join(sorted(rm.locked)), int(getattr(rm, "quest_board", False))]
           for (gx, gy), rm in run.rooms.items()]
     return {"t": "snap", "tm": round(run.time, 2), "co": round(run.coef, 3), "fl": run.floor_idx, "lp": run.loop,
             "rm": [run.room.gx, run.room.gy], "rs": rs, "qs": run.quest_view, "pl": pl, "en": en, "bu": bu, "hz": hz, "bm": bm,
-            "al": al, "pk": pk, "it": it, "mk": mk, "hl": hl, "zp": zp,
+            "al": al, "pk": pk, "it": it, "mk": mk, "hl": hl, "zp": zp, "sw": sw,
             "bn": run.banner_data, "fd": round(run.fade, 2), "ev": events, "st": run.stats,
             "ov": run.over, "ff": run.final.to_net() if run.final is not None else None,
             "fs": [run.floor_idx, run.loop, len(run.rooms), run.sub], "sb": run.sub}
@@ -391,6 +392,7 @@ class ClientWorld(World):
         self.markers = [[V(x, y), rad, t, cu(col)] for x, y, rad, t, col in s["mk"]]
         self.heal_lines = [[V(x, y), _Pt(tx, ty), t] for x, y, tx, ty, t in s["hl"]]
         self.zaps = [[[V(p[0], p[1]) for p in pts], t, cu(col)] for pts, t, col in s["zp"]]
+        self.swings = [[x, y, a / 100, arc, reach, t / 100] for x, y, a, arc, reach, t in s.get("sw", [])]
         ff = s.get("ff")
         if ff:
             cls_name = "CelestialEngine" if ff.get("ty") == "cel" else "AliEngine"
