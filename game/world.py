@@ -4,7 +4,6 @@ import random
 import pygame
 from .settings import VIEW, VIEW_INNER, world_size, ROOM, ROOM_OUTER, W, H, GOLD
 from .util import V, draw_text
-from .dungeon import door_rect
 from .entities import Pedestal, draw_swing
 from . import content as C
 
@@ -105,13 +104,12 @@ class World:
         return self.floor_idx >= len(C.FLOORS) - 1
 
     def depth_text(self):
-        return f"F{self.floor_idx + 1}-{self.sub + 1}"
+        return f"F{self.floor_idx + 1}"
 
     def portal_label(self):
-        if self.is_final_floor() and self.sub >= C.SUBFLOORS - 1:
+        """Where the exit's stairs lead."""
+        if self.is_final_floor():
             return "Face Ali Shalileh"
-        if self.sub < C.SUBFLOORS - 1:
-            return f"Descend to Sub {self.sub + 2} of {C.SUBFLOORS}"
         return f"Descend to {C.FLOORS[self.floor_idx + 1]['name']}"
 
     def price(self, base, player=None):
@@ -189,28 +187,47 @@ class World:
         room.bg = s
         return s
 
-    def draw_doors(self, surf, off):
-        room = self.room
-        open_ = room.cleared
-        for d, target in room.doors.items():
-            r = door_rect(d, room).move(off)
-            tr = self.rooms.get(tuple(target))
-            if tr is None:
-                continue
-            pygame.draw.rect(surf, (8, 6, 12), r)
-            frame = DOOR_COL.get(tr.kind, (70, 60, 90))
-            pygame.draw.rect(surf, frame, r, 4)
-            if not open_:
-                if r.width > r.height:
-                    for x in range(r.left + 8, r.right - 4, 14):
-                        pygame.draw.line(surf, (150, 150, 160), (x, r.top + 2), (x, r.bottom - 2), 4)
-                else:
-                    for y in range(r.top + 8, r.bottom - 4, 14):
-                        pygame.draw.line(surf, (150, 150, 160), (r.left + 2, y), (r.right - 2, y), 4)
-            elif d in room.locked:
-                self.draw_locked_door(surf, r, d)
-            if not tr.visited:
-                self.draw_reward_icon(surf, tr, r.center, d)
+    # ------------------------------------------------------------- the floor map, drawn in chunks
+    CHUNK_PX = 320  # = tilemap.CHUNK tiles
+
+    def chunk_surface(self, cx, cy):
+        """The floor art of one 320 px chunk of the map (built once, kept in a small cache)."""
+        from . import tilemap as T
+        cache = self.__dict__.setdefault("_chunks", {})
+        lv = self.level
+        if cache.get("_level") is not lv:
+            cache.clear()
+            cache["_level"] = lv
+        dirty = getattr(lv, "dirty", None)
+        if dirty:
+            for k in list(dirty):
+                cache.pop(k, None)
+            dirty.clear()
+        key = (cx, cy)
+        got = cache.get(key)
+        if got is not None:
+            return got
+        from . import roomart
+        s = roomart.chunk_bg(self, lv, cx, cy, self.CHUNK_PX)
+        cache[key] = s
+        if len(cache) > 90:  # forget the oldest
+            for k in list(cache)[1:len(cache) - 60]:
+                if k != "_level":
+                    cache.pop(k, None)
+        return s
+
+    def draw_floor(self, surf, off):
+        surf.fill((10, 8, 16), VIEW)
+        cp = self.CHUNK_PX
+        x0, y0 = int(-off[0]) // cp - 1, int(-off[1]) // cp - 1
+        x1, y1 = int(-off[0] + surf.get_width()) // cp + 1, int(-off[1] + surf.get_height()) // cp + 1
+        built = 0
+        cache = self.__dict__.get("_chunks", {})
+        for cy in range(max(0, y0), y1 + 1):
+            for cx in range(max(0, x0), x1 + 1):
+                if (cx, cy) not in cache or cache.get("_level") is not self.level:
+                    built += 1
+                surf.blit(self.chunk_surface(cx, cy), (cx * cp + off[0], cy * cp + off[1]))
 
     def draw_locked_door(self, surf, r, d):
         """A locked door: dark wooden planks, two crossed chains and a gold padlock (it glows when you have a key;
@@ -290,29 +307,6 @@ class World:
         pygame.draw.circle(surf, col, (x, y), icon_r)
         draw_text(surf, self.assets.font(24, True), ch, (x, y), (20, 20, 20), "center", shadow=False)
 
-    def prebuild_next_room(self):
-        """Build one neighbouring room's background per frame (from the 10th frame in a room), so walking through
-        a door doesn't stall the frame that has to draw the new room."""
-        f = self.final or self.final_view
-        if f is not None and f.owns_room(self.room):
-            return
-        n = self.__dict__.get("_prebuild_n", 0) + 1 if getattr(self, "_prebuild_room", None) is self.room else 0
-        self._prebuild_room, self._prebuild_n = self.room, n
-        if n < 10:
-            return
-        rooms = getattr(self, "rooms", None) or {}
-        for target in self.room.doors.values():
-            r = rooms.get(tuple(target))
-            if r is not None and r.bg is None:
-                from .settings import set_room_size
-                cur = getattr(self.room, "size", None)
-                set_room_size(getattr(r, "size", None))
-                try:
-                    self.room_bg(r)
-                finally:
-                    set_room_size(cur)
-                return
-
     def update_camera(self):
         """The camera follows your player (a teammate while you're dead) inside rooms bigger than the screen."""
         cam = self.__dict__.setdefault("cam", V())
@@ -321,9 +315,10 @@ class World:
             alive = [p for p in self.visible_players() if not getattr(p, "dead", False)]
             me = alive[0] if alive else me
         tgt = V(me.pos) if me is not None else V(ROOM.center)
-        maxx = max(0, ROOM_OUTER.right - VIEW.right)
-        maxy = max(0, ROOM_OUTER.bottom - VIEW.bottom)
-        want = V(max(0, min(maxx, tgt.x - VIEW.centerx)), max(0, min(maxy, tgt.y - VIEW.centery)))
+        minx, miny = ROOM_OUTER.left - VIEW.left, ROOM_OUTER.top - VIEW.top
+        maxx = max(minx, ROOM_OUTER.right - VIEW.right)
+        maxy = max(miny, ROOM_OUTER.bottom - VIEW.bottom)
+        want = V(max(minx, min(maxx, tgt.x - VIEW.centerx)), max(miny, min(maxy, tgt.y - VIEW.centery)))
         if getattr(self, "_cam_room", None) is not self.room:  # a new room: no swoop across it
             self._cam_room = self.room
             cam.update(want)
@@ -339,9 +334,10 @@ class World:
         cam = self.update_camera()
         off = (sx - round(cam.x), sy - round(cam.y))  # world -> screen: the shake and the camera
         self.view_off = off
-        self.prebuild_next_room()
         if f is not None:
             f.draw_arena(self, surf, off)
+        elif getattr(self, "level", None) is not None and type(self.room).__name__ == "Level":
+            self.draw_floor(surf, off)
         else:
             surf.blit(self.room_bg(self.room), off)
         if f is None and self.floor_def.get("style") == "void":
@@ -354,7 +350,6 @@ class World:
                 from .ballroomart import BallroomFX
                 self._ballfx = BallroomFX()
             self._ballfx.draw(self, surf, off)
-        self.draw_doors(surf, off)
         for h in self.hazards:
             h.draw(surf, off)
         for mk in self.markers:

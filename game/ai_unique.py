@@ -43,6 +43,17 @@ def bounce_walls(self, margin=4):
     if (self.pos.y <= ROOM.top + r + margin and self.vel.y < 0) or (self.pos.y >= ROOM.bottom - r - margin and self.vel.y > 0):
         self.vel.y *= -1
         hit = True
+    lv = getattr(self.run, "level", None)
+    if not hit and lv is not None and type(self.run.room).__name__ == "Level":  # the map's walls bounce it too
+        ahead = r + margin + 2
+        sx = 1 if self.vel.x > 0 else -1
+        sy = 1 if self.vel.y > 0 else -1
+        if self.vel.x and lv.solid_tile(lv.kind_at((self.pos.x + sx * ahead, self.pos.y))):
+            self.vel.x *= -1
+            hit = True
+        if self.vel.y and lv.solid_tile(lv.kind_at((self.pos.x, self.pos.y + sy * ahead))):
+            self.vel.y *= -1
+            hit = True
     return hit
 
 
@@ -219,7 +230,7 @@ def ai_boomerang(self, dt, run):
 def ai_ring_move(self, dt, run):
     if self.st <= 0:
         self.st = random.uniform(1.0, 2.0)
-        self.target = random_room_point(80, self.tpos(), 150, run.room.obstacles)
+        self.target = self.room_point(run, 80, self.tpos(), 150)
     self.st -= dt
     d = self.target - self.pos
     if d.length() > 10:
@@ -287,7 +298,7 @@ def ai_trader(self, dt, run):
 def ai_wanderer_move(self, dt, run):
     if self.st <= 0:
         self.st = random.uniform(0.8, 1.8)
-        self.target = random_room_point(60, None, 0, run.room.obstacles)
+        self.target = self.room_point(run, 60)
     self.st -= dt
     d = self.target - self.pos
     if d.length() > 10:
@@ -672,7 +683,7 @@ def ai_teleporter(self, dt, run):
     elif self.state == "out":
         self.alpha = int(255 * max(0.0, 1 - self.st / 0.3))
         if self.st > 0.3:
-            self.pos = random_room_point(70, self.tpos(), 220, run.room.obstacles)
+            self.pos = self.room_point(run, 70, self.tpos(), 220)
             self.state, self.st = "in", 0.0
     elif self.state == "in":
         self.alpha = int(255 * min(1.0, self.st / 0.3))
@@ -697,7 +708,7 @@ def ai_wanderer(self, dt, run):
     """Idk Bro: wanders around and fires a turning cross of bullets: every volley is rotated a bit further."""
     if self.st <= 0:
         self.st = random.uniform(0.8, 1.8)
-        self.target = random_room_point(60, None, 0, run.room.obstacles)
+        self.target = self.room_point(run, 60)
     self.st -= dt
     d = self.target - self.pos
     if d.length() > 10:

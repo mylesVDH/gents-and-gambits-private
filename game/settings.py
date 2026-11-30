@@ -49,10 +49,18 @@ def boss_room_size_for(floor_idx):
 
 
 def set_room_size(size=None):
-    """Make ROOM / ROOM_OUTER the size of the current room (None: one screen)."""
+    """Make ROOM / ROOM_OUTER a stand-alone room of this size where the screen shows it (None: one screen). Ali's arena."""
     w, h = size or BASE_ROOM
+    ROOM_OUTER.topleft = VIEW.topleft
     ROOM_OUTER.size = (int(w), int(h))
     ROOM.update(ROOM_OUTER.inflate(-2 * WALL, -2 * WALL))
+
+
+def set_room_rect(rect):
+    """Make ROOM this floor area of the map (the whole map while roaming, an arena during a locked fight); ROOM_OUTER
+    is it with a wall's width round it. In place, like set_room_size."""
+    ROOM.update(rect)
+    ROOM_OUTER.update(ROOM.inflate(2 * WALL, 2 * WALL))
 
 
 def world_size():

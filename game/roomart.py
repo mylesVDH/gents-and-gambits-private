@@ -145,3 +145,67 @@ def draw_obstacle(s, o, world):
     top = o.inflate(-6, -12).move(0, -4)
     pygame.draw.rect(s, base, top, border_radius=5)
     pygame.draw.rect(s, (160, 120, 85), top, 2, border_radius=5)
+
+
+def chunk_bg(world, lv, cx, cy, size):
+    """One square chunk of a floor map: floor checks in the floor's colours, its walls, furniture, pits, gates and
+    stairs. `size` px = tilemap.CHUNK tiles."""
+    from . import tilemap as T
+    fd = world.floor_def
+    key = floor_key(world)
+    s = pygame.Surface((size, size))
+    s.fill((12, 10, 18))
+    t = T.TILE
+    n = size // t
+    x0, y0 = cx * n, cy * n
+    rng = random.Random(cx * 7919 + cy * 104729 + world.floor_idx * 977)
+    wall = fd.get("wall", (80, 60, 60))
+    dark = tuple(max(0, c - 28) for c in wall)
+    light = tuple(min(255, c + 30) for c in wall)
+    furniture, pits = [], []
+    for ty in range(y0, y0 + n):
+        for tx in range(x0, x0 + n):
+            k = lv.get(tx, ty)
+            r = pygame.Rect((tx - x0) * t, (ty - y0) * t, t, t)
+            if k == T.VOID:
+                continue
+            if k in (T.FLOOR, T.STAIRS, T.GATE, T.PIT) or (k == T.WALL and lv.zid[ty * lv.w + tx] >= 0):
+                col = fd["floor"] if (tx // 2 + ty // 2) % 2 else fd["floor2"]
+                v = rng.randint(-4, 4)
+                pygame.draw.rect(s, tuple(max(0, min(255, c + v)) for c in col), r)
+            if k == T.WALL:
+                if lv.zid[ty * lv.w + tx] >= 0:
+                    furniture.append(r)
+                    continue
+                if key == "void":
+                    pygame.draw.rect(s, (6, 2, 12), r)
+                    if lv.get(tx, ty + 1) == T.FLOOR or lv.get(tx, ty - 1) == T.FLOOR or \
+                            lv.get(tx + 1, ty) == T.FLOOR or lv.get(tx - 1, ty) == T.FLOOR:
+                        pygame.draw.rect(s, (255, 90, 200), r, 2)
+                    continue
+                pygame.draw.rect(s, (64, 30, 18) if key == "ballroom" else wall, r)
+                for y in range(r.y, r.bottom, 20):
+                    off = 0 if (y // 20) % 2 else 20
+                    for x in range(r.x - 40 + off, r.right, 40):
+                        pygame.draw.rect(s, dark, pygame.Rect(x, y, 40, 20).clip(r), 1)
+                if lv.get(tx, ty + 1) == T.FLOOR:  # the face toward the room below: a lit edge and a shadow
+                    pygame.draw.line(s, light, (r.x, r.bottom - 2), (r.right - 1, r.bottom - 2), 3)
+            elif k == T.PIT:
+                pits.append(r)
+            elif k == T.GATE:
+                pygame.draw.rect(s, (30, 26, 34), r)
+                for i in range(4, t, 10):
+                    pygame.draw.line(s, (150, 150, 160), (r.x + i, r.y + 2), (r.x + i, r.bottom - 2), 4)
+                pygame.draw.rect(s, (200, 60, 60), r, 2)
+            elif k == T.STAIRS:
+                pygame.draw.rect(s, (40, 34, 50), r)
+                for i in range(0, t, 8):
+                    pygame.draw.line(s, (120, 110, 140), (r.x, r.y + i), (r.right, r.y + i), 2)
+    for r in pits:
+        rim, edge, hole = PIT_STYLE.get(key, PIT_STYLE["classroom"])
+        pygame.draw.rect(s, edge, r)
+        pygame.draw.rect(s, hole, r.inflate(-10, -10), border_radius=4)
+        pygame.draw.rect(s, rim, r, 2)
+    for r in furniture:
+        draw_obstacle(s, r.inflate(-2, -2), world)
+    return s

@@ -138,7 +138,13 @@ class Bullet:
                     self.vel.y *= -1
                     self.pos.y = max(ROOM.top + r, min(ROOM.bottom - r, self.pos.y))
         if not hit_wall and not self.ghost:
-            for o in run.room.obstacles:
+            lv = getattr(run, "level", None)
+            if lv is not None and type(run.room).__name__ == "Level":  # the map: one tile lookup per step
+                tile = lv.solid_tile(lv.kind_at(self.pos), walker=False)
+                near = lv.solids_near(pygame.Rect(int(self.pos.x) - 2, int(self.pos.y) - 2, 4, 4), False) if tile else ()
+            else:
+                near = run.room.obstacles
+            for o in near:
                 if o.collidepoint(self.pos):
                     hit_wall = True
                     if self.bounce > 0:

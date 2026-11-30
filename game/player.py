@@ -324,7 +324,9 @@ class Player:
         """Move up to `dist` px along `direction`, stopping before walls, obstacles, pits, solid interactables and the room edge (used by
         the homing lunge and Blink Strike). Returns the start and end points of the move."""
         start = V(self.pos)
-        solids = run.room.obstacles + getattr(run.room, "pits", [])
+        r = int(dist + self.radius + 60)
+        box = pygame.Rect(int(self.pos.x) - r, int(self.pos.y) - r, 2 * r, 2 * r)
+        solids = run.solids(box) if hasattr(run, "solids") else run.room.obstacles + getattr(run.room, "pits", [])
         walked = 0.0
         while walked < dist:
             nxt = V(self.pos) + direction * min(8.0, dist - walked)
@@ -589,7 +591,8 @@ class Player:
 
     def move(self, dt, run):
         self.pos += self.vel * dt
-        for o in run.room.obstacles + getattr(run.room, "pits", []):
+        near = pygame.Rect(int(self.pos.x) - 80, int(self.pos.y) - 80, 160, 160)
+        for o in run.solids(near) if hasattr(run, "solids") else run.room.obstacles + getattr(run.room, "pits", []):
             circle_rect_resolve(self.pos, self.radius, o)
         for it in run.room.interactables:
             if it.solid and it.alive:
@@ -829,11 +832,13 @@ class Player:
             if d.length() > 320:
                 d.scale_to_length(320)
             start = V(self.pos)
+            near = pygame.Rect(int(start.x) - 400, int(start.y) - 400, 800, 800)
+            solids = run.solids(near) if hasattr(run, "solids") else run.room.obstacles + getattr(run.room, "pits", [])
             for k in range(10, -1, -1):
                 to = start + d * (k / 10)
                 to.x = max(_R.left + self.radius, min(_R.right - self.radius, to.x))
                 to.y = max(_R.top + self.radius, min(_R.bottom - self.radius, to.y))
-                if not any(o.collidepoint(to) for o in run.room.obstacles + getattr(run.room, "pits", [])):
+                if not any(o.collidepoint(to) for o in solids):
                     break
             run.fx.burst(self.pos, (180, 230, 255), 14, 200)
             self.pos = to

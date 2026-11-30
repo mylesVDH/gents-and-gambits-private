@@ -2,6 +2,7 @@ import math
 import random
 import pygame
 from .settings import ROOM
+_ROOM = ROOM
 
 V = pygame.Vector2
 
@@ -65,7 +66,9 @@ def point_seg_dist(p, a, b):
     return (p - (a + ab * t)).length()
 
 
-def random_room_point(margin=60, avoid=None, avoid_dist=0, obstacles=(), tries=40):
+def random_room_point(margin=60, avoid=None, avoid_dist=0, obstacles=(), tries=40, rect=None):
+    """A random point `margin` px inside `rect` (default ROOM) that is clear of the obstacles."""
+    ROOM = rect if rect is not None else _ROOM
     for _ in range(tries):
         p = V(random.uniform(ROOM.left + margin, ROOM.right - margin),
               random.uniform(ROOM.top + margin, ROOM.bottom - margin))

@@ -2,13 +2,14 @@
 import math
 import random
 import pygame
-from .settings import ROOM, GOLD, RARITY_COL, BOON_RARITY
+from .settings import ROOM, GOLD, RARITY_COL, BOON_RARITY, set_room_rect
 from .util import V, vec_from_angle, roll, random_room_point
-from .entities import (Bullet, Pickup, Hazard, Pedestal, Chest, Shrine, Portal, Shopkeeper, BoonOrb, Altar, Fountain,
+from .entities import (Bullet, Pickup, Hazard, Pedestal, Chest, Shrine, Shopkeeper, BoonOrb, Altar, Fountain,
                        random_item, roll_rarity)
 from .enemies import Enemy, Boss
 from .player import Player, Weapon, REVIVE_TIME, SCRAP_MAX
-from .dungeon import generate_floor, OPP, door_pos, door_rect
+from .mapgen import generate_level
+from .tilemap import Level, ArenaRoom
 from .fx import FX
 from .world import World
 from . import content as C
@@ -87,25 +88,25 @@ class Run(World):
         if self.multiplayer:
             self.emit("coop", None, players=len(self.players))
         self.floor_idx = int(self.options.get("start_floor", 0))
-        self.sub = int(self.options.get("start_sub", 0))
+        self.level = None        # the floor's TileMap
+        self.arena = None        # the zone whose fight is locked in (boss, pylon, challenge, the dealer's shrine)
+        self.boss_keys = 0       # Boss Keys the team holds on this floor (3 open the exit)
+        self.bosses_beaten = 0   # bosses beaten on this floor
         test = self.options.get("enemy_test")
         if test:  # enemy tester: that enemy's floor, so it looks and scales right
             from .void_enemies import EVENTS
             self.floor_idx = next((i for i, f in enumerate(C.FLOORS)
                                    if test in f["enemies"] or (test in EVENTS and f.get("style") == "void")), 0)
-        self.boss_order = []
         boss = self.options.get("boss")
-        if boss == "celestial":
+        if boss in ("celestial", "pylon"):
             self.floor_idx = next(i for i, f in enumerate(C.FLOORS) if f.get("style") == "void")
-            self.sub = C.SUBFLOORS - 1
-            self.forced_boss = "celestial"
+            self.forced_boss = boss
         elif boss:
             self.floor_idx = next((i for i, f in enumerate(C.FLOORS) if boss in f["bosses"]), self.floor_idx)
             self.forced_boss = boss
         self.final_beaten = False
         if boss == "ali_final":
             self.floor_idx = len(C.FLOORS) - 1
-            self.sub = C.SUBFLOORS - 1
             self.forced_boss = None
             boss = None
             self.start_floor()
@@ -114,21 +115,25 @@ class Run(World):
         self.start_floor()
         if test:
             self.room.interactables = []
-            self.room.doors = {}  # a sealed test room: just you and the chosen enemy
             self.banner("ENEMY TEST", C.ENEMIES[test]["name"] if test in C.ENEMIES else test.title())
-        if boss:
-            br = next(r for r in self.rooms.values() if r.kind == "boss")
+        if boss:  # the boss tester: straight into the locked arena
+            bz = next(z for z in self.level.zones if z.kind in ("boss", "pylon"))
             self.banner_data = None
-            self.enter_room(br, "N")
+            self.place_players(bz.center + V(0, bz.rect.height * 0.3))
+            self.enter_arena(bz)
 
     # ============================================================ helpers
     def next_id(self):
         self._next_id += 1
         return self._next_id
 
+    def stage(self):
+        """Depth in steps of the old subfloors: 3 a floor, one more for each of the first two bosses beaten on it."""
+        return self.floor_idx * C.SUBFLOORS + min(C.SUBFLOORS - 1, self.bosses_beaten)
+
     @property
     def coef(self):
-        """Difficulty grows with depth (floor + subfloor), not with time."""
+        """Difficulty grows with depth (floor + bosses beaten on it), not with time."""
         return 1 + self.stage() * 0.18 * self.diff_mult + self.loop * 1.6
 
     def harder(self, key):
@@ -205,53 +210,52 @@ class Run(World):
 
     # ================================================================ floors
     def start_floor(self):
-        self.subfloor_started = self.time
+        """A new floor: its map (the same for everyone on a daily seed), the start room, the quest board."""
+        self.floor_started = self.time
+        self.boss_clock = self.time  # Speedrunner: reach a new boss room within N s of this
         self.boss_room_reached = False
-        # bigger floors: about 1.6x the rooms they used to have
-        n_rooms = max(9, self.floor_def["rooms"]) + self.sub + self.loop + max(0, len(self.players) - 2) // 2
-        from .settings import room_size_for, boss_room_size_for, BASE_ROOM
-        size = room_size_for(self.floor_idx)
-        # boss arenas are bigger than the floor's rooms; The Celestial's arena (and the Void's pylon rooms) keep one
-        # screen: her fight is laid out for it
-        boss_size = BASE_ROOM if self.floor_def.get("style") == "void" else boss_room_size_for(self.floor_idx)
+        self.boss_keys = 0
+        self.bosses_beaten = 0
+        self.arena = None
         seed = self.options.get("seed")
-        if seed is not None:  # the daily run: this floor is the same for everyone, however the run went so far
-            keep = random.getstate()
-            random.seed(f"{seed}:{self.loop}:{self.floor_idx}:{self.sub}")
-        self.rooms = generate_floor(n_rooms, self.floor_idx, size, boss_size, treasure=self.sub != 1)
-        if self.sub == 0 or not self.boss_order:
-            pool = list(self.floor_def["bosses"])
-            random.shuffle(pool)
-            self.boss_order = pool
-        for r in self.rooms.values():
-            r.group_claims = {}
-        if seed is not None:
-            random.setstate(keep)
-        self.room = self.rooms[(0, 0)]
-        from .settings import set_room_size
-        set_room_size(self.room.size)
+        rng = random.Random(f"{seed}:{self.loop}:{self.floor_idx}") if seed is not None else random.Random(random.random())
+        test = self.forced_boss
+        self.level = generate_level(self.floor_idx, self.floor_def, self.loop, len(self.players), rng, test_boss=test)
+        self.rooms = {}
+        self.room = Level(self)
+        self.main_room = self.room
+        self._flow = None
+        set_room_rect(self.level.rect)
+        self.clear_transients()
         for p in self.players:
+            p.room = None
+            p.zone = None
             p.blanks = max(p.blanks, p.blanks_per_floor)
             if p.downed:
                 p.downed = False
                 p.hp = p.max_hp * 0.5
                 p.inv = 2.0
-        self.place_players(V(ROOM.centerx, ROOM.centery + 120))
-        self.enter_room(self.room, None)
-        sub = f"Floor {self.floor_idx + 1}  -  Sub {self.sub + 1} of {C.SUBFLOORS}" + \
-            (f"  -  Loop {self.loop}" if self.loop else "")
+        self.place_players(self.level.spawn_point)
+        if not test and not self.options.get("enemy_test"):
+            for z in self.level.zones:
+                if z.kind == "combat":
+                    self.spawn_room(z)
+        sub = f"Floor {self.floor_idx + 1}  -  Boss Keys 0/3" + (f"  -  Loop {self.loop}" if self.loop else "")
         self.banner(self.floor_def["name"].upper(), sub)
         self.emit("floor", None, floor=self.floor_idx)
-        if self.floor_idx == 0 and self.sub == 0:  # every loop: the first room has the quest board
-            self.place_board(self.room, V(ROOM.centerx - 230, ROOM.centery - 30))
+        for p in self.players:
+            self.enter_zone(p, self.level.zone_at(p.pos))
+        if not test:  # every floor: the start room has the quest board
+            self.place_board(self.room, self.level.board_point)
 
     def place_board(self, room, want, claim_only=False):
-        """The quest board near `want`: on open floor and more than 90 px from everything else the room holds."""
-        keep = [i.pos for i in room.interactables]
-        obs = self.room.blockers() if room is self.room else room.blockers()
-        area = ROOM.inflate(-160, -160)
+        """The quest board near `want`: on open floor and more than 90 px from everything else around it."""
+        keep = [i.pos for i in self.room.interactables if i.pos.distance_to(want) < 600]
+        lv = self.level
+        z = lv.zone_at(want) if lv is not None else None
+        area = (z.rect if z is not None else pygame.Rect(int(want.x) - 300, int(want.y) - 300, 600, 600)).inflate(-160, -160)
         grid = [V(x, y) for x in range(area.left, area.right + 1, 40) for y in range(area.top, area.bottom + 1, 40)]
-        grid = [g for g in grid if not any(o.inflate(120, 120).collidepoint(g) for o in obs)]
+        grid = [g for g in grid if lv.spot_free(g, 60)]
         spot = None
         for gap in (110, 90):  # prefer a roomy gap, never less than 90 px
             ok = [g for g in grid if all(g.distance_to(k) > gap for k in keep)]
@@ -260,8 +264,6 @@ class Run(World):
                 break
         if spot is None:  # no clear floor at all: the farthest point from everything
             spot = max(grid or [self.free_spot(want)], key=lambda g: min([g.distance_to(k) for k in keep] or [999]))
-        if not claim_only and room.kind == "boss":  # the last boss' board: a Clean Sweep / Rush Hour settles here
-            self.quest_event("subfloor_end", all_cleared=all(r.cleared for r in self.rooms.values()))
         return self.quests.spawn_board(room, spot, claim_only)
 
     def place_players(self, center, axis=V(1, 0)):
@@ -277,17 +279,16 @@ class Run(World):
     def start_final(self):
         """The final encounter in The Ball Room: Ali Shalileh, owner of ALLES. The ballroom turns into his arena."""
         from .finalboss import AliEngine
-        from .dungeon import Room
         self.clear_transients()
         self.banner_data = None
         self.fade = 0.6
-        arena = Room(99, 99, "final")  # Ali's arena keeps one screen
+        arena = ArenaRoom("final")  # Ali's arena keeps one screen, off the map
         from .settings import set_room_size
         set_room_size(arena.size)
         self.main_room = arena
+        self.arena = None
         for p in self.players:
             p.room = None
-        self._split = False
         arena.cleared = False
         arena.started = True
         arena.visited = True
@@ -315,22 +316,19 @@ class Run(World):
         else:
             self.over = "dead"
 
-    def stage(self):
-        return self.floor_idx * C.SUBFLOORS + self.sub
+    def all_rooms_cleared(self):
+        return all(z.cleared for z in self.level.zones if z.kind == "combat") if self.level is not None else True
 
     def next_floor(self):
-        self.quest_event("subfloor_end", all_cleared=all(r.cleared for r in self.rooms.values()))
-        if self.is_final_floor() and self.sub >= C.SUBFLOORS - 1:
+        """Everyone stood on the exit's stairs: the next floor (on the last floor: Ali's final encounter)."""
+        self.quest_event("floor_end", all_cleared=self.all_rooms_cleared())
+        if self.is_final_floor():
             if not self.final_beaten and not self.options.get("skip_final"):
                 self.start_final()
             else:
                 self.over = "victory"
             return
-        if self.sub < C.SUBFLOORS - 1:
-            self.sub += 1
-        else:
-            self.sub = 0
-            self.floor_idx += 1
+        self.floor_idx += 1
         for p in self.players:
             p.essence += 5
             p.heal(p.max_hp * 0.25, self)
@@ -363,7 +361,6 @@ class Run(World):
         self.loop += 1
         self.quests.on_loop()
         self.floor_idx = 0
-        self.sub = 0
         self.fade = 0.6
         self.emit("loop", None)
         self.log.reset()
@@ -383,135 +380,119 @@ class Run(World):
         self.timers = []
         self.fx.clear()
 
-    # ---------------------------------------------------------------- co-op: splitting up between rooms
-    def here(self, p):
-        if not getattr(self, "_split", False):
-            return True
-        return self.room_of(p) is self.room
-
+    # ---------------------------------------------------------------- the map: zones, arenas, walls
     def room_of(self, p):
-        return p.room or getattr(self, "main_room", None) or self.room
+        return self.room
 
-    def regroup(self, room=None):
-        """Everyone together again (in `room`, default the group's room)."""
-        room = room or self.room
-        if room is not self.room:
-            self.room = room
-            from .settings import set_room_size
-            set_room_size(getattr(room, "size", None))
-            self.clear_transients()
-        self.main_room = room
-        for p in self.players:
-            p.room = None
-        self._split = False
+    def solids(self, rect, walker=True):
+        """Solid rects round `rect`: the map's wall / gate (and for walkers pit) tiles, or the off-map arena's."""
+        if self.level is None or isinstance(self.room, ArenaRoom):
+            r = self.room
+            return list(r.obstacles) + (list(getattr(r, "pits", [])) if walker else [])
+        return self.level.solids_near(rect, walker)
 
-    def update_split(self):
-        rooms = {id(self.room_of(p)) for p in self.players if p.alive}
-        self._split = len(rooms) > 1
-        if not self._split:
-            only = next((self.room_of(p) for p in self.players if p.alive), self.room)
-            self.regroup(only)
+    def area_rect(self, pos):
+        """Where something at pos lives: the locked arena, else its zone (a hall counts), else a box round it."""
+        if self.arena is not None or self.level is None:
+            return ROOM
+        z = self.level.zone_at(pos)
+        if z is not None:
+            return z.rect
+        return pygame.Rect(int(pos[0]) - 300, int(pos[1]) - 300, 600, 600)
 
-    class _InRoom:
-        def __init__(self, run, room):
-            self.run, self.room = run, room
-
-        def __enter__(self):
-            run = self.run
-            self.old = run.room
-            if self.room is not self.old:
-                from .settings import set_room_size
-                run.room = self.room
-                set_room_size(getattr(self.room, "size", None))
-                run.fx.muted = True
-
-        def __exit__(self, *a):
-            run = self.run
-            if self.room is not self.old:
-                from .settings import set_room_size
-                run.room = self.old
-                set_room_size(getattr(self.old, "size", None))
-                run.fx.muted = False
-
-    def in_room(self, room):
-        """Simulate one player's room for a moment (their walls, pickups, shops), then back to the group's."""
-        return Run._InRoom(self, room)
-
-    def move_alone(self, p, from_room, d, target):
-        """Co-op: one player walks into a calm room by themselves."""
-        if p.pid == self.local_pid and p.alive:
-            # the room the host sees follows the host; the others stay where they are
-            for q in self.players:
-                if q is not p and q.room is None:
-                    q.room = from_room
-            p.room = None
-            self.room = self.main_room = target
-            from .settings import set_room_size
-            set_room_size(getattr(target, "size", None))
-            self.clear_transients()
-            self.fade = 0.25
-        else:
-            p.room = None if target is self.main_room else target
-        with self.in_room(target):
-            entry = OPP[d]
-            p.pos, p.vel, p.dash_t = V(door_pos(entry, target)), V(), 0
-            if not target.visited:
-                target.visited = True
-                if not hasattr(target, "group_claims"):
-                    target.group_claims = {}
-                self.populate(target)
-        self.sound.play("door", 0.2)
-        self.update_split()
-
-    def enter_room(self, room, came_from):
+    def enter_arena(self, zone):
+        """Lock the team into a fight zone: its gate shuts and ROOM becomes the arena (boss code uses ROOM)."""
+        self.arena = zone
+        if zone.gates:
+            self.level.set_gate(zone, False)
+        set_room_rect(zone.rect)
+        zone.visited = zone.seen = True
         self.clear_transients()
-        self.room = room
-        self.main_room = room  # everyone comes along
-        for p in self.players:
-            p.room = None
-        self._split = False
-        from .settings import set_room_size
-        set_room_size(getattr(room, "size", None))
-        if not hasattr(room, "group_claims"):
-            room.group_claims = {}
-        first = not room.visited
-        room.visited = True
-        self.log.room_enter(room)
-        for p in self.players:
-            if p.items.get("umbrella"):  # the Umbrella opens again in every room
-                p.umbrella = 2 if p.has_syn("rainy_day") else 1
-            if p.items.get("qunbreak") and room.kind == "boss":  # Unbreakable: a hit shield in every boss fight
-                p.hit_shield = max(p.hit_shield, 1)
-            if first and p.items.get("thermos") and p.alive:
-                p.heal((6 if p.has_syn("packed_lunch") else 3) * p.stacks["thermos"], self)
-        if came_from is not None:
-            d = OPP[came_from]
-            self.place_players(V(door_pos(d, room)), V(1, 0) if d in "NS" else V(0, 1))
-        if first:
-            self.populate(room)
-        if not room.cleared and not room.started:
-            room.started = True
-            if room.kind == "boss":
-                self.start_boss()
-            elif room.kind == "challenge":
-                self.start_trickle(room, 3 + (1 if self.floor_idx >= 3 else 0) + (1 if self.loop else 0))
+        for p in self.players:  # spectators and stragglers are brought in
+            if not zone.rect.inflate(-40, -40).collidepoint(p.pos):
+                p.pos = self.level.free_point(zone.rect.inflate(-80, -80), 30, rng=random)
+                p.vel = V()
+        for e in self.enemies:  # what wandered in from outside is put back to sleep at home
+            if not e.boss:
+                e.dead = True
+        self.enemies = [e for e in self.enemies if not e.dead]
+        if not zone.cleared and not zone.started:
+            zone.started = True
+            if zone.kind in ("boss", "pylon"):
+                self.start_boss(zone)
+            elif zone.kind == "challenge":
+                self.start_trickle(self.room, 3 + (1 if self.floor_idx >= 3 else 0) + (1 if self.loop else 0))
                 self.sound.play("door")
                 self.toast("CHALLENGE: elites keep coming. Survive them for a rare reward.", (255, 140, 80))
-            else:
-                f = self.floor_idx
-                # waves per room: F1 1-2, F2-F3 2, from F4 2-3
-                self.start_trickle(room, random.choice([[1, 2], [2], [2], [2, 3]][min(3, f)]) + (1 if self.loop else 0))
-                self.sound.play("door")
 
-    def populate(self, room):
+    def leave_arena(self):
+        """The fight is over: the gate opens and the map is the room again."""
+        zone = self.arena
+        self.arena = None
+        if zone is not None and zone.gates:
+            self.level.set_gate(zone, True)
+        if self.level is not None:
+            set_room_rect(self.level.rect)
+        self.room.trickle = 0
+        self.room.waves_left = 0
+
+    def enter_zone(self, p, zone):
+        """A player walked into a zone: specials are set up on the first visit; Thermos / Umbrella fire on a new room."""
+        p.zone = zone
+        if zone is None:
+            return
+        zone.seen = True
+        if zone.kind == "hall":
+            return
+        first = not zone.visited
+        zone.visited = True
+        if first:
+            self.log.room_enter(zone)
+            self.populate(zone)
+            if p.alive:
+                for q in self.players:
+                    if q.alive and q.items.get("thermos") and q.pos.distance_to(p.pos) < 900:
+                        q.heal((6 if q.has_syn("packed_lunch") else 3) * q.stacks["thermos"], self)
+        if p.items.get("umbrella") and first:  # the Umbrella opens again in every new room
+            p.umbrella = 2 if p.has_syn("rainy_day") else 1
+
+    def update_zones(self):
+        """Who is in which zone now."""
+        if self.level is None or isinstance(self.room, ArenaRoom):
+            return
+        for p in self.players:
+            if p.dead:
+                continue
+            z = self.level.zone_at(p.pos)
+            if z is not None and z is not getattr(p, "zone", None):
+                self.enter_zone(p, z)
+
+    class _AsRoom:
+        """ROOM set to a zone for a moment (code that lays things out in 'the room': shops, altars, rewards)."""
+        def __init__(self, rect):
+            self.rect = rect
+
+        def __enter__(self):
+            self.old = ROOM.copy()
+            set_room_rect(self.rect)
+
+        def __exit__(self, *a):
+            set_room_rect(self.old)
+
+    def populate(self, zone):
+        """A special room's things, laid out in the zone (on the first visit)."""
+        with Run._AsRoom(zone.rect):
+            self._populate(zone.kind, self.room)
+
+    def _populate(self, kind, room):
         c = V(ROOM.center)
         n = len(self.players)
-        if room.kind == "treasure":  # items come from levels now: a study guide, half a level for everyone
+        if kind == "treasure":  # items come from levels now: a study guide, half a level for everyone
             room.pickups.append(self.make_pickup(c, "xp", C.XP_SHARE["treasure"]))
             for _ in range(4 + self.floor_idx):
                 room.pickups.append(self.make_pickup(c + V(0, 60), "coin", 5))
             self.toast("A study guide: XP for everyone.", (120, 230, 255))
-        elif room.kind == "shop":
+        elif kind == "shop":
             room.interactables.append(Shopkeeper(V(ROOM.centerx, ROOM.top + 90)))
             goods = []
             rar = roll_rarity(self, 0.15)
@@ -541,14 +522,14 @@ class Run(World):
                 ped = Pedestal(V(x, ROOM.centery + 90), kind, ident, price=price)
                 ped.free = free
                 room.interactables.append(ped)
-        elif room.kind == "shrine":
+        elif kind == "shrine":
             room.interactables.append(Shrine(c))
-        elif room.kind == "sacrifice":
+        elif kind == "sacrifice":
             room.interactables.append(Altar(c))
             self.toast("An altar. It wants blood.", (255, 90, 90))
-        elif room.kind == "fountain":
+        elif kind == "fountain":
             room.interactables.append(Fountain(c))
-        elif room.kind == "armory":
+        elif kind == "armory":
             owned = {w.id for p in self.players for w in p.weapons}
             pool = []
             while len(pool) < max(2, n + 1):  # different guns, the Golden Gun rarely
@@ -559,6 +540,10 @@ class Run(World):
                 room.interactables.append(Pedestal(c + V(dx, -30), "weapon", pool[i % len(pool)], group="armory"))
             room.interactables.append(Pedestal(c + V(0, 120), "ammo", None))
             self.toast("The armory: one weapon each.", (140, 190, 255))
+
+    def spawn_room(self, zone):
+        """A combat room's enemies, placed when the floor is made (filled in with the patrols)."""
+        return []
 
     def wave_budget(self):
         b = (5 + self.floor_idx * 3 + self.coef * 2.6) * random.uniform(0.85, 1.15) * self.harder("budget")
@@ -622,33 +607,21 @@ class Run(World):
                 elite = random.choice(list(C.ELITES))
                 cost *= ecost
             budget -= cost
-            pos = random_room_point(70, self.target_pos(), 280, room.blockers())
+            if self.level is not None and not isinstance(room, ArenaRoom):
+                pos = self.level.free_point(ROOM.inflate(-70, -70), 30, self.target_pos(), 280)
+            else:
+                pos = random_room_point(70, self.target_pos(), 280, room.blockers())
             self.enemies.append(Enemy(self, eid, pos, elite))
             n += 1
         return start_budget - budget
 
-    def stage_boss(self):
-        if self.floor_def.get("style") == "void":
-            # The Celestial is The Void's only real boss; subfloors 1-2 end in a pylon survival room
-            return "celestial" if self.sub >= C.SUBFLOORS - 1 else "pylon"
-        if self.floor_def.get("style") == "vault":
-            if self.sub >= C.SUBFLOORS - 1:
-                return "golden"
-            return random.choice(C.VAULT_GUARDS)
-        if self.floor_def.get("style") == "ballroom" and self.sub >= C.SUBFLOORS - 1:
-            return "ali_final"  # the boss door of the last subfloor opens onto the final encounter
-        order = self.boss_order or list(self.floor_def["bosses"])
-        return order[self.sub % len(order)]
-
-    def start_boss(self):
-        self.quest_event("boss_room", sub_time=self.time - self.subfloor_started)
+    def start_boss(self, zone):
+        """The team is locked in with the zone's boss (a pylon room: the pylon)."""
+        self.quest_event("boss_room", sub_time=self.time - self.boss_clock)
         self.boss_room_reached = True
-        bid = self.forced_boss or self.stage_boss()
+        bid = zone.boss or self.forced_boss
         self.forced_boss = None
         self.last_boss = bid
-        if bid == "ali_final":
-            self.start_final()
-            return
         if bid == "pylon":
             from .celestial import Pylon
             self.pylon_event = dict(pylon=Pylon(V(ROOM.center), surv=1), t=0.0, next_wave=1.5)
@@ -762,8 +735,9 @@ class Run(World):
                 if isinstance(it, Pedestal) and it.group != "deal":
                     it.price = 0
             self.toast("Everything is free now.", GOLD)
+            self.leave_arena()
             return
-        if room.kind == "boss":
+        if room.kind in ("boss", "pylon"):
             self.stats["bosses"] += 1
             self.give_level_share(C.XP_SHARE["boss"])
             for p in self.players:
@@ -776,30 +750,22 @@ class Run(World):
             if getattr(self, "last_boss", "") == "celestial":
                 pool = ["blossom"]
             pylon_room = getattr(self, "last_boss", "") == "pylon"
-            floor_end = self.sub >= C.SUBFLOORS - 1
-            for i in range(n if floor_end else 0):  # pylon room: rewards to the sides, the pylon owns the middle
-                x = (i - (n - 1) / 2) * 100 + (-340 if pylon_room else -60)
-                room.interactables.append(Pedestal(c + V(x, 60 if pylon_room else -90), "item", pool[i % len(pool)],
-                                                   group="boss"))
-            room.interactables.append(Portal(c + V(0, 200 if pylon_room else 130)))
-            style = self.floor_def.get("style")
-            if floor_end and not pylon_room and style != "ballroom":
-                self.place_board(room, c + V(-300, 60))
-            elif style == "ballroom" and self.sub == C.SUBFLOORS - 2:  # claim-only: Ali's door is the next boss
-                self.place_board(room, c + V(-300, 60), claim_only=True)
+            self.boss_rewards(c, pool, pylon_room)
             for _ in range(n):
                 room.pickups.append(self.make_pickup(c + V(0, 140 if pylon_room else 20), "heart"))
             self.toast("The pylon is awake." if pylon_room else "Boss defeated!", GOLD)
+            self.leave_arena()
             return
         if getattr(room, "pylon", False):
             from .celestial import Pylon
-            room.interactables.append(Pylon(random_room_point(120, c, 200, room.obstacles)))
+            room.interactables.append(Pylon(self.free_spot(c + V(0, 200), 60)))
             room.pylon = False
         if room.kind == "challenge":  # a big chunk of XP and coins (items come from levels now)
             room.pickups.append(self.make_pickup(c, "xp", C.XP_SHARE["challenge"]))
             for _ in range(6 + self.floor_idx * 2):
                 room.pickups.append(self.make_pickup(c + V(0, 90), "coin", 5))
             self.toast("Challenge complete! XP for everyone.", GOLD)
+            self.leave_arena()
             return
         r = room.reward
         if r == "gold":
@@ -820,38 +786,50 @@ class Run(World):
         elif r == "blank":
             room.pickups.append(self.make_pickup(c, "blank"))
         if random.random() < 0.04:  # a locked chest now and then (bought chests are gone: they held items)
-            room.interactables.append(Chest(random_room_point(90, c, 150, room.obstacles), "small", cost_key=1))
+            room.interactables.append(Chest(self.free_spot(c + V(150, 0), 50), "small", cost_key=1))
+
+    def boss_rewards(self, c, pool, pylon_room):
+        """Boss items for the team (filled in with the Boss Keys)."""
 
     def flow_dir(self, pos):
-        """Around-the-walls direction toward the nearest player (a distance field rebuilt ~3x a second)."""
-        room = self.room
-        if not room.blockers():
+        """Around-the-walls direction toward the nearest player (a flow field round the players, ~3x a second)."""
+        if self.level is None or isinstance(self.room, ArenaRoom):
             return None
-        if getattr(self, "_flow_room", None) is not room or self.time - getattr(self, "_flow_at", -9.0) > 0.3:
-            from .dungeon import DistanceField
-            goals = [p.pos for p in self.alive_players()] or [V(ROOM.center)]
-            self._flow = DistanceField(room.blockers(), goals)
-            self._flow_room, self._flow_at = room, self.time
+        if self._flow is None or self.time - getattr(self, "_flow_at", -9.0) > 0.3:
+            ps = [p.pos for p in self.alive_players()]
+            if not ps:
+                return None
+            box = pygame.Rect(int(ps[0].x), int(ps[0].y), 1, 1)
+            for q in ps[1:]:
+                box.union_ip(pygame.Rect(int(q.x), int(q.y), 1, 1))
+            self._flow = self.level.flow(ps, box.inflate(2400, 1600))
+            self._flow_at = self.time
         return self._flow.dir(pos)
 
     def free_spot(self, near, clear=60):
-        """`near`, or the closest point to it that is clear of the room's walls / obstacles."""
-        obs = self.room.blockers()
-        if not any(o.inflate(clear * 2, clear * 2).collidepoint(near) for o in obs):
-            return V(near)
+        """`near`, or the closest point to it that is clear of walls, pits and the edge."""
+        if self.level is None or isinstance(self.room, ArenaRoom):
+            obs = self.room.blockers()
+
+            def ok(p):
+                return ROOM.inflate(-120, -120).collidepoint(p) and \
+                    not any(o.inflate(clear * 2, clear * 2).collidepoint(p) for o in obs)
+            if not any(o.inflate(clear * 2, clear * 2).collidepoint(near) for o in obs):
+                return V(near)
+        else:
+            lv = self.level
+            area = ROOM.inflate(-2 * min(clear, 60), -2 * min(clear, 60))
+
+            def ok(p):
+                return area.collidepoint(p) and lv.spot_free(p, clear)
+            if ok(near):
+                return V(near)
         for rad in range(40, 420, 30):
             for k in range(16):
                 p = V(near) + V(rad, 0).rotate(k * 22.5)
-                if ROOM.inflate(-120, -120).collidepoint(p) and \
-                        not any(o.inflate(clear * 2, clear * 2).collidepoint(p) for o in obs):
+                if ok(p):
                     return p
         return V(near)
-
-    def change_room(self, d):
-        target = self.rooms[self.room.doors[d]]
-        self.fade = 0.25
-        self.sound.play("door", 0.2)
-        self.enter_room(target, d)
 
     # ============================================================ messaging
     def toast(self, text, color=(255, 255, 255), player=None):
@@ -915,12 +893,12 @@ class Run(World):
         self.sound.play("item", pos=p.pos)
 
     def drop_spot(self, pos):
-        c = V(ROOM.center)
+        c = V(self.area_rect(pos).center)
         d = c - pos
         spot = pos + (d.normalize() * 80 if d.length() > 1 else V(0, 80))
         spot.x = max(ROOM.left + 90, min(ROOM.right - 90, spot.x))
         spot.y = max(ROOM.top + 90, min(ROOM.bottom - 90, spot.y))
-        return spot
+        return self.free_spot(spot, 30)
 
     def give_weapon(self, wid, pos, player):
         p = player
@@ -1551,14 +1529,8 @@ class Run(World):
                 self.timers.append(t)
 
         for p in self.players:
-            inp = inputs.get(p.pid, EMPTY_INPUT)
-            room = self.room_of(p)
-            if room is self.room:
-                p.update(dt, self, inp)
-            else:  # alone in a calm room: walk, dash, use things; no shooting or abilities there
-                inp = dict(inp, fire=False, pressed=set(inp.get("pressed", ())) - {"special", "active", "blank"})
-                with self.in_room(room):
-                    p.update(dt, self, inp)
+            p.update(dt, self, inputs.get(p.pid, EMPTY_INPUT))
+        self.update_zones()
         from .void_enemies import operator_update, scrapmaw_update, enemy_test_update
         runlog.SOURCE = "Operator"
         operator_update(self, dt, inputs)
@@ -1583,28 +1555,22 @@ class Run(World):
         for p in [q for q in self.players if not q.dead and not q.downed]:
             if p.boon_choice:
                 continue
-            with self.in_room(self.room_of(p)):
-                pressed = inputs.get(p.pid, EMPTY_INPUT).get("pressed", ())
-                if "interact" in pressed:
-                    it = self.nearest_interactable(p)
-                    if it is not None:
-                        it.interact(self, p)
-                for it in self.room.interactables:
-                    if isinstance(it, BoonOrb) and it.alive and p.pid not in it.claimed and \
-                            it.pos.distance_to(p.pos) < it.radius + p.radius:
-                        it.interact(self, p)
-        for room in self.occupied_rooms():
-            with self.in_room(room):
-                for it in room.interactables:
-                    if it.alive:
-                        runlog.SOURCE = it  # a room object that attacks (the Scrapmaw) is named in the run log
-                        it.update(dt, self)
-                runlog.SOURCE = None
-                room.interactables = [i for i in room.interactables if i.alive]
-                if room is not self.room:  # pickups in rooms away from the group
-                    for pk in room.pickups:
-                        pk.update(dt, self)
-                    room.pickups = [pk for pk in room.pickups if pk.alive]
+            pressed = inputs.get(p.pid, EMPTY_INPUT).get("pressed", ())
+            if "interact" in pressed:
+                it = self.nearest_interactable(p)
+                if it is not None:
+                    it.interact(self, p)
+            for it in self.room.interactables:
+                if isinstance(it, BoonOrb) and it.alive and p.pid not in it.claimed and \
+                        it.pos.distance_to(p.pos) < it.radius + p.radius:
+                    it.interact(self, p)
+        room = self.room
+        for it in room.interactables:
+            if it.alive:
+                runlog.SOURCE = it  # a room object that attacks (the Scrapmaw) is named in the run log
+                it.update(dt, self)
+        runlog.SOURCE = None
+        room.interactables = [i for i in room.interactables if i.alive]
 
         # revives
         for p in self.players:
@@ -1678,7 +1644,6 @@ class Run(World):
             sw[5] -= dt
         self.swings = [sw for sw in self.swings if sw[5] > 0]
 
-        self.check_doors()
 
         self.fx.update(dt)
         if self.banner_data:
@@ -1771,75 +1736,3 @@ class Run(World):
                 self.fx.ring(p.pos, 50, (120, 255, 150), 0.3)
                 b.die(self)
                 return
-
-    def occupied_rooms(self):
-        """The group's room first, then any room a player walked into alone."""
-        out = [self.room]
-        for p in self.players:
-            rm = self.room_of(p)
-            if rm not in out and not p.dead:
-                out.append(rm)
-        return out
-
-    def check_doors(self):
-        """Doors of every room a player is in. Calm rooms (cleared, shops, treasure...) you may walk into alone in
-        co-op; a room with enemies only opens when every living player is in the same room."""
-        everyone = [p for p in self.players if not p.dead and not p.downed]
-        for p in everyone:
-            room = self.room_of(p)
-            if not room.cleared:
-                continue
-            with self.in_room(room):
-                d = self.door_touched(p, room)
-            if d is None:
-                continue
-            target = self.rooms.get(tuple(room.doors[d]))
-            if target is None:
-                continue
-            if d in room.locked:
-                if p.keys > 0:
-                    p.keys -= 1
-                    room.locked.discard(d)
-                    target.locked.discard(OPP[d])
-                    self.toast(f"{p.name} unlocked the door", (230, 230, 240))
-                    self.sound.play("pickup")
-                else:
-                    if not p.toasts or p.toasts[-1][0] != "Locked - needs a key":
-                        self.toast("Locked - needs a key", (255, 150, 150), p)
-                    continue
-            hostile = not target.cleared and target.kind in ("combat", "boss", "challenge")
-            if not self.multiplayer or hostile:
-                here = [q for q in everyone if self.room_of(q) is room]
-                if len(here) < len(everyone):  # a fight: everyone goes in together
-                    msg = f"Everyone has to be here to go in ({len(here)}/{len(everyone)})"
-                    if not p.toasts or p.toasts[-1][0] != msg:
-                        self.toast(msg, (255, 200, 120), p)
-                    with self.in_room(room):
-                        p.pos += (V(ROOM.center) - p.pos).normalize() * 14  # step back from the door
-                    continue
-                if any(q.downed for q in self.players) and self.multiplayer:
-                    if not p.toasts or p.toasts[-1][0] != "Revive your teammates first!":
-                        self.toast("Revive your teammates first!", (255, 150, 150), p)
-                    continue
-                if room is not self.room:
-                    self.regroup(room)
-                self.change_room(d)
-                return
-            self.move_alone(p, room, d, target)
-            return
-
-    def door_touched(self, p, room):
-        r = p.radius + 3
-        for d in room.doors:
-            c = door_rect(d, room).center  # the door can sit anywhere along its wall
-            if d == "N":
-                inside = abs(p.pos.x - c[0]) < 45 and p.pos.y - r <= ROOM.top + 1
-            elif d == "S":
-                inside = abs(p.pos.x - c[0]) < 45 and p.pos.y + r >= ROOM.bottom - 1
-            elif d == "W":
-                inside = abs(p.pos.y - c[1]) < 45 and p.pos.x - r <= ROOM.left + 1
-            else:
-                inside = abs(p.pos.y - c[1]) < 45 and p.pos.x + r >= ROOM.right - 1
-            if inside:
-                return d
-        return None

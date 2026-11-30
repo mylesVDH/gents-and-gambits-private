@@ -54,6 +54,132 @@ class Zone:
         return z
 
 
+class Level:
+    """run.room while a floor map is played: the floor's pickups and interactables (one list each for the whole map),
+    and - while a fight is locked in - that arena's kind / cleared / started. Free roaming: kind "map", cleared."""
+
+    def __init__(self, world):
+        self.world = world
+        self.pickups = []
+        self.interactables = []
+        self.gx = self.gy = 0
+        self.size = None
+        self.bg = None
+        self.trickle = 0
+        self.waves_left = 0
+        self.visited = True
+        self.doors = {}
+        self.locked = set()
+        self.group_claims = {}
+        self._obs = None
+
+    @property
+    def arena(self):
+        return getattr(self.world, "arena", None)
+
+    @property
+    def kind(self):
+        a = self.arena
+        return a.kind if a is not None else "map"
+
+    @property
+    def cleared(self):
+        a = self.arena
+        return a.cleared if a is not None else True
+
+    @cleared.setter
+    def cleared(self, v):
+        a = self.arena
+        if a is not None:
+            a.cleared = v
+
+    @property
+    def started(self):
+        a = self.arena
+        return a.started if a is not None else False
+
+    @started.setter
+    def started(self, v):
+        a = self.arena
+        if a is not None:
+            a.started = v
+
+    def _near(self):
+        from .settings import ROOM
+        if self.arena is not None:
+            return ROOM
+        ps = [p.pos for p in getattr(self.world, "players", []) if not getattr(p, "dead", False)]
+        if not ps:
+            return ROOM
+        r = pygame.Rect(int(ps[0].x), int(ps[0].y), 1, 1)
+        for q in ps[1:]:
+            r.union_ip(pygame.Rect(int(q.x), int(q.y), 1, 1))
+        return r.inflate(1800, 1200)
+
+    @property
+    def obstacles(self):
+        """Walls near the action (the arena in a fight, else round the players) - for code that wants 'the room's'."""
+        if self._obs is not None:
+            return self._obs
+        lv = getattr(self.world, "level", None)
+        return lv.solids_near(self._near(), walker=False) if lv is not None else []
+
+    @obstacles.setter
+    def obstacles(self, v):
+        self._obs = list(v)
+
+    @property
+    def walls(self):
+        return self.obstacles
+
+    @property
+    def pits(self):
+        lv = getattr(self.world, "level", None)
+        if lv is None or self._obs is not None:
+            return []
+        near = self._near()
+        out = []
+        for ty in range(max(0, near.top // TILE), min(lv.h, near.bottom // TILE + 1)):
+            for tx in range(max(0, near.left // TILE), min(lv.w, near.right // TILE + 1)):
+                if lv.grid[ty * lv.w + tx] == PIT:
+                    out.append(lv.tile_rect(tx, ty))
+        return out
+
+    @pits.setter
+    def pits(self, v):
+        pass
+
+    def blockers(self):
+        return self.obstacles + self.pits
+
+
+class ArenaRoom:
+    """A stand-alone one-screen arena off the map: Ali's final fight."""
+
+    def __init__(self, kind="final"):
+        from .settings import BASE_ROOM
+        self.kind = kind
+        self.gx = self.gy = 99
+        self.size = BASE_ROOM
+        self.cleared = False
+        self.started = False
+        self.visited = True
+        self.pickups = []
+        self.interactables = []
+        self.obstacles = []
+        self.walls = []
+        self.pits = []
+        self.doors = {}
+        self.locked = set()
+        self.bg = None
+        self.waves_left = 0
+        self.trickle = 0
+        self.group_claims = {}
+
+    def blockers(self):
+        return self.obstacles + self.pits
+
+
 class FlowField:
     """Distances (in steps) to the nearest goal over walkable tiles inside a window; dir() points downhill."""
 
@@ -138,6 +264,7 @@ class TileMap:
         self.rect = pygame.Rect(0, 0, tw * TILE, th * TILE)
         self._cache = {}
         self._home = {}  # zone id -> FlowField to its centre
+        self.dirty = set()  # chunks whose art must be redrawn (gates opened / shut)
 
     # ------------------------------------------------------------------ grid
     def get(self, tx, ty):
@@ -173,11 +300,13 @@ class TileMap:
 
     # ------------------------------------------------------------------ solids
     def invalidate(self, tx, ty):
+        c = (tx // CHUNK, ty // CHUNK)
         if self._cache:
-            c = (tx // CHUNK, ty // CHUNK)
             self._cache.pop((c[0], c[1], True), None)
             self._cache.pop((c[0], c[1], False), None)
-        self._home.clear()
+        self.dirty.add(c)  # the drawn chunk is stale too
+        if self._home:
+            self._home.clear()
 
     def _chunk_solids(self, cx, cy, walker):
         key = (cx, cy, walker)
@@ -213,8 +342,9 @@ class TileMap:
         return out
 
     # ------------------------------------------------------------------ sight
-    def line_clear(self, a, b):
-        """No wall / gate / void tile between a and b (pits don't block sight). Grid walk (Amanatides-Woo)."""
+    def line_clear(self, a, b, walker=False):
+        """No wall / gate / void tile between a and b (pits don't block sight; walker=True: they do). Grid walk
+        (Amanatides-Woo)."""
         x, y = int(a[0]) // TILE, int(a[1]) // TILE
         ex, ey = int(b[0]) // TILE, int(b[1]) // TILE
         dx, dy = b[0] - a[0], b[1] - a[1]
@@ -226,7 +356,7 @@ class TileMap:
         nx = ((x + (sx > 0)) * TILE - a[0]) / dx if dx else inf
         ny = ((y + (sy > 0)) * TILE - a[1]) / dy if dy else inf
         for _ in range(abs(ex - x) + abs(ey - y) + 1):
-            if self.solid_tile(self.get(x, y), walker=False):
+            if self.solid_tile(self.get(x, y), walker):
                 return False
             if x == ex and y == ey:
                 return True
@@ -236,7 +366,7 @@ class TileMap:
             else:
                 ny += tdy
                 y += sy
-        return not self.solid_tile(self.get(ex, ey), walker=False)
+        return not self.solid_tile(self.get(ex, ey), walker)
 
     # ------------------------------------------------------------------ spots
     def spot_free(self, p, margin=0, walker=True):

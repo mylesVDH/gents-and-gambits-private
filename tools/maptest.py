@@ -226,6 +226,57 @@ def floor_bosses_rules():
     return ok, None
 
 
+# ============================================================================ Task 3: the run on the map
+_APP = None
+
+
+def app():
+    global _APP
+    if _APP is None:
+        import autoplay as A
+        _APP = A.fresh_app("maptest")
+    return _APP
+
+
+def new_run(opts=None, players=1):
+    from game.run import Run
+    from game.session import Session
+    from game import content as C
+    s = Session.solo(app())
+    roster = s.roster()
+    for i in range(1, players):
+        roster.append(dict(pid=i, name=f"Bot{i}", char=C.CHARACTERS[i % 9]["id"], upgrades={}))
+    o = {"god": True}
+    o.update(opts or {})
+    return Run(app(), roster, 1, o, 0)
+
+
+def tick(run, frames, inputs=None):
+    for _ in range(frames):
+        run.update(1 / 60, inputs or {})
+
+
+@check
+def solo_walks_floor():
+    from game import tilemap as T
+    from game.settings import ROOM
+    run = new_run()
+    me = run.player
+    bad = 0
+    for _ in range(120):
+        run.update(1 / 60, {0: dict(move=(1, 0), aim=(0, 0), fire=False, pressed=())})
+        if run.level.solid_tile(run.level.kind_at(me.pos)):
+            bad += 1
+    for _ in range(240):
+        run.update(1 / 60, {0: dict(move=(0, -1), aim=(0, 0), fire=False, pressed=())})
+        if run.level.solid_tile(run.level.kind_at(me.pos)):
+            bad += 1
+    ok = bad == 0 and run.room.kind == "map" and ROOM == run.level.rect and run.stage() == 0
+    run.bosses_beaten = 1
+    ok = ok and run.stage() == 1
+    return ok, (bad, run.room.kind, ROOM, run.level.rect)
+
+
 # ============================================================================ runner
 def main():
     res = {}

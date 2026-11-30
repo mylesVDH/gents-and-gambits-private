@@ -234,7 +234,7 @@ class Enemy:
         step = (self.vel * slow + self.knock) * dt
         self.knock *= max(0.0, 1 - 9 * dt)
         solid = self.ai != "ghost" and self.ai not in _PHASE_AI and not self.boss
-        walls = run.room.obstacles + getattr(run.room, "pits", []) if solid else run.room.obstacles
+        walls = self.walls_near(run, step.length() + 40, solid)
         # move in pieces no longer than half the body, so a hard knockback can't carry it through a thin wall
         n = 1 if not solid else min(6, max(1, int(step.length() / max(8.0, self.radius * 0.5)) + 1))
         for _ in range(n):
@@ -260,6 +260,28 @@ class Enemy:
                     if p.hurt(self.dmg, run) and self.elite == "gilded" and p.gold > 0:
                         p.gold = max(0, p.gold - 3)
 
+    def walls_near(self, run, reach=40, walker=True):
+        """The solid rects round this enemy (walls; pits too when walker)."""
+        if hasattr(run, "solids"):
+            r = int(reach + self.radius + 8)
+            return run.solids(pygame.Rect(int(self.pos.x) - r, int(self.pos.y) - r, 2 * r, 2 * r), walker)
+        return run.room.obstacles + getattr(run.room, "pits", []) if walker else run.room.obstacles
+
+    def area(self, run):
+        """Where this enemy is allowed to pick spots: the locked arena, else its home room."""
+        home = getattr(self, "home", None)
+        if getattr(run, "arena", None) is None and home is not None:
+            return home.rect
+        return ROOM
+
+    def room_point(self, run, margin=60, avoid=None, avoid_dist=0, pits=False):
+        """A free spot in this enemy's area (its room on the map, the arena in a fight)."""
+        lv = getattr(run, "level", None)
+        if lv is not None and type(run.room).__name__ == "Level":
+            return lv.free_point(self.area(run).inflate(-margin, -margin), 30, avoid, avoid_dist)
+        obs = run.room.obstacles + (getattr(run.room, "pits", []) if pits else [])
+        return random_room_point(margin, avoid, avoid_dist, obs)
+
     def _leave_walls(self, stuck, walls):
         """Step out of the walls it is inside, to the nearest spot clear of ALL of them: with two touching walls,
         pushing out of one lands inside the other, so try every side of every wall it overlaps."""
@@ -283,10 +305,20 @@ class Enemy:
     def route_around(self, run):
         """Heading for a player with a wall / desk in the way: follow the room's distance field round it instead of
         pushing into the wall."""
-        obs = run.room.obstacles + getattr(run.room, "pits", [])
-        if not obs or self.boss or self.ai == "ghost" or self.ai in _PHASE_AI or self.vel.length_squared() < 400:
+        if self.boss or self.ai == "ghost" or self.ai in _PHASE_AI or self.vel.length_squared() < 400:
             return
         tgt = self.tpos()
+        lv = getattr(run, "level", None)
+        if lv is not None and type(run.room).__name__ == "Level":
+            if lv.line_clear(self.pos, tgt, walker=True) and self.pos.distance_to(tgt) < 900:
+                return
+            d = run.flow_dir(self.pos)
+            if d is not None:
+                self.vel = d * self.vel.length()
+            return
+        obs = run.room.obstacles + getattr(run.room, "pits", [])
+        if not obs:
+            return
         if (tgt - self.pos).dot(self.vel) <= 0 or not any(o.clipline(self.pos, tgt) for o in obs):
             return
         d = run.flow_dir(self.pos) if hasattr(run, "flow_dir") else None
@@ -378,7 +410,7 @@ class Enemy:
     def ai_ring(self, dt, run):
         if self.st <= 0:
             self.st = random.uniform(1.0, 2.0)
-            self.target = random_room_point(80, self.tpos(), 150, run.room.obstacles)
+            self.target = self.room_point(run, 80, self.tpos(), 150)
         self.st -= dt
         d = self.target - self.pos
         if d.length() > 10:
@@ -466,7 +498,7 @@ class Enemy:
         elif self.state == "out":
             self.alpha = int(255 * max(0.0, 1 - self.st / 0.3))
             if self.st > 0.3:
-                self.pos = random_room_point(70, self.tpos(), 220, run.room.obstacles)
+                self.pos = self.room_point(run, 70, self.tpos(), 220)
                 self.state, self.st = "in", 0.0
         elif self.state == "in":
             self.alpha = int(255 * min(1.0, self.st / 0.3))
@@ -555,7 +587,7 @@ class Enemy:
     def ai_wanderer(self, dt, run):
         if self.st <= 0:
             self.st = random.uniform(0.8, 1.8)
-            self.target = random_room_point(60, None, 0, run.room.obstacles)
+            self.target = self.room_point(run, 60)
         self.st -= dt
         d = self.target - self.pos
         if d.length() > 10:
@@ -885,7 +917,7 @@ class Boss(Enemy):
         self.state = "idle"
         pool = run.floor_def["enemies"]
         for _ in range(max(0, min(3 + len(run.players) // 3, 6 + len(run.players) - alive))):
-            p = random_room_point(80, self.tpos(), 200, run.room.obstacles)
+            p = self.room_point(run, 80, self.tpos(), 200)
             m = Enemy(run, random.choice(pool), p, minion=True)
             run.enemies.append(m)
         yield 0.5
@@ -940,7 +972,7 @@ class Boss(Enemy):
             for i in range(6):
                 self.alpha = int(255 * (1 - (i + 1) / 6))
                 yield 0.05
-            self.pos = random_room_point(120, self.tpos(), 280, run.room.obstacles + getattr(run.room, "pits", []))
+            self.pos = self.room_point(run, 120, self.tpos(), 280, pits=True)
             for i in range(6):
                 self.alpha = int(255 * (i + 1) / 6)
                 yield 0.05
