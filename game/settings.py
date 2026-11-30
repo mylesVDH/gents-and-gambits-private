@@ -29,20 +29,23 @@ VIEW = ROOM_OUTER.copy()
 VIEW_INNER = ROOM.copy()
 BASE_ROOM = ROOM_OUTER.size
 ROOM_GROWTH = 0.1  # each floor down: rooms 10% bigger in both directions (floor 6: 1.5x)
+ROOM_SCALE = 1.2  # every room 20% wider and taller than it used to be (The Celestial's arena, the Void's pylon
+#                   rooms and Ali's arena keep one screen: their fights are laid out for it)
 
 
 def room_size_for(floor_idx):
-    k = 1 + ROOM_GROWTH * max(0, min(5, floor_idx))
+    k = ROOM_SCALE * (1 + ROOM_GROWTH * max(0, min(5, floor_idx)))
     return (int(BASE_ROOM[0] * k) // 2 * 2, int(BASE_ROOM[1] * k) // 2 * 2)
 
 
-BOSS_ROOM_GROWTH = 1.3  # boss arenas: 30% wider and taller than the floor's rooms (at most 1.75 screens each way)
+BOSS_ROOM_GROWTH = 1.3  # boss arenas: 30% wider and taller than the floor's rooms (at most 2.1 screens each way)
+BOSS_ROOM_MAX = 1.75 * ROOM_SCALE
 
 
 def boss_room_size_for(floor_idx):
     w, h = room_size_for(floor_idx)
-    return (int(min(BASE_ROOM[0] * 1.75, w * BOSS_ROOM_GROWTH)) // 2 * 2,
-            int(min(BASE_ROOM[1] * 1.75, h * BOSS_ROOM_GROWTH)) // 2 * 2)
+    return (int(min(BASE_ROOM[0] * BOSS_ROOM_MAX, w * BOSS_ROOM_GROWTH)) // 2 * 2,
+            int(min(BASE_ROOM[1] * BOSS_ROOM_MAX, h * BOSS_ROOM_GROWTH)) // 2 * 2)
 
 
 def set_room_size(size=None):

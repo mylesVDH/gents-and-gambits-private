@@ -375,7 +375,7 @@ def clone_army(self, run):
                    (ROOM.right - 80, ROOM.bottom - 80))[:max(0, 6 - alive)]:
         m = Enemy(run, "davides", (cx, cy), scale=0.7, minion=True)
         run.enemies.append(m)
-    for _ in range(3):
+    for _ in range(4 if self.phase == 1 else 3):  # phase 1 is a little busier (it used to be the easy part)
         self.fan(5, 40, 280)
         yield 0.4
 
@@ -383,7 +383,7 @@ def clone_army(self, run):
 def spiral_arms(self, run):
     self.vel = V()
     t = 0.0
-    arms = 4 if self.phase == 1 else 6
+    arms = 5 if self.phase == 1 else 6
     spin = random.choice([-0.7, 0.7])
     while t < 3.0:
         for k in range(arms):

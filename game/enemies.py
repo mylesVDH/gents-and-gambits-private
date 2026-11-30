@@ -734,7 +734,7 @@ class Boss(Enemy):
         # phase 3: now and then a second, stationary attack runs alongside (never in an attack test)
         from .boss_moves import STATIC
         if self.phase >= 2 and getattr(self, "gen2", None) is None and not run.options.get("boss_attack") \
-                and random.random() < (0.6 if self.phase >= 3 else 0.25):
+                and random.random() < (self.stack_p3() if self.phase >= 3 else 0.25):
             extra = [a for a in self.attacks if a != atk and a in STATIC]
             if extra:
                 self.gen2_atk = random.choice(extra)
@@ -792,8 +792,17 @@ class Boss(Enemy):
         run.sound.play("explode", 0.1, self.pos)
 
     # --------------------------------------------------------------- attacks
+    # how much each phase multiplies an attack's counts; some bosses have their own curve
+    PHASE_COUNTS = {"ginkel": (1.2, 1.35, 1.45)}  # David van Ginkel: a harder opening, a softer finale
+
     def n(self, base):
-        return int(base * (1 + 0.35 * (self.phase - 1)))
+        curve = self.PHASE_COUNTS.get(getattr(self, "bid", ""))
+        k = curve[min(len(curve), self.phase) - 1] if curve else 1 + 0.35 * (self.phase - 1)
+        return int(base * k)
+
+    def stack_p3(self):
+        """Phase 3: the chance a second attack runs alongside the first."""
+        return 0.35 if getattr(self, "bid", "") == "ginkel" else 0.6
 
     def atk_charge(self, run):
         for _ in range(3):
