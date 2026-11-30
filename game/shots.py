@@ -8,6 +8,7 @@ import math
 import random
 import pygame
 from . import content as C
+from . import entities
 
 LOOKS = ("revolver", "shotgun", "smg", "laser", "bubble", "pistol", "sniper", "flamer", "beehive", "minigun",
          "rocket", "railgun", "crossbow", "ricochet", "triple", "starcannon", "zapper", "golden", "frostgun",
@@ -126,10 +127,26 @@ def _sniper(g, col, stage, glow):
     g.capsule(14, 5, (230, 230, 240), tip=(150, 150, 170))
 
 
-def _flamer(g, col, stage, glow):  # placeholder until the Flamethrower look
+def _flamer(g, col, stage, glow):
+    """One puff of the Flamethrower's stream, by age (stage 0 = at the nozzle, 7 = spent): small and bright yellow-white,
+    then growing, flickering orange, finally a big grey wisp of smoke."""
     k = stage / 7
-    c = (255, int(230 - 150 * k), int(120 - 110 * k), int(230 - 120 * k))
-    g.circle(0, 0, 3 + k * 9, c)
+    rnd = random.Random(stage * 17 + 3)
+    rad = 2.5 + k * 8.5
+    if k < 0.85:
+        c = (255, int(235 - 150 * k), int(150 - 120 * k), int(235 - 80 * k))
+    else:
+        c = (125, 105, 105, 120)
+    if glow and k < 0.6:
+        g.glow(0, 0, rad + 3, (255, 220, 120), 90 - int(70 * k))
+    if k > 0.2:  # flickering licks around the body, more of them as it grows
+        for _ in range(2 + stage // 2):
+            g.circle(rnd.uniform(-0.6, 0.6) * rad, rnd.uniform(-0.6, 0.6) * rad, rad * rnd.uniform(0.45, 0.7), c)
+    g.circle(0, 0, rad, c)
+    if k < 0.85:
+        g.circle(0, 0, rad * (0.55 - 0.2 * k), (255, 235, 150, 235))
+    if k < 0.5:
+        g.circle(0, 0, rad * 0.25, (255, 255, 255, 255))
 
 
 def _beehive(g, col, stage, glow):
@@ -287,7 +304,7 @@ _DRAW = {"revolver": _revolver, "shotgun": _shotgun, "smg": _smg, "laser": _lase
          "frostgun": _frostgun, "boomerang": _boomerang, "paperplane": _paperplane, "curveball": _curveball,
          "ricochet~": _ricochet_t, "boomerang~": _boomerang_t, "curveball~": _curveball_t}
 _EXT = {"sniper": 56, "railgun": 56, "golden": 50, "rocket": 48, "paperplane": 40, "smg": 34, "minigun": 28,
-        "crossbow": 32, "revolver": 32, "pistol": 22, "flamer": 14, "boomerang": 18, "ricochet": 18,
+        "crossbow": 32, "revolver": 32, "pistol": 22, "flamer": 20, "boomerang": 18, "ricochet": 18,
         "boomerang~": 20, "ricochet~": 28, "curveball~": 22, "frostgun": 52}
 _REF = {"pistol": 5}  # the size each look was drawn for; others use their gun's own shot size
 
@@ -325,7 +342,6 @@ def shot_image(look, size, angle, color, stage=0, glow=True):
 
 def draw_shot(surf, b, x, y):
     """Draw player bullet `b` centred at (x, y). Spinning looks turn with the clock, the rest point along the flight."""
-    from . import entities
     look = b.look
     v = b.vel
     flight = math.atan2(v.y, v.x) if (v.x or v.y) else 0.0
@@ -335,7 +351,7 @@ def draw_shot(surf, b, x, y):
         size = max(2, size * 0.7)
     stage = 0
     if look == "flamer":
-        stage = int(7 * (1 - max(0.0, min(1.0, b.range / max(1, b.max_range)))) + 0.5)
+        stage = min(7, int(8 * (1 - max(0.0, min(1.0, b.range / max(1, b.max_range))))))
     elif look == "zapper":
         stage = (pygame.time.get_ticks() // 90) % 3
     col = b.color

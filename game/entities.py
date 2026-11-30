@@ -6,6 +6,7 @@ from .settings import ROOM, GOLD, GREEN, RARITY_COL, WHITE
 from .util import V, circle_rect_resolve, point_seg_dist, vec_from_angle, angle_to, draw_text, roll
 from . import content as C
 from . import runlog
+from . import shots
 
 CONTRAST = False  # Settings > Game > Enemy bullets: High contrast (bright core, white and black rims)
 
@@ -209,7 +210,6 @@ class Bullet:
             return
         if self.owner == "player":
             if self.look:
-                from . import shots
                 shots.draw_shot(surf, self, x, y)
                 return
             if self.streak and self.vel.length_squared() > 1:

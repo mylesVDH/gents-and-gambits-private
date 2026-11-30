@@ -639,6 +639,7 @@
 "First Blood": "第一滴血",
 "First playable": "首个可玩版本",
 "Fixed: a short freeze whenever boss music started or stopped, and looping hover sounds": "已修复：首领音乐开始或停止时的短暂卡顿，以及悬停音效循环播放的问题",
+"Flamethrower": "火焰喷射器",
 "Floats slowly after you, hurts on touch. Two Marts merge into a bigger, faster one.": "缓慢飘向你，碰到会受伤。两个 Mart 会合体成一个更大更快的 Mart。",
 "Floor {0}  -  Sub {1} of {2}": "第 {0} 层  -  第 {1}/{2} 小层",
 "Floors {0} and {1} swapped: The Golden Vault is floor {2}, The Void is the last floor (then Ali)": "第 {0} 层和第 {1} 层互换：黄金金库现在是第 {2} 层，虚空是最后一层（之后是 Ali）",
@@ -736,7 +737,6 @@
 "HOW IT WORKS": "玩法说明",
 "HOW TO CONNECT": "如何连接",
 "HP": "HP",
-"Hair-Spray Flamer": "发胶喷火器",
 "Hall Monitor Badge": "纠察员徽章",
 "Hall Pass": "走廊通行证",
 "Halo": "光环",
@@ -1941,4 +1941,4 @@
 "· A new Bach-style piece plays there (Ali's favourite)": "· 那里会播放一首新的 Bach 风格乐曲（Ali 的最爱）",
 "· New final floor {0}: The Ball Room, the hardest floor, with Ali's final encounter": "· 新的最终层 {0}：舞厅，最难的一层，有 Ali 的最终对决",
 "¿escape?": "¿逃离?"
-}
+}

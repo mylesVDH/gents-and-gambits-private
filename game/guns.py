@@ -122,12 +122,16 @@ def _draw(wid, s, accent):
         _r(s, (255, 230, 90), 40, 8, 16, 11, 5, (160, 120, 30))  # wide nozzle
         _grip(s, 14, 18, (90, 200, 120), 7, 8, 2)
     elif wid == "flamer":
-        _r(s, (220, 220, 230), 8, 5, 14, 18, 5, (100, 100, 120))  # the spray can
-        pygame.draw.rect(s, (230, 70, 90), (8, 11, 14, 5))
-        _r(s, STEEL, 22, 10, 26, 4, 1)
-        _r(s, DARK, 48, 9, 6, 6, 1)
-        pygame.draw.circle(s, (255, 150, 40), (57, 12), 4)  # pilot flame
-        pygame.draw.circle(s, (255, 230, 120), (57, 12), 2)
+        _r(s, (200, 70, 50), 6, 3, 14, 20, 5, (110, 30, 30))    # fuel tank
+        pygame.draw.rect(s, (255, 190, 70), (6, 11, 14, 3))
+        _r(s, (160, 165, 175), 9, 0, 8, 4, 1, (80, 84, 96))       # tank valve
+        pygame.draw.arc(s, DARK, (16, 14, 14, 10), 3.4, 6.2, 2)  # hose to the grip
+        _grip(s, 22, 15, DARK, 6, 8, 2)
+        _r(s, STEEL, 20, 8, 12, 8, 2)                             # body
+        _r(s, STEEL_HI, 32, 10, 24, 4, 1, STEEL)                  # long nozzle
+        _r(s, DARK, 44, 8, 4, 8, 1)                               # nozzle ring
+        pygame.draw.circle(s, (255, 120, 30), (59, 12), 4)        # pilot flame
+        pygame.draw.circle(s, (255, 230, 120), (59, 12), 2)
     elif wid == "beehive":
         hexa = [(10, 13), (16, 4), (28, 4), (34, 13), (28, 22), (16, 22)]
         _poly(s, (230, 170, 50), hexa, (130, 86, 20))     # honeycomb drum

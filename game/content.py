@@ -26,7 +26,7 @@ WEAPONS = {
                   range=0, ammo=None, size=0, color=(255, 120, 220), melee=True, arc=110, reach=95),
     "sniper": dict(name="Sniper Rifle", dmg=75, delay=0.85, mag=4, reload=1.5, spread=0, pellets=1,
                    speed=2100, range=1400, ammo=None, size=6, color=(255, 255, 255), pierce=3, streak=True),
-    "flamer": dict(name="Hair-Spray Flamer", dmg=5.5, delay=0.04, mag=90, reload=1.4, spread=18, pellets=1,
+    "flamer": dict(name="Flamethrower", dmg=5.5, delay=0.04, mag=90, reload=1.4, spread=18, pellets=1,
                    speed=540, range=310, ammo=None, size=7, color=(255, 140, 40), pierce=1, burn=6, fade=True),
     "beehive": dict(name="Bee Hive", dmg=7, delay=0.1, mag=26, reload=1.1, spread=24, pellets=1,
                     speed=480, range=800, ammo=None, size=5, color=(255, 220, 40), homing=1.0),

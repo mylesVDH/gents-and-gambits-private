@@ -1630,6 +1630,52 @@ def shots(app):
         S.draw_shot = real
         entities.CONTRAST = old_c
     res["enemy bullets skip draw_shot"] = not calls
+    # the Flamethrower: name, growing flames by range used, stable cache, long-nozzle model
+    from game import guns
+    import hashlib
+    res["flamer is the Flamethrower"] = C.WEAPONS["flamer"]["name"] == "Flamethrower" and all(
+        C.WEAPONS["flamer"][k] == v for k, v in dict(dmg=5.5, delay=0.04, mag=90, reload=1.4, spread=18, speed=540,
+                                                      range=310, pierce=1, burn=6, fade=True).items())
+    young, old_f = S.shot_image("flamer", 7, 0, (255, 140, 40), stage=0), S.shot_image("flamer", 7, 0, (255, 140, 40), stage=7)
+    res["flame grows with age"] = young.get_bounding_rect().width < old_f.get_bounding_rect().width
+
+    def flame_stage(used):
+        got = []
+        real_si = S.shot_image
+        S.shot_image = lambda look, size, ang, col, stage=0, glow=True: got.append(stage) or real_si(look, size, ang, col, stage, glow)
+        try:
+            fb = Bullet((50, 50), V(1, 0) * 500, 1, "player", (255, 140, 40), 7, 310)
+            fb.look = "flamer"
+            fb.range = fb.max_range * (1 - used)
+            S.draw_shot(scr, fb, 50, 50)
+        finally:
+            S.shot_image = real_si
+        return got[-1]
+    res["flame stage 0-1 at 10% used, 7 at 95%"] = flame_stage(0.10) <= 1 and flame_stage(0.95) == 7 and flame_stage(0.0) == 0
+    pygame.time.get_ticks = lambda: 5000
+    try:
+        rnd = random.Random(4)
+        fl = []
+        for i in range(600):
+            bb = Bullet((rnd.uniform(0, 1280), rnd.uniform(0, 720)), V(1, 0).rotate(rnd.uniform(0, 360)) * 540, 1,
+                        "player", (255, 140, 40), 7, 310)
+            bb.look = "flamer"
+            bb.range = rnd.uniform(0, 310)
+            fl.append(bb)
+        fsz, t0 = {}, 0.0
+        for f in range(30):
+            if f == 5:
+                t0 = time.perf_counter()
+            for bb in fl:
+                bb.draw(scr, (0, 0))
+            fsz[f] = S.cache_size()
+        fdt = time.perf_counter() - t0
+    finally:
+        pygame.time.get_ticks = real_ticks
+    res["600 flames: cache steady, < 3 s"] = fsz[4] == fsz[29] and fdt < 3.0
+    gi = guns.gun_image("flamer")
+    res["flamethrower model: long nozzle, cached"] = (gi.get_width() >= 2 * gi.get_height() and gi is guns.gun_image("flamer")
+        and hashlib.md5(pygame.image.tobytes(gi, "RGBA")).hexdigest() != "64ee2e2124d594a2d4637df81b5971f9")
     for k, v in res.items():
         print(f"  {k:38s} {'OK' if v else 'FAIL'}")
     return all(res.values())
