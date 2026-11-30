@@ -15,6 +15,15 @@ Date: 2026-11-30 · Branch: coop-voice-final · Game: Gents & Gambits
   bright at the nozzle and grow into flickering orange fire that fades to smoke (as on the sheet). Same stats
   (damage, fire rate, range, burn).
 
+## Rocket Launcher (user request, same batch)
+
+- **Buff** (my numbers, the user can correct): damage 55 -> 75, explosion radius 110 -> 130 (about 73 -> 100 damage
+  per second plus a bigger splash; it was one of the weaker found guns).
+- **Rockets follow the mouse with a limited turning speed:** each rocket steers toward its shooter's cursor position
+  (`Player.aim_pos`; clients already send their aim to the host) at about 3 rad/s (roughly half a turn per second),
+  and flies straight once within ~30 px of the cursor. This replaces enemy-seeking homing for rockets. Bots steer to
+  their target. Co-op: each player's rockets follow that player's own cursor.
+
 ## The looks (from the approved sheet)
 
 Revolver brass slug + short trail · Pump Shotgun hot buckshot tracers · Pocket SMG green tracer dashes · Laser Rifle
