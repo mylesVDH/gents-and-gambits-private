@@ -1864,7 +1864,7 @@ def rocket(app):
     from game.entities import Bullet
     res = {}
     W = C.WEAPONS["rocket"]
-    res["rocket: dmg 75, explode 130, guided"] = W["dmg"] == 75 and W["explode"] == 130 and W.get("guided") is True
+    res["rocket: dmg 100, mag 4, explode 130, guided"] = W["dmg"] == 100 and W["mag"] == 4 and W["explode"] == 130 and W.get("guided") is True
 
     def heading(b):
         return math.atan2(b.vel.y, b.vel.x)
@@ -1955,7 +1955,7 @@ def rocket(app):
     rb.crit = False
     rb.die(run)  # the real explosion path (blast = 0.8 x the shot's damage, as for every explosive)
     lost = hp0 - e.hp
-    res["rocket: blast hits at 120 px for 75 x mult"] = lost > 0 and abs(lost - 75 * me.damage_mult() * 0.8) < 0.1 * 75 * me.damage_mult()
+    res["rocket: blast hits at 120 px for 100 x mult"] = lost > 0 and abs(lost - 100 * me.damage_mult() * 0.8) < 0.1 * 100 * me.damage_mult()
     for k, v in res.items():
         print(f"  {k:38s} {'OK' if v else 'FAIL'}")
     return all(res.values())
