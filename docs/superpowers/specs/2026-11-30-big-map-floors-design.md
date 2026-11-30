@@ -302,6 +302,15 @@ fight room and every special:
 - **Hidden rooms:** what you can't see is hidden. Tiles nobody has seen are black. Seen tiles out of your line of sight
   are dimmed, and enemies there aren't drawn.
 - **Edge arrows** only point at enemies that are after you (alert), not at patrolling or sleeping ones.
+- **No attacks over walls:** an enemy that's after you but can't see you doesn't attack; it paths round. Pathfinding
+  keeps bodies off one-tile squeezes and steers to the farthest point it can walk to in a straight line.
+- **Zoom is capped** so the room you're in fills the view at most, and it eases smoothly. Teammates show on the map
+  and the minimap.
+- **New rooms:**
+  - outdoor areas: grass, bushes and rocks, hedges, sometimes a pond (floors 1–4);
+  - rivers with bridges (not the Void);
+  - breakable crates: shoot them for a chance at a coin or a heart;
+  - one secret room a floor, behind a cracked wall you shoot open, with a free chest, coins and XP.
 
 ### Map and minimap (`game/ui.py`)
 
