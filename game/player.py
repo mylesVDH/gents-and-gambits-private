@@ -185,8 +185,9 @@ class Player:
         self.walk_t = 0.0
         self.kills = 0
         self.hits_taken = 0
-        self.boon_choice = None  # an open picker: god upgrades (kind absent) or a level-up item (kind="level")
+        self.boon_choice = None  # an open picker: god upgrades (kind absent), a level-up item (kind="level") or a quest picker (kind="quests"/"quest_reward")
         self.level, self.xp, self.level_bank = 1, 0.0, 0  # level_bank: level-ups still to pick an item for
+        self.quest_bank = 0  # Greater-quest upgrade picks still to open
         self.toasts = []
         self.room = None  # co-op: the room this player walked into alone (None: the group's room)
         self.item_toast = None

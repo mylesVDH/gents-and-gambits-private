@@ -663,12 +663,134 @@ def quest_progress(app):
     return all(res.values())
 
 
+def quest_board(app):
+    """The quest board: placement, taking, closing, co-op races, claiming and the quest upgrade pick."""
+    from game.entities import QuestBoard, Pedestal, BoonOrb, Portal
+    from game import quests as Qm
+    res = {}
+    random.seed(3)
+    run, sc = new_run(app, {})
+    me = run.player
+    boards = [i for i in run.room.interactables if isinstance(i, QuestBoard)]
+    Q = run.quests
+    res["f1 one board"] = len(boards) == 1 and not boards[0].claim_only and getattr(run.room, "quest_board", False)
+    res["f1 offers 3+1"] = [k for _, k in Q.offers].count("main") == 3 and [k for _, k in Q.offers].count("greater") == 1
+    board = boards[0]
+    me.pos = V(board.pos)
+    board.interact(run, me)
+    bc = me.boon_choice
+    res["interact opens picker"] = bool(bc) and bc["kind"] == "quests" and len(bc["offers"]) == 4
+    first = bc["offers"][0][0]
+    pick(run, me, 0)
+    res["pick takes offer"] = [q["id"] for q in Q.active] == [first] and len(Q.offers) == 3 and         me.boon_choice is not None and len(me.boon_choice["offers"]) == 3
+    run.choose_boon(me, -1)
+    res["close leaves"] = me.boon_choice is None and len(Q.active) == 1
+    n_act = len(Q.active)
+    run.choose_boon(me, 5)
+    run.choose_boon(me, -1)
+    res["stale pick no-op"] = me.boon_choice is None and len(Q.active) == n_act
+    me.boon_choice = dict(kind="quests", offers=[list(o) for o in Q.offers], opened=-99.0)
+    run.choose_boon(me, 9)
+    res["bad index no-op"] = me.boon_choice is not None and len(Q.active) == n_act
+    me.boon_choice = None
+    # two players race for an offer
+    random.seed(4)
+    s2 = Session.solo(app)
+    run2 = Run(app, s2.roster() + [dict(pid=1, name="B", char="mika", upgrades={})], 1, {}, 0)
+    a, b = run2.players[0], run2.players[1]
+    bd = next(i for i in run2.room.interactables if isinstance(i, QuestBoard))
+    bd.interact(run2, a)
+    bd.interact(run2, b)
+    off0 = a.boon_choice["offers"][0][0]
+    pick(run2, a, 0)
+    Q2 = run2.quests
+    res["coop B still lists it"] = any(o[0] == off0 for o in b.boon_choice["offers"])
+    cnt = len(Q2.active)
+    b.toasts = []
+    pick(run2, b, [o[0] for o in b.boon_choice["offers"]].index(off0))
+    res["coop already taken"] = len(Q2.active) == cnt and any("Already taken" in t[0] for t in b.toasts)
+    # claiming
+    random.seed(5)
+    run3, _ = new_run(app, {"start_floor": 2})
+    me3 = run3.player
+    Q3 = run3.quests
+    Q3.offers = [["elites", "main"], ["bloodmoon", "greater"]]
+    Q3.take("elites")
+    Q3._done(Q3.active[0])
+    g0, xp0, lv0 = me3.gold, me3.xp, me3.level
+    need = C.need_xp(me3.level)
+    paid = Q3.claim(run3.players)
+    res["claim pays main"] = paid == 1 and me3.gold == g0 + 40 + 20 * 2 and not Q3.active and         abs((me3.xp - xp0) - 0.5 * need * run3.xp_mult()) < 1e-6 and me3.quest_bank == 0
+    Q3.offers = [["bloodmoon", "greater"]]
+    Q3.take("bloodmoon")
+    Q3._done(Q3.active[0])
+    g0 = me3.gold
+    run3.room.cleared = True
+    run3.enemies = []
+    Q3.claim(run3.players)
+    res["claim greater"] = me3.gold == g0 + int(round((40 + 40) * 2.5)) and me3.quest_bank == 1 and not Q3.active
+    run3.open_banked_levels()
+    bc = me3.boon_choice
+    res["reward picker"] = bool(bc) and bc["kind"] == "quest_reward" and len(set(o[0] for o in bc["offers"])) == 2 and         all(o[0] in Qm.QUEST_ITEMS for o in bc["offers"])
+    iid = bc["offers"][1][0]
+    pick(run3, me3, 1)
+    res["reward gives item"] = me3.items.get(iid) == 1 and me3.quest_bank == 0 and me3.boon_choice is None
+    # a failed quest is removed at the board without pay
+    Q3.offers = [["treasure", "main"]]
+    Q3.take("treasure")
+    Q3._fail(Q3.active[0], "x")
+    g0 = me3.gold
+    res["failed removed unpaid"] = Q3.claim(run3.players) == 0 and not Q3.active and me3.gold == g0
+    # a player who left gets no pick
+    run2.quests.offers = [["bloodmoon", "greater"]]
+    run2.quests.active = []
+    run2.quests.take("bloodmoon")
+    run2.quests._done(run2.quests.active[0])
+    run2.remove_player(1)
+    run2.quests.claim(run2.players)
+    run2.room.cleared = True
+    run2.enemies = []
+    a.boon_choice = b.boon_choice = None
+    run2.open_banked_levels()
+    res["left player no pick"] = a.boon_choice is not None and a.boon_choice["kind"] == "quest_reward" and         b.quest_bank == 0 and not b.boon_choice
+    # boss rooms
+    def boss_room(floor, sub, last="x"):
+        r, _ = new_run(app, {"start_floor": floor, "start_sub": sub})
+        r.room.kind = "boss"
+        r.last_boss = last
+        r.room.interactables = []
+        r.enemies = []
+        r.clear_room()
+        return r, [i for i in r.room.interactables if isinstance(i, QuestBoard)]
+    r, bs = boss_room(0, 2)
+    others = [i for i in r.room.interactables if isinstance(i, (Pedestal, BoonOrb, Portal))]
+    res["f1-3 board clear"] = len(bs) == 1 and others and all(bs[0].pos.distance_to(o.pos) > 90 for o in others)         and not bs[0].claim_only and len(r.quests.offers) == 4
+    r, bs = boss_room(5, 1)
+    res["f6-2 claim only"] = len(bs) == 1 and bs[0].claim_only and not r.quests.offers
+    r, bs = boss_room(4, 0, "pylon")
+    res["f5-1 no board"] = not bs
+    r, bs = boss_room(4, 1, "pylon")
+    res["f5-2 no board"] = not bs
+    r, bs = boss_room(5, 0)
+    res["f6-1 no board"] = not bs
+    # the board rides the loop
+    r, _ = new_run(app, {})
+    r.quests.offers = [["elites", "main"]]
+    r.quests.take("elites")
+    r.continue_loop()
+    res["loop keeps log+board"] = len(r.quests.active) == 1 and         sum(isinstance(i, QuestBoard) for i in r.room.interactables) == 1
+    for k, v in res.items():
+        print(f"  {k:22s} {'OK' if v else 'FAIL'}")
+    return all(res.values())
+
+
 def main():
     app = A.fresh_app("content")
     good = True
     for name, fn in (("actives", actives), ("synergies", synergies), ("daily", daily),
                      ("new content", new_content), ("levels", levels),
-                     ("item sources", sources), ("picker safety", picker_safe), ("quest defs", quest_defs), ("quest progress", quest_progress)):
+                     ("item sources", sources), ("picker safety", picker_safe), ("quest defs", quest_defs), ("quest progress", quest_progress),
+                     ("quest board", quest_board)):
         print(name.upper())
         try:
             r = fn(app)

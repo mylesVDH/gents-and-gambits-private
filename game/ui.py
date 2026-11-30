@@ -610,8 +610,10 @@ def draw_boon_choice(surf, run, mouse, sel=None):
     a = run.assets
     p = run.player
     bc = p.boon_choice
-    if bc.get("kind") == "level":
+    if bc.get("kind") in ("level", "quest_reward"):
         return draw_level_choice(surf, run, mouse, sel)
+    if bc.get("kind") == "quests":
+        return draw_quest_board(surf, run, mouse, sel)
     g = C.GODS[bc["god"]]
     T.dim(surf, T.BG_DEEP, 236)
     T.text(surf, T.display(46), "CHOOSE AN UPGRADE", (W // 2, 54), T.GOLD, "midtop")
@@ -684,6 +686,43 @@ def draw_boon_choice(surf, run, mouse, sel=None):
     label = f"ACCEPT {C.BOONS[offers[active][0]]['name'].upper()}" if can else "PICK AN UPGRADE"
     f = T.display(18)
     T.text(surf, f, T.fit(f, label, accept.width - 20), accept.center, T.BG if can else T.MUTED, "center")
+    return {"cards": cards, "accept": accept, "active": active}
+
+
+def draw_quest_board(surf, run, mouse, sel=None):
+    """The quest board's cards (a plain placeholder layout: Esc leaves). Same return as the other pickers."""
+    from .quests import MAIN, GREATER
+    p = run.player
+    bc = p.boon_choice
+    T.dim(surf, T.BG_DEEP, 236)
+    T.text(surf, T.display(46), "QUEST BOARD", (W // 2, 54), T.GOLD, "midtop")
+    T.text(surf, T.body(16), "Pick quests for the whole team · Esc to leave", (W // 2, 112), T.TEXT_2, "midtop")
+    offers = bc["offers"]
+    n = len(offers)
+    gap = 24
+    cw = min(360, (W - 80 - gap * (n - 1)) // max(1, n))
+    x0 = W // 2 - (n * cw + (n - 1) * gap) // 2
+    cards = [pygame.Rect(x0 + i * (cw + gap), 160, cw, 380) for i in range(n)]
+    hover_i = next((i for i, r in enumerate(cards) if r.collidepoint(mouse)), None)
+    active = sel if sel is not None and sel < n else hover_i
+    for i, (qid, kind) in enumerate(offers):
+        d = (GREATER if kind == "greater" else MAIN)[qid]
+        r = cards[i].move(0, -8 if i == active else 0)
+        T.box(surf, r, T.SURF, T.GOLD if i == active else T.LINE, 3)
+        T.text(surf, T.body(14, True), kind.upper(), (r.x + 18, r.y + 22), T.ORANGE if kind == "greater" else T.MUTED)
+        T.text(surf, T.display(24), T.fit(T.display(24), d["name"], r.width - 36), (r.x + 18, r.y + 52), T.TEXT)
+        desc = d["desc"].format(d["target"])
+        for j, ln in enumerate(T.wrap(T.body(16), desc, r.width - 36)[:4]):
+            T.text(surf, T.body(16), ln, (r.x + 18, r.y + 100 + j * 21), T.TEXT_2)
+        if d.get("handicap"):
+            for j, ln in enumerate(T.wrap(T.body(15), d["handicap"], r.width - 36)[:3]):
+                T.text(surf, T.body(15), ln, (r.x + 18, r.y + 200 + j * 20), (255, 110, 110))
+        T.text(surf, T.body(14), f"Press {i + 1}", (r.right - 18, r.bottom - 22), T.MUTED, "midright")
+    accept = pygame.Rect(x0 + n * cw + (n - 1) * gap - 300, 580, 300, 52)
+    can = active is not None
+    T.box(surf, accept, T.GOLD if can else T.SURF, T.GOLD if can else T.LINE_HI, 2)
+    T.text(surf, T.display(18), "TAKE THIS QUEST" if can else "PICK A QUEST", accept.center,
+           T.BG if can else T.MUTED, "center")
     return {"cards": cards, "accept": accept, "active": active}
 
 

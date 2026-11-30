@@ -82,7 +82,9 @@ class PlayScene(Scene):
         if e.type == pygame.KEYDOWN:
             if me is not None and me.boon_choice:
                 n = len(me.boon_choice["offers"])
-                if e.key in (pygame.K_1, pygame.K_2, pygame.K_3) and e.key - pygame.K_1 < n:
+                if me.boon_choice.get("kind") == "quests" and e.key == pygame.K_ESCAPE:
+                    self.boon_pick = -1  # leave the board (does not pause)
+                elif e.key in (pygame.K_1, pygame.K_2, pygame.K_3, pygame.K_4) and e.key - pygame.K_1 < n:
                     self.boon_pick = e.key - pygame.K_1
                 elif e.key in (pygame.K_LEFT, pygame.K_a):
                     self.boon_sel = ((self.boon_sel if self.boon_sel is not None else 0) - 1) % n
@@ -284,7 +286,8 @@ class GameScene(PlayScene):
             run.choose_boon(me, self.boon_pick)
         self.boon_pick = None
         if self.autopilot and me and me.boon_choice:
-            run.choose_boon(me, 0)
+            quest_board = me.boon_choice.get("kind") == "quests"
+            run.choose_boon(me, -1 if quest_board and not run.quests.takeable() else 0)
         inputs = {}
         for p in run.players:
             if p.pid == run.local_pid:

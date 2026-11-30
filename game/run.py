@@ -244,6 +244,19 @@ class Run(World):
         self.emit("floor", None, floor=self.floor_idx)
         if self.floor_idx == 0 and self.sub == 0 and self.loop == 0 and not self.options.get("boss"):
             self.room.interactables.append(BoonOrb(V(ROOM.centerx, ROOM.centery - 60), random.choice(gods)))
+        if self.floor_idx == 0 and self.sub == 0:  # every loop: the first room has the quest board
+            self.place_board(self.room, V(ROOM.centerx - 230, ROOM.centery - 30))
+
+    def place_board(self, room, want, claim_only=False):
+        """The quest board near `want`: on open floor and more than 90 px from everything else the room holds."""
+        keep = [i.pos for i in room.interactables]
+        spot = self.free_spot(want)
+        for dx, dy in ((0, 0), (-120, 0), (120, 0), (0, 120), (0, -120), (-240, 60), (240, 60), (-300, -100)):
+            cand = self.free_spot(V(want) + V(dx, dy))
+            if all(cand.distance_to(k) > 110 for k in keep):
+                spot = cand
+                break
+        return self.quests.spawn_board(room, spot, claim_only)
 
     def place_players(self, center, axis=V(1, 0)):
         n = len(self.players)
@@ -764,6 +777,11 @@ class Run(World):
             room.interactables.append(BoonOrb(c + V(340 if pylon_room else 170, 60 if pylon_room else 30),
                                               random.choice(list(C.GODS))))
             room.interactables.append(Portal(c + V(0, 200 if pylon_room else 130)))
+            style = self.floor_def.get("style")
+            if floor_end and not pylon_room and style != "ballroom":
+                self.place_board(room, c + V(-300, 60))
+            elif style == "ballroom" and self.sub == C.SUBFLOORS - 2:  # claim-only: Ali's door is the next boss
+                self.place_board(room, c + V(-300, 60), claim_only=True)
             for _ in range(n):
                 room.pickups.append(self.make_pickup(c + V(0, 140 if pylon_room else 20), "heart"))
             self.toast("The pylon is awake." if pylon_room else "Boss defeated!", GOLD)
@@ -1032,12 +1050,15 @@ class Run(World):
         if self.final is not None:
             return
         for p in self.players:
-            if p.level_bank <= 0 or p.boon_choice or not p.alive:
+            if (p.level_bank <= 0 and p.quest_bank <= 0) or p.boon_choice or not p.alive:
                 continue
             room = self.room_of(p)
             if not room.cleared or (room is self.room and any(not e.dead for e in self.enemies)):
                 continue
-            self.open_level_choice(p)
+            if p.quest_bank > 0:
+                self.open_quest_reward(p)
+            else:
+                self.open_level_choice(p)
 
     def open_level_choice(self, p):
         """LEVEL_CHOICES different items (never boss items), preferring ones nobody holds; better odds when higher."""
@@ -1055,6 +1076,35 @@ class Run(World):
                              opened=self.time)
         self.sound.play("item", pos=p.pos)
 
+    def open_quest_reward(self, p):
+        """A Greater quest's pick: 1 of 2 quest upgrades, preferring ones the player doesn't hold."""
+        from .quests import QUEST_ITEMS
+        new = [i for i in QUEST_ITEMS if i not in p.items]
+        random.shuffle(new)
+        old = [i for i in QUEST_ITEMS if i in p.items]
+        random.shuffle(old)
+        offers = [[i, "quest"] for i in (new + old)[:2]]
+        p.boon_choice = dict(kind="quest_reward", offers=offers, opened=self.time)
+        self.sound.play("item", pos=p.pos)
+
+    def choose_quest(self, player, index):
+        """A card on the quest board: take it if it is still there, then show what is left (or close)."""
+        bc = player.boon_choice
+        qid = bc["offers"][index][0]
+        Q = self.quests
+        if not any(o[0] == qid for o in Q.offers):
+            self.toast("Already taken", (255, 180, 100), player)
+        elif not Q.take(qid):
+            kind = next(k for i, k in bc["offers"] if i == qid)
+            self.toast("2 main quests already active" if kind == "main" else "A Greater quest is already active",
+                       (255, 180, 100), player)
+        else:
+            self.sound.play("item", pos=player.pos)
+        if Q.takeable():
+            player.boon_choice = dict(kind="quests", offers=[list(o) for o in Q.offers], opened=self.time)
+        else:
+            player.boon_choice = None
+
     def choose_level_item(self, p, iid):
         p.boon_choice = None
         p.level_bank = max(0, p.level_bank - 1)
@@ -1067,12 +1117,26 @@ class Run(World):
 
     def choose_boon(self, player, index):
         bc = player.boon_choice
-        if not bc or not (0 <= index < len(bc["offers"])):
+        if not bc:
+            return
+        if bc.get("kind") == "quests" and index == -1:  # leave the board without taking anything
+            player.boon_choice = None
+            return
+        if not (0 <= index < len(bc["offers"])):
             return
         if self.time - bc.get("opened", -99.0) < 0.5:  # a picker that just opened ignores clicks/keys for a moment
             return                                      # (1-3 swap guns, A dashes: no item taken unread)
         if bc.get("kind") == "level":
             self.choose_level_item(player, bc["offers"][index][0])
+            return
+        if bc.get("kind") == "quests":
+            self.choose_quest(player, index)
+            return
+        if bc.get("kind") == "quest_reward":
+            player.boon_choice = None
+            player.quest_bank = max(0, player.quest_bank - 1)
+            player.inv = max(player.inv, 1.0)
+            self.give_item(bc["offers"][index][0], player)
             return
         bid, ri = bc["offers"][index]
         self.apply_boon(player, bid, ri)

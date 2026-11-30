@@ -992,5 +992,44 @@ class Fountain(Interactable):
             pygame.draw.circle(surf, (150, 210, 255), (int(x + math.sin(a) * 10), int(y - 60 + (k * 7 + self.t * 30) % 34)), 2)
 
 
+class QuestBoard(Interactable):
+    """The quest board with the quest giver beside it. Claims finished quests and offers new ones; never goes away.
+    claim_only: it only pays out (the Ball Room's board, where nothing taken could pay out)."""
+    solid = False
+    radius = 44
+
+    def __init__(self, pos, claim_only=False):
+        super().__init__(pos)
+        self.claim_only = bool(claim_only)
+
+    def prompt(self, run, player):
+        return "[E] Quest board"
+
+    def interact(self, run, player):
+        if player.downed:
+            return
+        run.quests.claim(run.players)
+        offers = [list(o) for o in run.quests.offers]
+        if offers and not self.claim_only and not player.boon_choice:
+            player.boon_choice = dict(kind="quests", offers=offers, opened=run.time)
+            run.sound.play("item", pos=player.pos)
+
+    def draw(self, surf, off, assets):
+        x, y = int(self.pos.x + off[0]), int(self.pos.y + off[1])
+        bob = math.sin(self.t * 2.4) * 2
+        wood, dark = (118, 78, 44), (70, 44, 24)
+        pygame.draw.rect(surf, dark, (x - 6, y - 10, 12, 52))  # the post
+        board = pygame.Rect(x - 40, y - 58, 80, 56)
+        pygame.draw.rect(surf, wood, board, border_radius=4)
+        pygame.draw.rect(surf, dark, board, 3, border_radius=4)
+        for i, (dx, dy, c) in enumerate(((-28, -46, (240, 235, 210)), (2, -48, (240, 220, 160)),
+                                         (-14, -26, (225, 235, 240)), (14, -28, (240, 235, 210)))):
+            pygame.draw.rect(surf, c, (x + dx, y + dy, 20, 16))
+            pygame.draw.circle(surf, (200, 50, 50), (x + dx + 10, y + dy + 2), 2)
+        draw_text(surf, assets.font(22, True), "QUESTS", (x, y - 66 + bob), GOLD, "midbottom")
+        img = assets.get("NPC/Quest Giver", 110)
+        surf.blit(img, img.get_rect(midbottom=(x + 78, y + 44)))
+
+
 INTERACTABLE_CLASSES = {c.__name__: c for c in (Pedestal, Chest, Shrine, Portal, Shopkeeper, BoonOrb, Altar,
-                                                 Fountain)}
+                                                 Fountain, QuestBoard)}

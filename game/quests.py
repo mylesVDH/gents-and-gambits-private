@@ -4,6 +4,11 @@ Main quests are free and have no handicap (the team holds 2 at a time). A Greate
 while it is active and pays a quest-only upgrade (1 at a time).
 """
 
+import random
+
+from .settings import GOLD
+from .util import V
+
 # track: what the quest counts. target: its base number (0 when it is a yes/no objective). {0} in desc = the target.
 MAIN = {
     "elites": dict(name="Elite Hunter", desc="Kill {0} elites", fail="", track="elites", target=12),
@@ -156,3 +161,49 @@ class QuestLog:
         for q in self._live():
             if q["kind"] == "greater":
                 self._fail(q, "not finished in time")
+
+    # ------------------------------------------------------------------ the board
+    def takeable(self):
+        """The offers whose slot is free (2 main / 1 greater active)."""
+        live = self._live()
+        return [o for o in self.offers
+                if len([q for q in live if q["kind"] == o[1]]) < (1 if o[1] == "greater" else 2)]
+
+    def spawn_board(self, room, pos, claim_only=False):
+        """Put a quest board in `room`: the finished/failed handicaps settle (on_board), then 3 main and 1 Greater
+        quest that are not already on the log are offered (none on a claim-only board)."""
+        from .entities import QuestBoard
+        run = self.run
+        self.on_board()
+        self.offers = []
+        if not claim_only:
+            seed = run.options.get("seed")
+            rng = random.Random(f"{seed}:{run.loop}:{run.floor_idx}:{run.sub}:quests") if seed is not None                 else random
+            have = {q["id"] for q in self.active}
+            main = [i for i in MAIN if i not in have]
+            great = [i for i in GREATER if i not in have]
+            self.offers = [[i, "main"] for i in rng.sample(main, min(3, len(main)))] +                           [[i, "greater"] for i in rng.sample(great, min(1, len(great)))]
+        room.quest_board = True
+        board = QuestBoard(pos, claim_only)
+        room.interactables.append(board)
+        return board
+
+    def claim(self, players):
+        """Pay every finished quest to the team and clear finished/failed ones off the log. Returns how many paid."""
+        run = self.run
+        paid = 0
+        for q in [q for q in self.active if q["state"] == "done"]:
+            great = q["kind"] == "greater"
+            for p in players:
+                gold = (40 + 20 * run.floor_idx) * (2.5 if great else 1.0) * (1.25 if p.items.get("qmaster") else 1.0)
+                p.gold += int(round(gold))
+                run.fx.text(p.pos - V(0, 80), f"+${int(round(gold))}", GOLD, 24)
+                if great:
+                    p.quest_bank += 1
+            run.give_level_share(1.0 if great else 0.5)
+            paid += 1
+        self.active = [q for q in self.active if q["state"] == "active"]
+        if paid:
+            run.sound.play("item")
+            run.toast("Quest reward!" if paid == 1 else f"{paid} quest rewards!", GOLD)
+        return paid
