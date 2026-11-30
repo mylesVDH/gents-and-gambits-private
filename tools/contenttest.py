@@ -2719,6 +2719,15 @@ def abilities_a(app):
     res["fan: no second ring before 0.25 s"] = len(shots3) == 18
     me3, shots3, mine3 = fan(top("fan_echo"), 0.3)
     res["fan: Echo Ring, a second ring at 100%"] = len(shots3) == 36
+    echo_proc = []
+    for rk in (1, 2, 3):
+        run, me3, e = _ab_fight(app, "fan", {"fan_echo": rk})
+        me3.use_special(run, me3.pos + V(100, 0))
+        first = {id(b) for b in run.bullets}
+        _ab_step(run, 0.3, (e, e.pos))
+        second = [b for b in run.bullets if b.owner == "player" and id(b) not in first]
+        echo_proc.append(len(second) == 18 and all(b.proc == 0 for b in second) and all(b.proc == 1 for b in run.bullets if id(b) in first))
+    res["fan: Echo Ring bullets roll no on-hit effects at every rank"] = all(echo_proc)
     run, me3, e = _ab_fight(app, "fan", top("fan_echo"))
     shots3 = _ab_count(me3, "bullet")
     me3.use_special(run, me3.pos + V(100, 0))
@@ -2873,13 +2882,75 @@ def abilities_a(app):
     def coins(abil):
         run, me, e = _ab_fight(app, "bubble", abil)
         me.use_special(run, me.pos)
-        run.room.pickups = []
+        made = _ab_count(run, "make_pickup")  # (the player picks coins up as they fall)
         random.seed(7)
-        eat(me, run, 300)
-        return sum(1 for pk in run.room.pickups if pk.kind == "coin")
+        for _ in range(30):  # casts of 10 bullets: the cap of 5 a cast does not bite
+            me.bubble_coins = 0
+            eat(me, run, 10)
+        return sum(1 for a, k in made if a[1] == "coin")
     c0, c3 = coins({}), coins(top("bub_foam"))
-    res["bubble: Lucky Foam drops a coin for ~15% of the eaten bullets (seeded)"] = c0 == 0 and 25 <= c3 <= 65 and \
-        c3 == coins(top("bub_foam"))
+    res["bubble: Lucky Foam drops a coin for ~15% of the eaten bullets (seeded)"] = c0 == 0 and 25 <= c3 <= 65
+
+    run, me, e = _ab_fight(app, "bubble", top("bub_foam"))
+    me.use_special(run, me.pos)
+    run.room.pickups = []
+    random.seed(3)
+    eat(me, run, 300)
+    res["bubble: Lucky Foam drops at most 5 coins a cast"] = sum(1 for pk in run.room.pickups if pk.kind == "coin") == 5
+    run, me, e = _ab_fight(app, "bubble", {})
+    me.use_special(run, me.pos)
+    eat(me, run, 3)
+    res["bubble: no Lucky Foam card, no coin roll"] = not [pk for pk in run.room.pickups if pk.kind == "coin"]
+
+    # --- a downed player's delayed effects and endings do not fire
+    run, me, e = _ab_fight(app, "orbital", top("orb_barrage"))
+    booms = _ab_count(run, "explode")
+    me.use_special(run, me.pos + V(300, 0))
+    me.downed = True
+    _ab_step(run, 2.0, (e, e.pos))
+    res["downed: no Barrage strikes land"] = not booms
+    run, me, e = _ab_fight(app, "fan", top("fan_echo"))
+    shots = _ab_count(me, "bullet")
+    me.use_special(run, me.pos)
+    me.downed = True
+    _ab_step(run, 0.5, (e, e.pos))
+    res["downed: no Echo Ring"] = len(shots) == 18
+    run, me, e = _ab_fight(app, "slam", top("slam_after"), 100)
+    calls = _ab_count(me, "slam_hit")
+    me.use_special(run, me.pos)
+    me.downed = True
+    _ab_step(run, 0.7, (e, e.pos))
+    res["downed: no Aftershock"] = len(calls) == 1
+    run, me, e = _ab_fight(app, "overclock", top("oc_discharge"), 100)
+    me.use_special(run, me.pos)
+    hp = e.hp
+    me.downed = True
+    me.tick_timers(9.0, run)
+    res["downed: no Discharge"] = e.hp == hp
+    run, me, e = _ab_fight(app, "bubble", top("bub_pop"))
+    me.use_special(run, me.pos)
+    eat(me, run, 4)
+    shots = _ab_count(me, "bullet")
+    me.downed = True
+    me.tick_timers(9.0, run)
+    res["downed: no Pop!"] = not shots
+
+    # --- the HUD reads the real cooldown
+    run, me, e = _ab_fight(app, "fan", top("fan_quick"))
+    me.use_special(run, me.pos)
+    res["HUD: the special tile is empty right after a cast with Quickdraw"] =         abs(1 - me.special_cd / me.special_cd_for(me.special)) < 1e-9
+    import pygame
+    from game import ui
+    tiles = []
+    real_tile = ui._ability_tile
+    ui._ability_tile = lambda surf, rect, frac, *a, **k: tiles.append(frac)
+    try:
+        ui._abilities(pygame.Surface((1280, 720)), run, me, 600)
+    finally:
+        ui._ability_tile = real_tile
+    res["HUD: the drawn tile fraction is 0 after the cast"] = bool(tiles) and abs(tiles[0]) < 1e-9
+    from game.netsync import PlayerView
+    res["HUD: a co-op view has special_cd_for too"] = hasattr(PlayerView, "special_cd_for")
 
     # --- the cooldown cut is capped at 35% in total
     me.abil = top("fan_quick", "oc_coolant", "bub_soap", "orb_fast", "sun_siesta", "gren_pin")
@@ -2897,10 +2968,15 @@ def abilities_a(app):
 def main():
     app = A.fresh_app("content")
     good = True
-    for name, fn in (("actives", actives), ("synergies", synergies), ("daily", daily),
+    sections = (("actives", actives), ("synergies", synergies), ("daily", daily),
                      ("new content", new_content), ("levels", no_ability_cards(levels)), ("blessing levels", no_ability_cards(blessing_levels)), ("abilities", abilities), ("ability cards a", abilities_a),
                      ("item sources", sources), ("picker safety", picker_safe), ("medic", medic), ("melee", melee), ("shots", shots), ("rocket", rocket), ("quest defs", quest_defs), ("quest progress", quest_progress),
-                     ("quest board", quest_board), ("doors", doors), ("discord", discord)):
+                     ("quest board", quest_board), ("doors", doors), ("discord", discord))
+    unknown = [n for n in ONLY if n not in dict(sections)]
+    if unknown:
+        print("UNKNOWN SECTION:", unknown, "- known:", [n for n, _ in sections])
+        return False
+    for name, fn in sections:
         if ONLY and name not in ONLY:
             continue
         print(name.upper())

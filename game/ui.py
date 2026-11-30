@@ -108,7 +108,7 @@ def _abilities(surf, run, p, top):
     y = top - 12 - 64
     sp = C.SPECIALS[p.special]
     from .controls import hud
-    _ability_tile(surf, pygame.Rect(20, y, 64, 64), 1 - p.special_cd / sp["cd"], hud("special"), sp["name"])
+    _ability_tile(surf, pygame.Rect(20, y, 64, 64), 1 - p.special_cd / p.special_cd_for(p.special), hud("special"), sp["name"])
     x = 96
     if p.active:
         ad = C.ACTIVES[p.active]
@@ -460,7 +460,7 @@ def draw_map_screen(surf, run, mouse=(0, 0), scroll=0):
     sp = C.SPECIALS[p.special]
     from .controls import hud
     y = row(y, lambda r: T.text(L, T.display(13), hud("special"), r.center, T.ORANGE, "center"), sp["name"],
-            f"Special · {sp['cd']:g} s cooldown", T.ORANGE)
+            f"Special · {p.special_cd_for(p.special):.3g} s cooldown", T.ORANGE)
     if p.active:
         ad = C.ACTIVES[p.active]
         y = row(y, lambda r: draw_item_icon(L, a, p.active, r.center, 28), ad["name"],
