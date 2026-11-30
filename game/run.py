@@ -21,7 +21,7 @@ EMPTY_INPUT = dict(move=(0, 0), aim=(640, 360), fire=False, pressed=())
 
 BOSS_RATE = 0.04      # a boss takes at most ~4% of its max HP per second at full value ...
 BOSS_OVERFLOW = 0.15  # ... and only 15% of anything beyond that (The Celestial is exempt)
-FINAL_RATE = 0.022    # Ali's final: slower still, so every one of his five phases gets played
+FINAL_RATE = 0.016    # Ali's final: slower still, so every one of his five phases gets played (was 0.022)
 # Multiplayer scaling, per player beyond the first (2 players = 1x these, 8 players = 7x):
 COOP = dict(hp=0.30,        # enemy HP                                   (was 0.40)
             boss_hp=0.55,   # boss HP (The Celestial and Ali's final too) (was 0.70)

@@ -19,7 +19,7 @@ from .util import V, draw_text, wrap_text
 from .enemies import Enemy
 from . import content as C
 
-CFG = dict(attack_time=[9.0, 9.5, 10.0, 10.5, 11.0], speed=[1.45, 1.6, 1.75, 1.9, 2.05], density=0.72,
+CFG = dict(attack_time=[9.0, 9.5, 10.0, 10.5, 11.0], speed=[1.45, 1.6, 1.75, 1.9, 2.05], density=0.6,  # was 0.72 (lower = denser)
            breather=1.25)
 INTRO = ["So. You made it through every floor.",
          "The Classroom. David's Domain. The Storm. Even The Void.",
@@ -52,9 +52,9 @@ PATTERNS = {  # mostly one attack at a time; never more than two together
         ["allin", "cards"], ["x_blaster", "invoices"], ["toccata", "coins"]],
 }
 # OVERWHELM: on top of every attack he keeps a constant pressure layer going (at PRESSURE_SLOW x its usual interval)
-PRESSURE = {1: [], 2: [], 3: [], 4: ["cards"], 5: ["cards"]}
+PRESSURE = {1: [], 2: [], 3: ["cards"], 4: ["cards"], 5: ["cards"]}  # phase 3 joined (was from 4)
 PRESSURE_SLOW = 2.2
-BREATHER = [1.25, 1.1, 0.95, 0.8, 0.6]  # the pause between attacks shrinks every phase
+BREATHER = [1.0, 0.85, 0.7, 0.55, 0.4]  # the pause between attacks shrinks every phase (was 1.25 ... 0.6)
 INTERVALS = {"ties": 0.28, "doors": 1.1, "buttons": 0.48, "beams": 0.8, "cheese": 0.9, "math": 0.24, "crush": 3.6,
              "spot": 1.9, "papers": 0.48, "hats": 0.65, "dash": 0.95, "ring": 1.5, "eyes": 1.6, "tiles": 1.45,
              "phone": 3.2, "bolts": 0.6, "spiral": 0.16, "sidebuttons": 0.3, "burst": 1.3, "aimed": 0.85,
@@ -127,8 +127,8 @@ class AliBoss(Enemy):
         self.engine = engine
         self.bid = "ali_final"
         self.name = "ALI SHALILEH - ENRAGED"
-        self.hp = self.max_hp = 2600 * run.hp_mult(late=False) * run.coop_boss_scale() * (1 + 0.25 * run.loop)
-        self.dmg = 20 * run.diff_mult  # touching him (his WALTZ dash) hits for the same flat 20
+        self.hp = self.max_hp = 4200 * run.hp_mult(late=False) * run.coop_boss_scale() * (1 + 0.25 * run.loop)
+        self.dmg = 26 * run.diff_mult  # touching him (his WALTZ dash) hits for the same flat 26
         self.radius = 52
         self.spawn_t = 0.0
         self.active = True
@@ -223,7 +223,7 @@ class AliEngine:
                 y += math.sin(a) * rng.uniform(12, 34)
                 pts.append((x, y))
             self.cracks.append(pts)
-        self.hit_dmg = 20  # was 16 (The Celestial sets her own)
+        self.hit_dmg = 26  # was 20, 16 before that (The Celestial sets her own)
         if not view:
             self.boss = AliBoss(run, self)
             run.enemies.append(self.boss)
