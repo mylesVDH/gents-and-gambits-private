@@ -33,8 +33,8 @@ WEAPONS = {
     # ---- found guns (finite ammo)
     "minigun": dict(name="Minigun", dmg=6, delay=0.045, mag=150, reload=2.4, spread=12, pellets=1,
                     speed=900, range=650, ammo=900, size=4, color=(255, 255, 160)),
-    "rocket": dict(name="Rocket Launcher", dmg=55, delay=0.75, mag=3, reload=1.6, spread=0, pellets=1,
-                   speed=620, range=900, ammo=36, size=9, color=(255, 120, 60), explode=110),
+    "rocket": dict(name="Rocket Launcher", dmg=75, delay=0.75, mag=3, reload=1.6, spread=0, pellets=1,
+                   speed=620, range=900, ammo=36, size=9, color=(255, 120, 60), explode=130, guided=True),
     "railgun": dict(name="Railgun", dmg=110, delay=1.1, mag=2, reload=1.6, spread=0, pellets=1,
                     speed=2800, range=1500, ammo=30, size=6, color=(120, 255, 255), pierce=99, streak=True),
     "crossbow": dict(name="Crossbow", dmg=34, delay=0.42, mag=1, reload=0.45, spread=0, pellets=1,

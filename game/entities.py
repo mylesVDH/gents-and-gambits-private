@@ -11,6 +11,8 @@ from . import shots
 CONTRAST = False  # Settings > Game > Enemy bullets: High contrast (bright core, white and black rims)
 
 
+ROCKET_TURN = 3.0   # rad/s a guided rocket can turn
+ROCKET_ARRIVE = 30  # px: within this of the cursor it stops steering
 BALLROOM_KINDS = ("note", "petal", "shard")
 PRICE_FN = None  # set by World.draw_world: base price -> the price the local player pays
 
@@ -27,6 +29,8 @@ class Bullet:
     split = 0      # enemy bullets: shrapnel count when it dies
     lob = None     # [from, to, t, T, arc]: lobbed projectile, lands at "to"
     haz = None     # (radius, dps, life, kind, color): hazard left where a lob lands
+    guided = False     # Rocket Launcher: steers toward its owner's cursor until it gets there
+    guide_done = False  # reached the cursor: flies straight from then on (no orbiting)
     look = None    # player shots: which gun's look to draw (game/shots.py); None = the plain round shot
 
     def __init__(self, pos, vel, dmg, owner, color, size=6, rng=800, pierce=0, bounce=0, homing=0.0,
@@ -91,6 +95,17 @@ class Bullet:
             return
         if self.owner == "heal":
             self.steer_heal(dt, run)
+        if self.guided and not self.guide_done and self.owner == "player":
+            src = self.src
+            aim = getattr(src, "aim_pos", None) if src is not None else None
+            if aim is not None and not src.dead and not src.downed:
+                to = V(aim) - self.pos
+                if to.length() < ROCKET_ARRIVE:
+                    self.guide_done = True
+                elif self.vel.length_squared() > 1:
+                    diff = math.atan2(self.vel.cross(to), self.vel.dot(to))
+                    lim = ROCKET_TURN * dt
+                    self.vel.rotate_ip_rad(max(-lim, min(lim, diff)))
         if self.homing and self.owner == "player":
             tgt = run.nearest_enemy(self.pos, 420, exclude=self.hit_ids)
             if tgt is not None:

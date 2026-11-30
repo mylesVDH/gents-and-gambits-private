@@ -2,6 +2,7 @@
 
     python tools/contenttest.py
 """
+import math
 import os
 import random
 import sys
@@ -1681,12 +1682,114 @@ def shots(app):
     return all(res.values())
 
 
+def rocket(app):
+    """Rocket Launcher: 75 damage, 130 blast, rockets steer toward the cursor (not enemies) and stop at it."""
+    from game.entities import Bullet
+    res = {}
+    W = C.WEAPONS["rocket"]
+    res["rocket: dmg 75, explode 130, guided"] = W["dmg"] == 75 and W["explode"] == 130 and W.get("guided") is True
+
+    def heading(b):
+        return math.atan2(b.vel.y, b.vel.x)
+
+    def adiff(a, b):
+        return abs((a - b + math.pi) % (2 * math.pi) - math.pi)
+
+    def fire(me, run, cursor, ang=0.0):
+        me.pos = V(640, 400)
+        me.aim_pos = V(me.pos) + V(cursor)
+        return me.make_bullet(run, V(me.pos), ang, W)
+
+    run, me, e = fresh_fight(app)
+    run.enemies = []
+    b = fire(me, run, (0, -400))
+    res["rocket: bullet flagged guided"] = b.guided is True and b.guide_done is False
+    h0 = heading(b)
+    for _ in range(6):
+        b.update(1 / 60, run)
+    d = adiff(heading(b), h0)
+    res["rocket: 0.1 s turn in (0.2, 0.31]"] = 0.2 < d <= 0.31
+    best = 1e9
+    for _ in range(90):
+        b.update(1 / 60, run)
+        best = min(best, b.pos.distance_to(me.aim_pos))
+    res["rocket: passes within 40 px of cursor"] = best <= 40
+    # cursor behind: no instant flip
+    b = fire(me, run, (-400, 0))
+    h0, el = heading(b), 0.0
+    ok = True
+    for _ in range(20):
+        b.update(1 / 60, run)
+        el += 1 / 60
+        ok &= adiff(heading(b), h0) <= 3.0 * el + 0.01
+    res["rocket: cursor behind, no instant flip"] = ok and adiff(heading(b), h0) > 0.5
+    # arrival: guide_done, then straight
+    b = fire(me, run, (0, -400))
+    for _ in range(200):
+        b.update(1 / 60, run)
+        if b.guide_done:
+            break
+    res["rocket: guide_done on arrival"] = b.guide_done
+    h1 = heading(b)
+    for _ in range(30):
+        b.update(1 / 60, run)
+    res["rocket: no orbit after arrival"] = adiff(heading(b), h1) < 1e-6
+    # homing item must not take over
+    run, me, e = fresh_fight(app)
+    me.stats["homing"] = 2
+    e.pos = me.pos + V(0, 250)
+    me.aim_pos = V(me.pos) + V(400, 0)
+    b = me.make_bullet(run, V(me.pos), -math.pi / 2 + 0.0, W)
+    res["rocket: homing item ignored (homing 0)"] = b.homing == 0
+    for _ in range(12):
+        b.update(1 / 60, run)
+    # fired straight up, cursor to the right -> must turn clockwise toward +x, not toward the enemy below
+    res["rocket: follows cursor, not enemy"] = b.vel.x > 0
+    # shooter downed / gone
+    run, me, e = fresh_fight(app)
+    run.enemies = []
+    b = fire(me, run, (0, -400))
+    me.downed = True
+    h0 = heading(b)
+    for _ in range(10):
+        b.update(1 / 60, run)
+    ok = adiff(heading(b), h0) < 1e-6
+    me.downed = False
+    b = fire(me, run, (0, -400))
+    b.src = None
+    h0 = heading(b)
+    for _ in range(10):
+        b.update(1 / 60, run)
+    ok &= adiff(heading(b), h0) < 1e-6
+    me.dead = True
+    b = fire(me, run, (0, -400))
+    h0 = heading(b)
+    for _ in range(10):
+        b.update(1 / 60, run)
+    ok &= adiff(heading(b), h0) < 1e-6
+    me.dead = False
+    res["rocket: downed/dead/no shooter -> straight"] = ok
+    # blast
+    run, me, e = fresh_fight(app)
+    e.pos = V(me.pos) + V(120, 0)
+    e.hp = e.max_hp = 10 ** 6
+    hp0 = e.hp
+    rb = me.make_bullet(run, V(me.pos), 0.0, W)
+    rb.crit = False
+    rb.die(run)  # the real explosion path (blast = 0.8 x the shot's damage, as for every explosive)
+    lost = hp0 - e.hp
+    res["rocket: blast hits at 120 px for 75 x mult"] = lost > 0 and abs(lost - 75 * me.damage_mult() * 0.8) < 0.1 * 75 * me.damage_mult()
+    for k, v in res.items():
+        print(f"  {k:38s} {'OK' if v else 'FAIL'}")
+    return all(res.values())
+
+
 def main():
     app = A.fresh_app("content")
     good = True
     for name, fn in (("actives", actives), ("synergies", synergies), ("daily", daily),
                      ("new content", new_content), ("levels", levels),
-                     ("item sources", sources), ("picker safety", picker_safe), ("medic", medic), ("melee", melee), ("shots", shots), ("quest defs", quest_defs), ("quest progress", quest_progress),
+                     ("item sources", sources), ("picker safety", picker_safe), ("medic", medic), ("melee", melee), ("shots", shots), ("rocket", rocket), ("quest defs", quest_defs), ("quest progress", quest_progress),
                      ("quest board", quest_board)):
         print(name.upper())
         try:
