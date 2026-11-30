@@ -28,11 +28,58 @@ def _log(*a):
         print("[discord]", *a, flush=True)
 
 
+READ_TIMEOUT = 5.0  # Discord answers at once; one that stays silent this long is hung: drop it and try again later
+
+
+class _WinPipe:
+    """Discord's Windows pipe. Reads wait at most `timeout` seconds (a plain read on a pipe would wait forever if
+    Discord hangs): PeekNamedPipe says how much is waiting, and only that much is read."""
+
+    def __init__(self, f, timeout=READ_TIMEOUT):
+        import ctypes
+        import msvcrt
+        from ctypes import wintypes
+        self.f, self.timeout, self.ctypes = f, timeout, ctypes
+        self.handle = msvcrt.get_osfhandle(f.fileno())
+        self.peek = ctypes.WinDLL("kernel32").PeekNamedPipe
+        self.peek.argtypes = [wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p,
+                              ctypes.POINTER(wintypes.DWORD), ctypes.c_void_p]
+        self.peek.restype = wintypes.BOOL
+
+    def write(self, data):
+        self.f.write(data)
+
+    def read(self, n):
+        avail = self.ctypes.wintypes.DWORD(0)
+        deadline = time.monotonic() + self.timeout
+        while True:
+            if not self.peek(self.handle, None, 0, None, self.ctypes.byref(avail), None):
+                return b""  # the pipe broke: Discord quit
+            if avail.value:
+                return self.f.read(min(n, avail.value))
+            if time.monotonic() > deadline:
+                raise TimeoutError("Discord did not answer")
+            time.sleep(0.01)
+
+    def close(self):
+        self.f.close()
+
+
+def _win_open(path, timeout=READ_TIMEOUT):
+    f = open(path, "r+b", buffering=0)
+    try:
+        return _WinPipe(f, timeout)
+    except Exception:
+        f.close()
+        raise
+
+
 class _Sock:
-    """A unix socket with the same write / read / close as the Windows pipe file."""
+    """A unix socket with the same write / read / close as the Windows pipe."""
 
     def __init__(self, sock):
         self.sock = sock
+        sock.settimeout(READ_TIMEOUT)
 
     def write(self, data):
         self.sock.sendall(data)
@@ -49,7 +96,7 @@ def open_pipe():
     if sys.platform == "win32":
         for i in range(10):
             try:
-                return open(rf"\\.\pipe\discord-ipc-{i}", "r+b", buffering=0)
+                return _win_open(rf"\\.\pipe\discord-ipc-{i}")
             except OSError:
                 continue
         raise OSError("Discord is not running")
@@ -69,6 +116,7 @@ def open_pipe():
 class Presence:
     RETRY = 15.0   # seconds between tries to reach Discord
     MIN_GAP = 5.0  # Discord takes about one status change per 5 s; newer ones wait (only the latest is sent)
+    KEEPALIVE = 60.0  # the same status is sent again this often: a Discord that quit or restarted is found
 
     def __init__(self, client_id=CLIENT_ID, connect=None):
         self.client_id = client_id
@@ -134,9 +182,9 @@ class Presence:
                         self._drop()
                     continue
                 key = json.dumps(want, sort_keys=True)
-                if key == self._sent_key and self._conn is not None:
-                    continue
                 now = time.monotonic()
+                if key == self._sent_key and self._conn is not None and now - last_send < self.KEEPALIVE:
+                    continue
                 if self._conn is None:
                     if now < next_try:
                         continue

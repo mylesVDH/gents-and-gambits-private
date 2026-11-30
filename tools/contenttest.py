@@ -2355,6 +2355,41 @@ def discord(app):
     res["no Discord: quiet, not connected"] = not p.connected and p.sent == 0
     p.close()
 
+    # a restarted Discord is found even when the status never changes: the same status is sent again now and then
+    log3 = []
+    p = D.Presence(connect=lambda: FakePipe(log3))
+    p.RETRY, p.MIN_GAP, p.KEEPALIVE = 0.05, 0.0, 0.2
+    p.set({"details": "In the main menu"})
+    res["same status re-sent (finds a restarted Discord)"] = wait(
+        lambda: sum(op == 1 and m.get("cmd") == "SET_ACTIVITY" for op, m in log3) >= 3)
+    p.close()
+
+    # Discord alive but never answering: the read gives up and it tries again (a real Windows pipe that stays silent)
+    if sys.platform == "win32":
+        import ctypes
+        from ctypes import wintypes
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.CreateNamedPipeW.restype = wintypes.HANDLE
+        k32.CreateNamedPipeW.argtypes = [wintypes.LPCWSTR] + [wintypes.DWORD] * 6 + [ctypes.c_void_p]
+        k32.CloseHandle.argtypes = [wintypes.HANDLE]
+        name = rf"\\.\pipe\gg-discord-test-{os.getpid()}"
+        servers = [k32.CreateNamedPipeW(name, 3, 0, 255, 4096, 4096, 0, None) for _ in range(4)]
+        tries = []
+
+        def silent():  # counts only connections that really reached the pipe
+            conn = D._win_open(name, timeout=0.2)
+            tries.append(1)
+            return conn
+
+        p = D.Presence(connect=silent)
+        p.RETRY, p.MIN_GAP = 0.05, 0.0
+        p.set({"details": "a"})
+        res["silent Discord: gives up and retries"] = wait(lambda: len(tries) >= 2) and not p.connected
+        p.close()
+        time.sleep(0.3)
+        for h in servers:
+            k32.CloseHandle(h)
+
     # the status for each scene
     res["setting defaults on"] = app.meta.settings.get("discord") is True
     app.set_scene(MainMenu(app))
