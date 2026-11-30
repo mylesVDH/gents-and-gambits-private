@@ -14,6 +14,7 @@ os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+ONLY = sys.argv[1:]  # section names to run (all when empty), e.g. `contenttest.py "ability cards a"`
 sys.argv = ["autoplay.py", "solo"]
 import autoplay as A  # noqa: E402
 from game import content as C  # noqa: E402
@@ -22,6 +23,7 @@ from game.session import Session  # noqa: E402
 from game.run import Run  # noqa: E402
 from game.scenes import GameScene  # noqa: E402
 from game.util import V  # noqa: E402
+from game.entities import Bullet  # noqa: E402
 
 
 def new_run(app, opts, seed=1):
@@ -2660,13 +2662,247 @@ def abilities(app):
     return all(res.values())
 
 
+def _ab_fight(app, special, abil, dist=250):
+    """A fresh fight with the player holding `special` and the cards `abil` (invulnerable: the cards are measured on
+    the enemy `dist` px away and on timers, not on how the fight goes)."""
+    run, me, e = fresh_fight(app)
+    me.special, me.abil, me.special_cd = special, dict(abil), 0.0
+    me.god = True
+    e.pos = me.pos + V(dist, 0)
+    run.timers = []
+    return run, me, e
+
+
+def _ab_step(run, secs, pin=None):
+    """Run the game for `secs`; `pin` = (enemy, position) keeps that enemy where it stands (nothing else moves it)."""
+    for _ in range(int(round(secs * 60))):
+        if pin:
+            pin[0].pos, pin[0].knock = V(pin[1]), V()
+        run.update(1 / 60, {})
+
+
+def _ab_count(obj, name):
+    """Wrap obj.name so every call is logged (and passed on); returns the log."""
+    calls, real = [], getattr(obj, name)
+
+    def wrapped(*a, **k):
+        calls.append((a, k))
+        return real(*a, **k)
+    setattr(obj, name, wrapped)
+    return calls
+
+
+def abilities_a(app):
+    """Ability cards of Fan the Hammer, Desk Slam, Overclock, Orbital Strike and Bubble Shield: each card's effect at
+    Lv 3 against none, the cooldown cap, and the spawned effects staying bounded."""
+    res = {}
+
+    def top(*ids):
+        return {a: 3 for a in ids}
+
+    # --- Fan the Hammer
+    def fan(abil, wait=0.0):
+        run, me, e = _ab_fight(app, "fan", abil)
+        shots = _ab_count(me, "bullet")
+        me.use_special(run, me.pos + V(100, 0))
+        mine = [b for b in run.bullets if b.owner == "player"]
+        _ab_step(run, wait, (e, e.pos))
+        return me, shots, mine
+    me, shots, mine0 = fan({})
+    me3, shots3, mine3 = fan(top("fan_barrels"))
+    res["fan: 18 bullets, 36 with More Barrels"] = len(shots) == 18 and len(shots3) == 36 and len(mine3) == 36
+    res["fan: base bullet 22 x special_mult, pierce 1"] = abs(mine0[0].dmg - 22 * me.special_mult()) < 1e-6 and \
+        mine0[0].pierce == 1
+    me3, shots3, mine3 = fan(top("fan_hot"))
+    res["fan: Hot Lead dmg x1.6, pierce +2"] = abs(mine3[0].dmg / mine0[0].dmg - 1.6) < 1e-6 and mine3[0].pierce == 3
+    me3, shots3, mine3 = fan(top("fan_echo"), 0.1)
+    res["fan: no second ring before 0.25 s"] = len(shots3) == 18
+    me3, shots3, mine3 = fan(top("fan_echo"), 0.3)
+    res["fan: Echo Ring, a second ring at 100%"] = len(shots3) == 36
+    run, me3, e = _ab_fight(app, "fan", top("fan_echo"))
+    shots3 = _ab_count(me3, "bullet")
+    me3.use_special(run, me3.pos + V(100, 0))
+    _ab_step(run, 2.5, (e, e.pos))
+    res["fan: Echo Ring is bounded (36 bullets, nothing after 2 s)"] = len(shots3) == 36
+    run, me, e = _ab_fight(app, "fan", {})
+    me.use_special(run, me.pos)
+    run2, me2, e2 = _ab_fight(app, "fan", top("fan_quick"))
+    me2.use_special(run2, me2.pos)
+    res["fan: Quickdraw cooldown x0.70"] = abs(me.special_cd - 6.0) < 1e-6 and abs(me2.special_cd - 4.2) < 1e-6
+
+    # --- Desk Slam
+    def slam(abil, dist, wait=0.0):
+        run, me, e = _ab_fight(app, "slam", abil, dist)
+        pos, hp = V(e.pos), e.hp
+        me.use_special(run, me.pos + V(100, 0))
+        first, stun = hp - e.hp, e.stun_t
+        _ab_step(run, wait, (e, pos))
+        return first, stun, hp - e.hp
+    run, me, e = _ab_fight(app, "slam", {})
+    out = 190 + e.radius + 20  # outside the normal slam, inside a 1.6x one
+    res["slam: Bigger Desk widens the hit (+60%)"] = slam({}, out)[0] == 0 and slam(top("slam_big"), out)[0] > 0
+    res["slam: stun 0.6 s, 2.1 s with Concussion"] = abs(slam({}, 100)[1] - 0.6) < 1e-6 and \
+        abs(slam(top("slam_stun"), 100)[1] - 2.1) < 1e-6
+    base = slam({}, 100, 1.0)
+    early = slam(top("slam_after"), 100, 0.4)
+    late = slam(top("slam_after"), 100, 0.6)
+    res["slam: no Aftershock before 0.5 s"] = abs(early[2] - early[0]) < 1e-6 and abs(base[2] - base[0]) < 1e-6
+    res["slam: Aftershock hits 0.5 s later for 80%"] = abs(late[2] - base[0] * 1.8) < 1e-3 * base[0]
+    run, me, e = _ab_fight(app, "slam", top("slam_after"), 100)
+    calls = _ab_count(me, "slam_hit")
+    me.use_special(run, me.pos)
+    _ab_step(run, 2.5, (e, e.pos))
+    res["slam: Aftershock is bounded (one extra slam)"] = len(calls) == 2
+    run, me, e = _ab_fight(app, "slam", top("slam_armor"), 100)
+    me.god, me.max_hp, me.hp, e.active = False, 10 ** 6, 10 ** 6, False
+    me.use_special(run, me.pos)
+    me.inv = 0
+    me.hurt(100, run)
+    cut = 10 ** 6 - me.hp
+    me.hp = 10 ** 6
+    _ab_step(run, 3.1)
+    me.hp, me.inv = 10 ** 6, 0
+    me.hurt(100, run)
+    res["slam: Paperwork Armor takes 35% less for 3 s"] = abs(cut - 65) < 1e-6 and abs(10 ** 6 - me.hp - 100) < 1e-6
+
+    # --- Overclock
+    run, me, e = _ab_fight(app, "overclock", {})
+    spd = me.speed()
+    me.use_special(run, me.pos)
+    res["overclock: lasts 4 s, cooldown 12 s"] = abs(me.overclock_t - 4.0) < 1e-6 and abs(me.special_cd - 12.0) < 1e-6
+    run, me, e = _ab_fight(app, "overclock", top("oc_long", "oc_coolant", "oc_rush"))
+    me.use_special(run, me.pos)
+    res["overclock: Long Shift lasts 8.5 s (free ammo too)"] = abs(me.overclock_t - 8.5) < 1e-6 and \
+        abs(me.free_ammo_t - 8.5) < 1e-6
+    res["overclock: Coolant cooldown x0.70"] = abs(me.special_cd - 8.4) < 1e-6
+    res["overclock: Rush move speed x1.35 while active"] = abs(me.speed() - spd * 1.35) < 1e-6
+    me.overclock_t = 0.0
+    res["overclock: Rush ends with it"] = abs(me.speed() - spd) < 1e-6
+    run, me, e = _ab_fight(app, "overclock", top("oc_discharge"), 100)
+    me.use_special(run, me.pos)
+    hp = e.hp
+    me.tick_timers(3.9, run)
+    res["overclock: no Discharge while it runs"] = e.hp == hp and me.overclock_t > 0
+    me.tick_timers(0.2, run)
+    res["overclock: Discharge on end = 100 x special_mult"] = abs((hp - e.hp) - 100 * me.special_mult()) < 1e-3 and \
+        me.overclock_t == 0
+    hp = e.hp
+    me.tick_timers(1.0, run)
+    res["overclock: Discharge fires once"] = e.hp == hp
+    run, me, e = _ab_fight(app, "overclock", {}, 100)
+    me.use_special(run, me.pos)
+    hp = e.hp
+    me.tick_timers(5.0, run)
+    res["overclock: no Discharge without the card"] = e.hp == hp
+
+    # --- Orbital Strike
+    def orbital(abil, dist=0):
+        run, me, e = _ab_fight(app, "orbital", abil)
+        aim = me.pos + V(300, 0)
+        e.pos = aim + V(dist, 0)
+        booms, real = [], run.explode
+        run.explode = lambda *a, **k: (booms.append((V(a[0]), a[1], a[2])), real(*a, **k))[1]
+        me.use_special(run, aim)
+        return run, me, e, aim, booms
+    run, me, e, aim, booms = orbital({})
+    res["orbital: lands after 0.75 s, cooldown 8 s"] = abs(min(t[0] for t in run.timers) - 0.75) < 1e-6 and \
+        abs(me.special_cd - 8.0) < 1e-6
+    _ab_step(run, 1.0, (e, e.pos))
+    res["orbital: one blast of 150 for 140 x special_mult"] = len(booms) == 1 and booms[0][1] == 150 and \
+        abs(booms[0][2] - 140 * me.special_mult()) < 1e-6
+    res["orbital: no fire without the card"] = not run.hazards
+    far = 150 + e.radius + 30  # outside the normal blast, inside a 1.5x one
+    run, me, e, aim, booms = orbital({}, far)
+    _ab_step(run, 1.0, (e, e.pos))
+    res["orbital: an enemy outside 150 is not hit"] = e.hp == e.max_hp
+    run, me, e, aim, booms = orbital(top("orb_big"), far)
+    _ab_step(run, 1.0, (e, e.pos))
+    res["orbital: Bigger Blast radius x1.5"] = booms[0][1] == 225 and e.hp < e.max_hp
+    run, me, e, aim, booms = orbital(top("orb_fast"))
+    res["orbital: Fast Uplink lands 0.35 s, cooldown x0.78"] = abs(min(t[0] for t in run.timers) - 0.35) < 1e-6 and \
+        abs(me.special_cd - 6.24) < 1e-6
+    run, me, e, aim, booms = orbital(top("orb_barrage"))
+    _ab_step(run, 2.5, (e, e.pos))
+    full = 140 * me.special_mult()
+    res["orbital: Barrage = 3 extra strikes at 60%, bounded"] = len(booms) == 4 and \
+        sorted(round(b[2] / full, 3) for b in booms) == [0.6, 0.6, 0.6, 1.0]
+    run, me, e, aim, booms = orbital(top("orb_fire"))
+    _ab_step(run, 0.7, (e, e.pos))
+    res["orbital: no fire before it lands"] = not run.hazards
+    _ab_step(run, 0.2, (e, e.pos))
+    hz = run.hazards[0] if run.hazards else None
+    res["orbital: Scorched Earth fire, 35/s x special_mult for 3 s"] = hz is not None and hz.side == "player" and \
+        abs(hz.dps - 35 * me.special_mult()) < 1e-6 and 2.5 < hz.life <= 3.0 and hz.pos.distance_to(aim) < 1
+    hp = e.hp
+    _ab_step(run, 1.0, (e, e.pos))
+    res["orbital: the fire burns the enemy standing in it"] = e.hp < hp
+
+    # --- Bubble Shield
+    def eat(me, run, n):
+        for _ in range(n):
+            run.bullets.append(Bullet(me.pos + V(10, -20), V(0, 0), 5, "enemy", (255, 0, 0), 5, 100))
+        _ab_step(run, 1 / 30, (run.enemies[0], run.enemies[0].pos))
+    run, me, e = _ab_fight(app, "bubble", {})
+    me.use_special(run, me.pos)
+    res["bubble: lasts 3 s, cooldown 11 s"] = abs(me.bubble_t - 3.0) < 1e-6 and abs(me.special_cd - 11.0) < 1e-6
+    run, me, e = _ab_fight(app, "bubble", top("bub_thick", "bub_soap"))
+    me.use_special(run, me.pos)
+    res["bubble: Thicker Bubble lasts 6 s, Quick Soap x0.70"] = abs(me.bubble_t - 6.0) < 1e-6 and \
+        abs(me.special_cd - 7.7) < 1e-6
+    run, me, e = _ab_fight(app, "bubble", top("bub_pop"))
+    me.use_special(run, me.pos)
+    eat(me, run, 7)
+    res["bubble: it counts the bullets it eats"] = me.bubble_eaten == 7 and \
+        not [b for b in run.bullets if b.owner == "enemy" and b.alive]
+    shots = _ab_count(me, "bullet")
+    me.bubble_t = 0.01
+    _ab_step(run, 0.1, (e, e.pos))
+    pops = [b for b in run.bullets if b.owner == "player"]
+    res["bubble: Pop! fires one bullet per eaten bullet at 120% of 20 x special_mult"] = len(shots) == 7 and \
+        len(pops) == 7 and all(abs(b.dmg - 20 * me.special_mult() * 1.2) < 1e-6 and b.proc == 0.0 for b in pops)
+    _ab_step(run, 2.0, (e, e.pos))
+    res["bubble: Pop! is bounded (nothing more after 2 s)"] = len(shots) == 7 and me.bubble_eaten == 0
+    run, me, e = _ab_fight(app, "bubble", {})
+    me.use_special(run, me.pos)
+    eat(me, run, 5)
+    shots = _ab_count(me, "bullet")
+    me.bubble_t = 0.01
+    _ab_step(run, 0.1, (e, e.pos))
+    res["bubble: no Pop! without the card"] = not shots
+
+    def coins(abil):
+        run, me, e = _ab_fight(app, "bubble", abil)
+        me.use_special(run, me.pos)
+        run.room.pickups = []
+        random.seed(7)
+        eat(me, run, 300)
+        return sum(1 for pk in run.room.pickups if pk.kind == "coin")
+    c0, c3 = coins({}), coins(top("bub_foam"))
+    res["bubble: Lucky Foam drops a coin for ~15% of the eaten bullets (seeded)"] = c0 == 0 and 25 <= c3 <= 65 and \
+        c3 == coins(top("bub_foam"))
+
+    # --- the cooldown cut is capped at 35% in total
+    me.abil = top("fan_quick", "oc_coolant", "bub_soap", "orb_fast", "sun_siesta", "gren_pin")
+    res["cooldown cut capped: never below 65% of the base"] = all(
+        me.special_cd_for(sp) >= 0.65 * C.SPECIALS[sp]["cd"] - 1e-9 for sp in C.SPECIALS) and \
+        abs(me.special_cd_for("fan") - 0.65 * 6.0) < 1e-9
+    me.abil = {}
+    res["no cards: special_cd_for is the base cooldown"] = all(
+        me.special_cd_for(sp) == C.SPECIALS[sp]["cd"] for sp in C.SPECIALS)
+    for k, v in res.items():
+        print(f"  {k:70s} {'OK' if v else 'FAIL'}")
+    return all(res.values())
+
+
 def main():
     app = A.fresh_app("content")
     good = True
     for name, fn in (("actives", actives), ("synergies", synergies), ("daily", daily),
-                     ("new content", new_content), ("levels", levels), ("blessing levels", no_ability_cards(blessing_levels)), ("abilities", abilities),
+                     ("new content", new_content), ("levels", no_ability_cards(levels)), ("blessing levels", no_ability_cards(blessing_levels)), ("abilities", abilities), ("ability cards a", abilities_a),
                      ("item sources", sources), ("picker safety", picker_safe), ("medic", medic), ("melee", melee), ("shots", shots), ("rocket", rocket), ("quest defs", quest_defs), ("quest progress", quest_progress),
                      ("quest board", quest_board), ("doors", doors), ("discord", discord)):
+        if ONLY and name not in ONLY:
+            continue
         print(name.upper())
         try:
             r = fn(app)

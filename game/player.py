@@ -7,6 +7,7 @@ from .util import V, vec_from_angle, angle_to, keep_in_room, circle_rect_resolve
 from .entities import Bullet, Hazard, Beam, Turret, Decoy, MedStation
 from . import content as C
 from . import runlog
+from . import abilities as AB
 from types import SimpleNamespace
 
 _SWING = SimpleNamespace(chain=0)  # stands in for a bullet so on-hit effects that need one (Dealer's Deck, Wild Rounds) roll on swings
@@ -180,6 +181,8 @@ class Player:
         self.synergies = []
         self.sick_t = 0.0
         self.bubble_t = 0.0
+        self.bubble_eaten = 0  # bullets the bubble has eaten (Pop! reads it)
+        self.armor_t = 0.0  # Paperwork Armor: damage taken is cut while this runs
         self.free_ammo_t = 0.0
         self.still_t = 0.0
         self.caffeine_stacks = 0
@@ -294,6 +297,8 @@ class Player:
             sp *= 0.65
         if self.sick_t > 0:
             sp *= 1.5
+        if self.overclock_t > 0:
+            sp *= 1 + AB.val(self, "oc_rush") / 100
         if getattr(self, "espresso_t", 0) > 0:
             sp *= 1.25
         return sp
@@ -473,8 +478,14 @@ class Player:
         self.inv = max(0.0, self.inv - dt)
         self.flash -= dt
         self.since_hit += dt
-        for attr in ("overclock_t", "sick_t", "bubble_t", "free_ammo_t", "chill_t", "espresso_t", "standard_t"):
+        was_oc, was_bubble = self.overclock_t > 0, self.bubble_t > 0
+        for attr in ("overclock_t", "sick_t", "bubble_t", "free_ammo_t", "chill_t", "espresso_t", "standard_t",
+                     "armor_t"):
             setattr(self, attr, max(0.0, getattr(self, attr) - dt))
+        if was_oc and self.overclock_t <= 0:
+            self.end_overclock(run)
+        if was_bubble and self.bubble_t <= 0:
+            self.end_bubble(run)
         self.special_cd = max(0.0, self.special_cd - dt)
         self.active_cd = max(0.0, self.active_cd - dt)
         for t in self.toasts:
@@ -654,42 +665,116 @@ class Player:
     def special_mult(self):
         return (1 + self.boon("inf_special") / 100) * self.damage_mult()
 
+    def special_cd_for(self, sp):
+        """The cooldown of special `sp` for this player, after the ability cards' cut (capped at 35% in total)."""
+        return C.SPECIALS[sp]["cd"] * (1 - AB.cd_cut(self))
+
+    def fan_ring(self, run, ang, pct, burn=0):
+        """One ring of Fan the Hammer. `pct` scales its damage. The Echo Ring is a weaker copy whose bullets roll no
+        on-hit effects, and nothing in it fires another ring."""
+        count = 18 + int(AB.val(self, "fan_barrels"))
+        dmg = 22 * self.special_mult() * (1 + AB.val(self, "fan_hot") / 100) * pct
+        pierce = 1 + int(AB.val2(self, "fan_hot"))
+        for i in range(count):
+            a = ang + math.tau * i / count
+            run.bullets.append(self.bullet(self.pos, a, 900, dmg, (255, 230, 120), 6, 600, pierce=pierce, burn=burn,
+                                           proc=1.0 if pct >= 1 else 0.0))
+        run.sound.play("shoot_heavy", pos=self.pos)
+
+    def slam_hit(self, run, pos, pct, burn=0, first=True):
+        """One Desk Slam shockwave at `pos`. The Aftershock is a second one: no stun, rolls no on-hit effects and
+        never schedules another."""
+        rad = 190 * (1 + AB.val(self, "slam_big") / 100)
+        run.fx.ring(pos, rad, (255, 220, 160), 0.4)
+        run.fx.add_shake(10 if first else 6)
+        if first:
+            run.clear_enemy_bullets(pos, rad)
+        for e in run.enemies:
+            if e.active and e.pos.distance_to(pos) < rad + e.radius:
+                run.damage_enemy(e, 55 * self.special_mult() * pct, color=(255, 220, 160), burn=burn, src=self,
+                                 proc=1.0 if first else 0.0)
+                if e.pos != pos:
+                    e.knock += (e.pos - pos).normalize() * 700
+                if first:
+                    e.stun_t = max(e.stun_t, 0.6 + AB.val(self, "slam_stun"))
+        run.sound.play("explode", pos=pos)
+
+    def end_overclock(self, run):
+        """Discharge: a shock ring when overclock ends."""
+        dv = AB.val(self, "oc_discharge")
+        if not dv or self.dead:
+            return
+        rad = 220
+        run.fx.ring(self.pos, rad, (200, 255, 140), 0.4)
+        run.sound.play("zap", pos=self.pos)
+        for e in run.enemies:
+            if e.active and not e.dead and e.pos.distance_to(self.pos) < rad + e.radius:
+                run.damage_enemy(e, dv * self.special_mult(), color=(200, 255, 140), proc=0.0, src=self)
+
+    def end_bubble(self, run):
+        """Pop!: one bullet back for every bullet the bubble ate (these roll no on-hit effects)."""
+        n, self.bubble_eaten = min(self.bubble_eaten, 60), 0
+        pv = AB.val(self, "bub_pop")
+        if not pv or n <= 0 or self.dead:
+            return
+        dmg = 20 * self.special_mult() * pv / 100
+        base = random.uniform(0, math.tau)
+        for i in range(n):
+            run.bullets.append(self.bullet(self.pos, base + math.tau * i / n, 700, dmg, (150, 220, 255), 5, 500,
+                                           proc=0.0))
+        run.fx.ring(self.pos, 62, (150, 220, 255), 0.35)
+        run.sound.play("blank", pos=self.pos)
+
+    def orbital_strike(self, run, pos, delay, pct, fire=False, burn=0):
+        """One Orbital Strike blast landing at `pos` after `delay`. Barrage strikes (pct < 1) leave no fire."""
+        rad = 150 * (1 + AB.val(self, "orb_big") / 100)
+        m = self.special_mult()
+
+        def land():
+            run.explode(pos, rad, 140 * m * pct, "player", (255, 90, 140), burn=burn, src=self)
+            if fire:
+                run.hazards.append(Hazard(pos, rad * 0.6, AB.val(self, "orb_fire") * m, 3.0, "player", "fire",
+                                          (255, 170, 40), src=self))
+        run.schedule(delay, land)
+        run.markers.append([V(pos), rad, delay, (255, 90, 140)])
+
     def use_special(self, run, aim):
         if self.special_cd > 0:
             return
         sp = self.special
-        self.special_cd = C.SPECIALS[sp]["cd"]
+        self.special_cd = self.special_cd_for(sp)
         m = self.special_mult()
         burn = 12 if self.slots["special"] == "inf_special" else 0
         aim = V(aim)
         if sp == "fan":
-            for i in range(18):
-                a = self.aim + math.tau * i / 18
-                run.bullets.append(self.bullet(self.pos, a, 900, 22 * m, (255, 230, 120), 6, 600, pierce=1,
-                                               burn=burn))
-            run.sound.play("shoot_heavy", pos=self.pos)
+            ang = self.aim
+            self.fan_ring(run, ang, 1.0, burn)
+            echo = AB.val(self, "fan_echo")
+            if echo:
+                run.schedule(0.25, lambda: self.fan_ring(run, ang, echo / 100, burn))
         elif sp == "slam":
-            run.fx.ring(self.pos, 190, (255, 220, 160), 0.4)
-            run.fx.add_shake(10)
-            run.clear_enemy_bullets(self.pos, 190)
-            for e in run.enemies:
-                if e.active and e.pos.distance_to(self.pos) < 190 + e.radius:
-                    run.damage_enemy(e, 55 * m, color=(255, 220, 160), burn=burn, src=self)
-                    if e.pos != self.pos:
-                        e.knock += (e.pos - self.pos).normalize() * 700
-                    e.stun_t = max(e.stun_t, 0.6)
-            run.sound.play("explode", pos=self.pos)
+            pos = V(self.pos)
+            self.slam_hit(run, pos, 1.0, burn)
+            after = AB.val(self, "slam_after")
+            if after:
+                run.schedule(0.5, lambda: self.slam_hit(run, pos, after / 100, burn, first=False))
+            if AB.val(self, "slam_armor"):
+                self.armor_t = 3.0
         elif sp == "overclock":
-            self.overclock_t = 4.0
-            self.free_ammo_t = 4.0
+            self.overclock_t = 4.0 + AB.val(self, "oc_long")
+            self.free_ammo_t = self.overclock_t
             run.fx.ring(self.pos, 80, (200, 255, 140))
             run.sound.play("zap", pos=self.pos)
         elif sp == "orbital":
-            run.schedule(0.75, lambda: run.explode(aim, 150, 140 * m, "player", (255, 90, 140), burn=burn, src=self))
-            run.markers.append([V(aim), 150, 0.75, (255, 90, 140)])
+            delay = 0.75 - AB.val2(self, "orb_fast")
+            self.orbital_strike(run, aim, delay, 1.0, fire=bool(AB.val(self, "orb_fire")), burn=burn)
+            for i in range(int(AB.val(self, "orb_barrage"))):  # around the cursor, a beat apart
+                spot = aim + vec_from_angle(random.uniform(0, math.tau), random.uniform(90, 220))
+                self.orbital_strike(run, spot, delay + 0.15 * (i + 1), 0.6, burn=burn)
             run.sound.play("zap", pos=aim)
         elif sp == "bubble":
-            self.bubble_t = 3.0
+            self.bubble_t = 3.0 + AB.val(self, "bub_thick")
+            self.bubble_eaten = 0
             run.sound.play("pickup", pos=self.pos)
         elif sp == "turret":
             run.allies.append(Turret(self.pos + vec_from_angle(self.aim, 40), 9.0, 11 * m, src=self))
@@ -919,6 +1004,8 @@ class Player:
                 self.inv = 0.4
                 return False
         dmg *= (1 - self.stats["armor"])
+        if self.armor_t > 0:  # Paperwork Armor
+            dmg *= 1 - AB.val(self, "slam_armor") / 100
         if self.hp < self.max_hp * 0.3 and self.boon("bw_stand"):
             dmg *= 1 - min(0.5, self.boon("bw_stand") / 100)
         log = getattr(run, "log", None)

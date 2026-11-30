@@ -1757,6 +1757,9 @@ class Run(World):
                     if p.bubble_t > 0 and b.pos.distance_to(p.pos - V(0, 20)) < 62:
                         b.alive = False
                         self.fx.trail(b.pos, (150, 220, 255), 4)
+                        p.bubble_eaten += 1
+                        if random.random() < abilities.val(p, "bub_foam") / 100:  # Lucky Foam
+                            self.room.pickups.append(self.make_pickup(b.pos, "coin", max(1, 1 + self.floor_idx)))
                         break
                     if b.pos.distance_to(p.pos - V(0, 14)) < p.radius * 0.75 + b.size:
                         if p.dash_t > 0 or p.inv > 0 or p.sick_t > 0 or p.boon_choice:

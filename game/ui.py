@@ -1095,14 +1095,14 @@ def draw_pause(surf, run, mouse):
             hover_txt = (d["name"], d["desc"].format(v=f"{val:g}"), col)
     held = [(aid, rk) for aid, rk in p.abil.items() if aid in AB.ABILITIES]
     if held:
-        ar = pygame.Rect(930, 610, 310, 100)
+        ar = pygame.Rect(930, 602, 310, 114)  # room for all 14 (7 rows of 2)
         T.box(surf, ar)
-        T.caps(surf, "ABILITIES", (ar.x + 16, ar.y + 10), T.MUTED, 13)
-        for i, (aid, rk) in enumerate(held[:10]):
-            x, y = ar.x + 16 + (i % 2) * 148, ar.y + 32 + (i // 2) * 13
-            T.text(surf, T.body(12, True), T.fit(T.body(12, True), f"{AB.ABILITIES[aid]['name']} Lv{rk}", 140),
+        T.caps(surf, "ABILITIES", (ar.x + 16, ar.y + 8), T.MUTED, 12)
+        for i, (aid, rk) in enumerate(held[:14]):
+            x, y = ar.x + 16 + (i % 2) * 148, ar.y + 26 + (i // 2) * 12
+            T.text(surf, T.body(11, True), T.fit(T.body(11, True), f"{AB.ABILITIES[aid]['name']} Lv{rk}", 140),
                    (x, y), AB.COLOR)
-            if pygame.Rect(x, y, 140, 13).collidepoint(mouse):
+            if pygame.Rect(x, y, 140, 12).collidepoint(mouse):
                 hover_txt = (AB.ABILITIES[aid]["name"], AB.text(aid, rk), AB.COLOR)
     if hover_txt:
         hr = pygame.Rect(420, 650, 480, 56)
