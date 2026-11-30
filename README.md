@@ -127,6 +127,7 @@ tools/autoplay.py     bot harness: solo / co-op over real sockets / boss gauntle
 tools/ui_smoke.py     headless check of every menu and overlay
 tools/contenttest.py  every active, synergy and new item / upgrade / elite does what its card says
 tools/relaytest.py    join codes end to end: a relay (here or --url deployed), a host, friends joining by code
+tools/updatertest.py  which build the auto-updater installs (full edition first; a full exe never goes public)
 relay/                the join-code relay (one stdlib file) + Fly.io / Render deploy files, see relay/README.md
 tools/balance.py      a bot plays a whole run; each floor's build is tested on dummies (power vs enemy scaling)
 ```

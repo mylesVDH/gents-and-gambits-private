@@ -1,10 +1,15 @@
-"""Publish a version of the game on its GitHub page (github.com/mylesVDH/gents-and-gambits, public).
+"""Publish a version of the game. The FULL edition (every file) on the private repo is the one that's maintained.
 
-Always the PUBLIC build: it leaves out what is not ours to publish and uses stand-ins (tools/build_exe.py).
-
-    python tools/release.py              build + self-test the PUBLIC exe, update the page, publish the release
-    python tools/release.py --full       the FULL exe (every file) as a release on the private repo
+    python tools/release.py              build + self-test the FULL exe, publish it on the private repo
                                          (mylesVDH/gents-and-gambits-private, which also holds the source)
+    python tools/release.py --public     the PUBLIC build (leaves out what is not ours to publish, stand-ins instead)
+                                         on the public page (github.com/mylesVDH/gents-and-gambits)
+    python tools/release.py --full       same as no flag (kept for old notes)
+
+Updates on every PC: the full exe's updater reads the private repo, which needs a key. Set GG_UPDATE_TOKEN to a
+fine-grained GitHub token with read-only "Contents" access to the private repo only, before building; the build
+puts it in the exe (never in git), so the updater works without a GitHub login. Without it, the full exe can only
+update on PCs that are signed in to GitHub with access to the repo.
     python tools/release.py --no-build   reuse dist/GentsAndGambits.exe
     python tools/release.py --dry-run    only write build/page/README.md, CHANGELOG.md and the release notes
 
@@ -24,7 +29,7 @@ sys.path.insert(0, ROOT)
 from game.changelog import UPDATES  # noqa: E402
 from game.updater import PUBLIC_REPO, PRIVATE_REPO, EXE_NAME  # noqa: E402
 
-FULL = "--full" in sys.argv
+FULL = "--public" not in sys.argv  # the full edition unless asked for the public one
 REPO = PRIVATE_REPO if FULL else PUBLIC_REPO
 
 PAGE_DIR = os.path.join(ROOT, "build", "page")

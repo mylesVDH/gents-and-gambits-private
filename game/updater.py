@@ -50,12 +50,33 @@ def vtuple(v):
     return tuple(parts) or (0,)
 
 
-def newer(tag, current=VERSION):
-    return vtuple(tag) > vtuple(current)
+def newer(tag, current=None):
+    return vtuple(tag) > vtuple(current if current is not None else VERSION)
+
+
+def _api(repo):
+    return f"https://api.github.com/repos/{repo}/releases/latest"
+
+
+def _page(repo):
+    return f"https://github.com/{repo}/releases/latest"
+
+
+def _sources(token):
+    """Where to look for updates, best first. The full edition (private repo) whenever this PC can see it, so a public
+    build on a PC with access becomes the full edition; a full build only ever looks there (it must never swap itself
+    for the public build, which has stand-ins instead of the private files); everyone else gets the public page."""
+    if EDITION == "full":
+        return [PRIVATE_REPO]
+    return ([PRIVATE_REPO] if token else []) + [PUBLIC_REPO]
 
 
 def _token():
-    """A GitHub login on this computer, if there is one (never shown or stored)."""
+    """A key for the private repo: the one built into the full exe (read-only, so updates work on every PC), else a
+    GitHub login on this computer, if there is one (never shown or stored)."""
+    key = _edition().get("key")
+    if key:
+        return key
     for k in ("GH_TOKEN", "GITHUB_TOKEN"):
         if os.environ.get(k):
             return os.environ[k].strip()
@@ -106,6 +127,7 @@ class Updater:
         self.progress = 0.0
         self.error = ""
         self._token = None
+        self.source = None       # the repo the latest release came from (PRIVATE_REPO = the full edition)
         self.auto = False        # download + install by itself once found (the auto-updater)
 
     # ---------------------------------------------------------------- checking
@@ -119,13 +141,24 @@ class Updater:
     def _check(self):
         try:
             self._token = _token()
-            with urllib.request.urlopen(_request(API, self._token), timeout=10) as r:
-                data = json.loads(r.read().decode("utf-8"))
+            repos = _sources(self._token)
+            for i, repo in enumerate(repos):
+                self.source = repo
+                try:
+                    with urllib.request.urlopen(_request(_api(repo), self._token), timeout=10) as r:
+                        data = json.loads(r.read().decode("utf-8"))
+                    break
+                except urllib.error.HTTPError as e:
+                    if e.code in (401, 403, 404) and i < len(repos) - 1:
+                        continue  # a login without access to the private repo: the public page
+                    raise
             self.latest = data.get("tag_name", "")
             self.notes = data.get("body") or ""
             self.asset_url = next((a.get("url") for a in data.get("assets", [])
                                    if a.get("name", "").lower() == EXE_NAME.lower()), None)
-            self.state = "available" if newer(self.latest) else "uptodate"
+            # the full edition of the same version counts as an update for a public build (it has the real files)
+            to_full = self.source == PRIVATE_REPO and EDITION != "full" and vtuple(self.latest) >= vtuple(VERSION)
+            self.state = "available" if newer(self.latest) or to_full else "uptodate"
             if self.state == "available" and self.auto and self.can_install():
                 self.download()
         except urllib.error.HTTPError as e:
@@ -232,4 +265,4 @@ UPDATER = Updater()
 
 def open_page():
     import webbrowser
-    webbrowser.open(PAGE)
+    webbrowser.open(_page(UPDATER.source) if UPDATER.source else PAGE)

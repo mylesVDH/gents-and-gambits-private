@@ -30,8 +30,17 @@ def write_edition(public):
     from game.updater import PUBLIC_REPO, PRIVATE_REPO
     path = os.path.join(ROOT, "build", "edition.json")
     os.makedirs(os.path.dirname(path), exist_ok=True)
+    info = {"edition": "public" if public else "full", "repo": PUBLIC_REPO if public else PRIVATE_REPO}
+    key = os.environ.get("GG_UPDATE_TOKEN", "").strip()
+    if not public:
+        if key:  # read-only access to the private repo: the full exe updates on any PC, no GitHub login needed
+            info["key"] = key
+            print("full edition: update key included (the updater works on every PC)")
+        else:
+            print("WARNING: no GG_UPDATE_TOKEN: this full exe can only update on PCs signed in to GitHub with access "
+                  "to the private repo")
     with open(path, "w", encoding="utf-8") as f:
-        json.dump({"edition": "public" if public else "full", "repo": PUBLIC_REPO if public else PRIVATE_REPO}, f)
+        json.dump(info, f)
     return path
 
 

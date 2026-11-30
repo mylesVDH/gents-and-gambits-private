@@ -1885,8 +1885,10 @@ class SettingsScene(MenuScene):
             self.ui.button(surf, b, "RESTART TO UPDATE", lambda: UPDATER.install(self.app), size=19, accent=T.GREEN,
                            color=T.GREEN)
         elif s == "available" and UPDATER.can_install():
-            self.ui.button(surf, b, f"UPDATE TO {UPDATER.latest}", UPDATER.download, size=19, accent=T.GREEN,
-                           color=T.GREEN)
+            from .updater import EDITION, PRIVATE_REPO
+            full = UPDATER.source == PRIVATE_REPO and EDITION != "full"
+            self.ui.button(surf, b, "GET THE FULL EDITION" if full else f"UPDATE TO {UPDATER.latest}",
+                           UPDATER.download, size=19, accent=T.GREEN, color=T.GREEN)
         else:
             self.ui.button(surf, b, "CHECK FOR UPDATES", lambda: UPDATER.check(), size=19,
                            enabled=s != "checking")
