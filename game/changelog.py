@@ -1,6 +1,15 @@
 """Update log shown on the main menu (newest first). Add an entry at the top for every release."""
 
 UPDATES = [
+    dict(version="0.17", date="2026-11-30", title="Quests",
+         notes=["Quests: a quest board with a quest giver stands in the very first room and in the room of each floor's last boss once that boss is dead (on the last floor: the boss before Ali, where you can only claim). Walk up to it and press E to take quests for the whole team",
+                "Main quests are free and have no catch: kill elites or enemies, open chests, beat a boss with nobody hit, finish a floor with nobody going down, clear every room or reach the boss rooms fast. The team holds 2 at a time and each one pays coins and a quarter of a level of XP",
+                "A Greater quest is harder and puts a handicap on the run while it lasts: enemies hit harder, more elites, half healing, less max HP, faster enemies or tougher bosses. Only 1 at a time, and it must be done by the next board or it fails",
+                "A finished Greater quest pays twice the coins, a quarter of a level of XP and a pick of 2 quest upgrades you can't get anywhere else (Twin Barrels, Overtime, Golden Ledger, Pathfinder's Map and more)",
+                "Rewards are paid at the next board: after a floor's last boss, visit it to claim what you finished, then take new quests. A quest that fails tells you why and frees its slot",
+                "Co-op: quests belong to the whole team. Everyone's kills count, anyone can take or claim at the board and everyone gets the reward (each player picks their own quest upgrade)",
+                "The map (M) has a QUESTS panel with each quest's progress, what fails it and what it pays, and the map and minimap mark the room with the board",
+                "The index has a QUESTS tab listing every main and Greater quest with its handicap and reward"]),
     dict(version="0.16", date="2026-11-30", title="Full Edition",
          notes=["There is one edition now: the full game with every original file. The public build with drawn stand-ins is gone",
                 "The auto-updater only ever installs the full edition",

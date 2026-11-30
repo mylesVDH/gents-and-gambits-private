@@ -28,7 +28,7 @@ from game.session import Session  # noqa: E402
 from game.scenes import GameScene, ClientGameScene, ResultScene  # noqa: E402
 from game.lobby import LobbyScene  # noqa: E402
 from game.settings import ROOM  # noqa: E402
-from game.entities import Pedestal, Chest, BoonOrb, Portal, Shrine  # noqa: E402
+from game.entities import Pedestal, Chest, BoonOrb, Portal, Shrine, QuestBoard  # noqa: E402
 from game.util import random_room_point  # noqa: E402
 from game import content as C  # noqa: E402
 
@@ -46,9 +46,12 @@ def fresh_app(tag):
 
 
 class Bot:
-    """Plays like a sloppy human: strafes, shoots the nearest enemy, grabs loot, revives friends."""
+    """Plays like a sloppy human: strafes, shoots the nearest enemy, grabs loot, revives friends, takes quests.
 
-    def __init__(self):
+    quests: walk up to each quest board once (claim, then take a Greater quest and main quests). Off with
+    GG_BOT_NO_QUESTS=1 (tools/balance.py / tools/danger.py --no-quests): the baseline that never uses the board."""
+
+    def __init__(self, quests=None):
         self.goal_door = None
         self.waypoint_hit = False
         self.last_pos = V()
@@ -57,6 +60,29 @@ class Bot:
         self.t = 0.0
         self.room_time = 0.0
         self.tried = set()
+        self.quests = not os.environ.get("GG_BOT_NO_QUESTS") if quests is None else bool(quests)
+        self.boards = set()  # boards already used (once per board, even when the bot walks back through its room)
+
+    @staticmethod
+    def board_key(w, board):
+        """A board by where it stands (a client rebuilds its room objects from every snapshot, so not by id)."""
+        return (getattr(w, "loop", 0), getattr(w, "floor_idx", 0), getattr(w, "sub", 0), int(board.pos.x),
+                int(board.pos.y))
+
+    def pick(self, w, bc):
+        """The card to take in an open picker. The quest board: a Greater quest whose slot is free, then main
+        quests, else leave (-1). Anything else (level-ups, the quest-reward pick): the first card."""
+        if bc.get("kind") != "quests":
+            return 0
+        if not self.quests:
+            return -1
+        q = getattr(w, "quests", None)  # the host's QuestLog; a client counts its slots from the snapshot
+        live = [e[1] for e in (q.view() if q is not None else (getattr(w, "quest_view", None) or {"a": []}))["a"]
+                if e[4] == "active"]
+        free = {"greater": live.count("greater") < 1, "main": live.count("main") < 2}
+        order = [i for i, o in enumerate(bc["offers"]) if o[1] == "greater"] + \
+                [i for i, o in enumerate(bc["offers"]) if o[1] == "main"]
+        return next((i for i in order if free[bc["offers"][i][1]]), -1)
 
     def nav(self, w, p, goal):
         """Straight at the goal, or round the walls (a distance field to it) when something is in the way."""
@@ -212,6 +238,11 @@ class Bot:
             if random.random() < 0.01:
                 pressed.add("active")
         elif w.room.cleared:
+            board = next((it for it in w.room.interactables if isinstance(it, QuestBoard) and self.quests
+                          and self.board_key(w, it) not in self.boards), None)
+            if board is not None and self.room_time > 20:  # can't reach it: give up on this board
+                self.boards.add(self.board_key(w, board))
+                board = None
             targets = [it for it in w.room.interactables if id(it) not in self.tried and
                        (isinstance(it, (BoonOrb, Portal)) or
                         (isinstance(it, Pedestal) and (not it.price or w.price(it.price, p) <= p.gold)) or
@@ -220,7 +251,16 @@ class Bot:
                         (isinstance(it, Shrine) and it.wins < 1 and w.price(it.cost, p) <= p.gold))]
             portal = [it for it in targets if isinstance(it, Portal)]
             non_portal = [it for it in targets if not isinstance(it, Portal)]
-            if non_portal and self.room_time < 15:
+            if board is not None:  # the quest board first (once): claim, then take quests
+                d = board.pos - p.pos
+                if d.length() < 40:
+                    if not p.boon_choice:  # a picker that is open (a level-up) is taken first
+                        pressed.add("interact")
+                        self.boards.add(self.board_key(w, board))
+                    self.room_time = 0.0  # the rest of the loot gets its usual time
+                else:
+                    move = self.nav(w, p, board.pos)
+            elif non_portal and self.room_time < 15:
                 it = min(non_portal, key=lambda i: i.pos.distance_to(p.pos))
                 d = it.pos - p.pos
                 if d.length() < it.radius + 40:
@@ -364,12 +404,18 @@ def coop(n_players, minutes, god, shots, opts=None, label="coop"):
     downed_once = False
     revived = False
     quest_taken = None
+    quest_seen = []  # one result per check of the clients' quest view (mid-run, and at the end if still in game)
     for f in range(int(minutes * 3600)):
         try:
-            if f == 300 and quest_taken is None and run.quests.offers:  # a team quest for the clients to see
-                quest_taken = run.quests.offers[0][0]
-                assert run.quests.take(quest_taken)
+            if f == 300 and quest_taken is None:  # a team quest for the clients to see (the bots may have one)
+                live = [q for q in run.quests.active if q["state"] == "active"]
+                if not live and run.quests.takeable():
+                    assert run.quests.take(run.quests.takeable()[0][0])
+                    live = [run.quests.active[-1]]
+                quest_taken = live[0]["id"] if live else None
             step_all(apps)
+            if f == 900:  # checked while everyone is still in the game (bots that die end the run early)
+                quest_seen.append(client_quest_check(clients, quest_taken))
         except Exception:
             traceback.print_exc()
             print(f"CRASH {label} frame={f} floor={run.floor_idx}")
@@ -399,25 +445,12 @@ def coop(n_players, minutes, god, shots, opts=None, label="coop"):
         me = w.player
         cinfo = (f"client sees players={len(w.players)} enemies={len(w.enemies)} bullets={len(w.bullets)} "
                  f"level={getattr(me, 'level', '?')} (host lv {run.players[1].level})")
-    quest_ok = True
-    for i, (a, cs) in enumerate(clients):
-        if isinstance(a.scene, ClientGameScene):
-            qv = a.scene.cw.quest_view
-            ids = [e[0] for e in qv["a"]] if qv else None
-            good = qv is not None and (quest_taken is None or quest_taken in ids)
-            quest_ok &= good
-            from game import ui as _ui  # the client draws the M screen and the board picker from its own state
-            _ui.draw_map_screen(a.screen, a.scene.cw)
-            me = a.scene.cw.player
-            keep = me.boon_choice
-            me.boon_choice = dict(kind="quests", offers=[["elites", "main"], ["famine", "greater"]], n={"elites": 12},
-                                  opened=0.0)
-            try:
-                _ui.draw_boon_choice(a.screen, a.scene.cw, (0, 0), None)
-            finally:
-                me.boon_choice = keep
-            print(f"  client{i} quest_view={'None' if qv is None else qv['a']} taken={quest_taken} "
-                  f"{'ok' if good else 'MISSING'}")
+    if any(isinstance(a.scene, ClientGameScene) for a, _ in clients):  # (a quest claimed at a board since is gone)
+        still = quest_taken if any(q["id"] == quest_taken for q in run.quests.active) else None
+        quest_seen.append(client_quest_check(clients, still))
+    quest_ok = bool(quest_seen) and all(quest_seen)
+    print(f"  quest check: {len(quest_seen)} run(s), {'ok' if quest_ok else 'FAILED' if quest_seen else 'NEVER RAN'}"
+          f" (team quests on the host: {[q['id'] for q in run.quests.active]})")
     if not quest_ok:
         print("  a client does not see the team's quests")
         for a, cs in clients:
@@ -437,6 +470,33 @@ def coop(n_players, minutes, god, shots, opts=None, label="coop"):
         cs.close()
     hs.close()
     return True
+
+
+def client_quest_check(clients, quest_taken):
+    """Every client still in the game sees the team's quests and draws the M screen and the board picker from its own
+    state. True when all of them do (and at least one client was checked)."""
+    from game import ui as _ui
+    ok, checked = True, 0
+    for i, (a, cs) in enumerate(clients):
+        if not isinstance(a.scene, ClientGameScene):
+            continue
+        checked += 1
+        qv = a.scene.cw.quest_view
+        ids = [e[0] for e in qv["a"]] if qv else None
+        good = qv is not None and (quest_taken is None or quest_taken in ids)
+        ok &= good
+        _ui.draw_map_screen(a.screen, a.scene.cw)
+        me = a.scene.cw.player
+        keep = me.boon_choice
+        me.boon_choice = dict(kind="quests", offers=[["elites", "main"], ["famine", "greater"]], n={"elites": 12},
+                              opened=0.0)
+        try:
+            _ui.draw_boon_choice(a.screen, a.scene.cw, (0, 0), None)
+        finally:
+            me.boon_choice = keep
+        print(f"  client{i} quest_view={'None' if qv is None else qv['a']} taken={quest_taken} "
+              f"{'ok' if good else 'MISSING'}")
+    return ok and checked > 0
 
 
 class _As:

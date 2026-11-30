@@ -2276,27 +2276,28 @@ class IndexScene(MenuScene):
             T.text(surf, T.display(22), T.fit(T.display(22), d["name"], lw - 20), (r.x + 24, r.y + 12), T.TEXT)
             T.caps(surf, "GREATER QUEST" if great else "MAIN QUEST", (r.x + 24, r.y + 44), col, 11, 0.12)
             mx = r.x + 24 + lw
-            mw = r.right - mx - 330
+            mw = r.right - mx - 410
             ly = r.y + 10
             T.caps(surf, "OBJECTIVE", (mx, ly), T.MUTED, 11, 0.12)
             ly += 16
             base = d["desc"].format(d["target"])
-            for ln in T.wrap(T.body(14), base, mw)[:2]:
+            for ln in T.wrap_n(T.body(14), base, mw, 2):
                 T.text(surf, T.body(14), ln, (mx, ly), T.TEXT)
                 ly += 18
             if d["fail"]:
-                for ln in T.wrap(T.body(13), d["fail"], mw)[:1]:
+                for ln in T.wrap_n(T.body(13), d["fail"], mw, 1):
                     T.text(surf, T.body(13), ln, (mx, ly + 2), T.TEXT_2)
-            rx = r.right - 316
+            rx = r.right - 396
             ry = r.y + 10
             if d.get("handicap"):
                 T.caps(surf, "HANDICAP", (rx, ry), QUEST_RED, 11, 0.12)
                 ry += 16
-                for ln in T.wrap(T.body(13, True), d["handicap"], 300)[:2]:
+                for ln in T.wrap_n(T.body(13, True), d["handicap"], 380, 2):
                     T.text(surf, T.body(13, True), ln, (rx, ry), QUEST_RED)
                     ry += 17
-            for j, ln in enumerate(T.wrap(T.body(13), quest_reward_line("greater" if great else "main"), 300)[:2]):
-                T.text(surf, T.body(13), ln, (rx, r.bottom - 38 + j * 16), T.GOLD)
+            rl = T.wrap_n(T.body(13), quest_reward_line("greater" if great else "main"), 380, 2)
+            for j, ln in enumerate(rl):
+                T.text(surf, T.body(13), ln, (rx, r.bottom - 12 - 16 * (len(rl) - j)), T.GOLD)
 
     def draw_floors(self, surf, grid, dr):
         a = self.app.assets

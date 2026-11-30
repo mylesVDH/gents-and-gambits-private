@@ -224,3 +224,15 @@ def fit(font, s, width):
 
 def wrap(font, s, width):
     return i18n.wrap(font, s, width)
+
+
+def wrap_n(font, s, width, n):
+    """Word wrap to at most `n` lines; when that cuts the text, the last line ends with an ellipsis (never a silent
+    cut)."""
+    lines = wrap(font, s, width)
+    if len(lines) <= n:
+        return lines
+    last = lines[n - 1]
+    while len(last) > 1 and font.size(last + "…")[0] > width:
+        last = last[:-1]
+    return lines[:n - 1] + [last.rstrip() + "…"]

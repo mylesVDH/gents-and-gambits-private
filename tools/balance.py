@@ -47,10 +47,42 @@ def snapshot(run):
     return dict(floor=run.floor_idx, sub=run.sub, t=round(run.time), level=getattr(p, "level", 1),
                 items=dict(p.items), order=list(p.item_order),
                 boons=copy.deepcopy(p.boons), slots=dict(p.slots), weapons=[w.id for w in p.weapons], cur=p.cur,
-                active=p.active, gold=p.gold, char=p.char["id"], meta=dict(p.meta))
+                active=p.active, gold=p.gold, char=p.char["id"], meta=dict(p.meta),
+                quests=copy.deepcopy([q for q in run.quests.active if q["state"] == "active"]))
 
 
 ITEM_LOG = []
+REF_GUN = None  # --ref-gun: probe every build with this gun
+QUEST_LOG = []  # (floor, "taken" | "done" | "failed", quest id, kind)
+
+
+def track_quests():
+    """Log every quest taken, finished and failed, with the floor it happened on."""
+    from game.quests import QuestLog
+    if getattr(QuestLog, "_tracked", False):
+        return
+    QuestLog._tracked = True
+    take, done, fail = QuestLog.take, QuestLog._done, QuestLog._fail
+
+    def t(self, qid):
+        ok = take(self, qid)
+        if ok:
+            q = self.active[-1]
+            QUEST_LOG.append((self.run.floor_idx, "taken", q["id"], q["kind"]))
+        return ok
+
+    def d(self, q):
+        QUEST_LOG.append((self.run.floor_idx, "done", q["id"], q["kind"]))
+        return done(self, q)
+
+    def f(self, q, why):
+        QUEST_LOG.append((self.run.floor_idx, "failed", q["id"], q["kind"]))
+        return fail(self, q, why)
+    QuestLog.take, QuestLog._done, QuestLog._fail = t, d, f
+
+
+def quest_items(items):
+    return sum(n for i, n in items.items() if C.ITEMS.get(i, {}).get("rarity") == "quest")
 
 
 def track_items():
@@ -76,8 +108,8 @@ def track_items():
     orig_give = Run.give_item
 
     def give_item(self, iid, player, quiet=False):
-        src = "other"
-        for fr in inspect.stack()[1:8]:
+        src = "quest" if C.ITEMS[iid]["rarity"] == "quest" else "other"
+        for fr in inspect.stack()[1:8] if src == "other" else ():
             if fr.function == "choose_level_item":
                 src = "level"
                 break
@@ -98,8 +130,9 @@ def track_items():
 def progress(char, seed, minutes, meta):
     """God-mode bot run; returns one snapshot per subfloor (taken on arrival) plus boss fight times."""
     track_items()
+    track_quests()
     random.seed(seed)
-    app = A.fresh_app("bal_" + char)
+    app = A.fresh_app(f"bal_{os.getpid()}_{char}")  # one save file per process (runs go in parallel)
     s = Session.solo(app)
     s.me["char"] = char
     s.me["upgrades"] = dict(meta)
@@ -175,6 +208,8 @@ def probe(app, snap, secs, group):
     fi, sub = snap["floor"], snap["sub"]
     roster = [dict(pid=0, name="P", char=snap["char"], upgrades=snap["meta"])]
     run = Run(app, roster, 1, {"start_floor": fi, "start_sub": sub, "god": True}, 0)
+    if REF_GUN:  # every build fires the same gun: its items, levels and upgrades, without the luck of the gun found
+        snap = dict(snap, weapons=[REF_GUN], cur=0)
     p = load_build(run.player, snap)
     run.room.interactables = []
     run.room.obstacles = []
@@ -233,7 +268,7 @@ def report(char, seed, minutes, secs, meta, saved=None):
                                   final_beaten=saved.get("final", False)))()
     else:
         snaps, fights, prun = progress(char, seed, minutes, meta)
-    papp = A.fresh_app("bal_probe")
+    papp = A.fresh_app(f"bal_probe_{os.getpid()}")
     rows = []
     for sn in snaps:
         if sn.get("final"):
@@ -256,7 +291,7 @@ def report(char, seed, minutes, secs, meta, saved=None):
             bres = base_resist("boss:" + bid, floor_idx=fi, final=bool(bd.get("final"))) / 100
             boss_t = bhp / max(1e-6, dps1 * (1 - bres))
         rows.append(dict(stage=f"F{fi + 1}-{sn['sub'] + 1}", t=sn["t"], lvl=sn.get("level", 1),
-                         items=sum(sn["items"].values()),
+                         items=sum(sn["items"].values()), qst=quest_items(sn["items"]),
                          boons=sum(b[1] for b in sn["boons"].values()), gun=run.player.weapon.id,
                          dmg=round(p.damage_mult(), 2), rate=round(s["firerate"], 2), proj=s["proj"],
                          crit=round(s["crit"], 2), dps1=round(dps1), dps5=round(dps5),
@@ -271,11 +306,11 @@ def report(char, seed, minutes, secs, meta, saved=None):
 def show(rows, info):
     print(f"\n== {info['char']}: run {info['over'] or 'stopped'} at {info['time']} s game time"
           f"{' (final beaten)' if info['final'] else ''}, {info['secs']} s real")
-    hdr = (f"{'stage':6} {'t':>5} {'lvl':>3} {'itm':>3} {'upg':>3} {'gun':10} {'dmg':>4} {'rate':>4} {'prj':>3} {'crit':>4} "
+    hdr = (f"{'stage':6} {'t':>5} {'lvl':>3} {'itm':>3} {'qst':>3} {'upg':>3} {'gun':10} {'dmg':>4} {'rate':>4} {'prj':>3} {'crit':>4} "
            f"{'dps1':>6} {'dps5':>6} {'ttk':>5} {'boss':>8} {'fight':>5} {'ehp':>5} {'rgn':>4} {'hits':>5}")
     print(hdr)
     for r in rows:
-        print(f"{r['stage']:6} {r['t']:>5} {r.get('lvl', 1):>3} {r['items']:>3} {r['boons']:>3} {r['gun'][:10]:10} {r['dmg']:>4} "
+        print(f"{r['stage']:6} {r['t']:>5} {r.get('lvl', 1):>3} {r['items']:>3} {r.get('qst', 0):>3} {r['boons']:>3} {r['gun'][:10]:10} {r['dmg']:>4} "
               f"{r['rate']:>4} {r['proj']:>3} {r['crit']:>4} {r['dps1']:>6} {r['dps5']:>6} {r['ttk']:>5} "
               f"{'' if r['boss_t'] is None else r['boss_t']:>8} {'' if r['fight'] is None else r['fight']:>5} "
               f"{r['ehp']:>5} {r['regen']:>4} {r['hits']:>5}")
@@ -290,12 +325,20 @@ def main():
     ap.add_argument("--meta", default="", help="mirror upgrades, e.g. vitality=5,might=5")
     ap.add_argument("--json", default=None)
     ap.add_argument("--reprobe", default=None, help="a previous --json file: re-test its builds, no new run")
+    ap.add_argument("--no-quests", action="store_true", help="the bot never uses the quest board (the baseline)")
+    ap.add_argument("--ref-gun", default=None, help="probe every build with this gun (e.g. revolver): build power "
+                                                     "without the luck of which gun was found")
     a = ap.parse_args()
+    global REF_GUN
+    REF_GUN = a.ref_gun
+    if a.no_quests:
+        os.environ["GG_BOT_NO_QUESTS"] = "1"
     meta = {k: int(v) for k, v in (kv.split("=") for kv in a.meta.split(",") if kv)}
     out = {}
     from collections import Counter
     for i, ch in enumerate(a.chars.split(",")):
         ITEM_LOG.clear()
+        QUEST_LOG.clear()
         saved = json.load(open(a.reprobe, encoding="utf-8"))[ch]["info"] if a.reprobe else None
         rows, info = report(ch, a.seed + i, a.minutes, a.probe, meta, saved)
         show(rows, info)
@@ -305,7 +348,12 @@ def main():
         dup = sum(1 for k, v in Counter(x["iid"] for x in ITEM_LOG).items() if v > 1)
         print(f"   items {len(ITEM_LOG)}  by source {dict(src)}\n   by rarity {dict(rar)}  per floor "
               f"{dict(sorted(per_floor.items()))}  items held twice or more: {dup}")
-        out[ch] = dict(rows=rows, info=info, items=list(ITEM_LOG))
+        print(f"   quests ({'off: --no-quests' if a.no_quests else 'on'}), per floor taken / done / failed:")
+        for fl in sorted({x[0] for x in QUEST_LOG}):
+            got = {k: [f"{x[2]}{'*' if x[3] == 'greater' else ''}" for x in QUEST_LOG if x[0] == fl and x[1] == k]
+                   for k in ("taken", "done", "failed")}
+            print(f"     F{fl + 1}: " + "  ".join(f"{k} {len(v)} ({', '.join(v)})" for k, v in got.items()))
+        out[ch] = dict(rows=rows, info=info, items=list(ITEM_LOG), quests=list(QUEST_LOG))
     if a.json:
         with open(a.json, "w", encoding="utf-8") as fh:
             json.dump(out, fh, indent=1)

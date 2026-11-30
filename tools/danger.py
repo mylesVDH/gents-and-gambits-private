@@ -3,8 +3,9 @@
     python tools/danger.py --builds bal.json [--difficulty 1] [--minutes 4] [--seeds 2] [--floors 0,1,2,3,4,5]
 
 --builds is a tools/balance.py --json file: the bot on floor F uses the build that run had on arriving at F-1 (the
-last saved build for floors the run never reached). The bot can't die (its HP is topped up), so the numbers are what
-the floor throws at a player of that strength:
+last saved build for floors the run never reached), and the quests it had running then (a Greater quest's handicap
+included). --no-quests: no quests carried over and the bot never uses the quest board (the baseline).
+The bot can't die (its HP is topped up), so the numbers are what the floor throws at a player of that strength:
     dmg/room   damage taken per combat room, as % of the build's max HP
     hits/room  hits taken per combat room
     clear      seconds per combat room
@@ -47,12 +48,14 @@ def build_for(snaps, fi):
     return best or snaps[-1]
 
 
-def play_floor(fi, snap, difficulty, minutes, seed):
+def play_floor(fi, snap, difficulty, minutes, seed, quests=True):
     random.seed(seed)
-    app = A.fresh_app(f"danger_{fi}")
+    app = A.fresh_app(f"danger_{os.getpid()}_{fi}")  # one save file per process (runs go in parallel)
     s = Session.solo(app)
     s.me["char"] = snap["char"]
     run = Run(app, s.roster(), difficulty, {"start_floor": fi}, 0)
+    if quests:  # the team's quests on arriving here (a Greater quest's handicap is on until the next board)
+        run.quests.active = [dict(q) for q in snap.get("quests", [])]
     p = B.load_build(run.player, snap, endless=False)
     real_max = p.max_hp
     bot = A.Bot()
@@ -80,13 +83,18 @@ def main():
     ap.add_argument("--difficulty", type=int, default=1)
     ap.add_argument("--minutes", type=float, default=4)
     ap.add_argument("--seeds", type=int, default=2)
+    ap.add_argument("--first-seed", type=int, default=7, help="map seeds are first-seed, first-seed + 1, ...")
     ap.add_argument("--floors", default=",".join(str(i) for i in range(len(C.FLOORS))))
     ap.add_argument("--sources", action="store_true", help="also list what dealt the damage")
+    ap.add_argument("--no-quests", action="store_true", help="no quests carried over, the bot never uses the board")
     a = ap.parse_args()
+    if a.no_quests:
+        os.environ["GG_BOT_NO_QUESTS"] = "1"
     data = json.load(open(a.builds, encoding="utf-8"))
     char = a.char or next(iter(data))
     snaps = data[char]["info"]["snaps"]
-    print(f"build: {char}  difficulty: {C.DIFFICULTIES[a.difficulty]['name']}")
+    print(f"build: {char}  difficulty: {C.DIFFICULTIES[a.difficulty]['name']}  quests: "
+          f"{'off' if a.no_quests else 'on'}")
     print(f"{'floor':18} {'build':>5} {'rooms':>5} {'dmg/room':>9} {'hits/room':>9} {'clear':>6} {'hp_mult':>8} "
           f"{'dmg_mult':>8}")
     for fi in [int(x) for x in a.floors.split(",")]:
@@ -94,7 +102,7 @@ def main():
         rooms, mx, pct, hits, clear = [], 100, [], [], []
         src = {}
         for k in range(a.seeds):
-            rs, mx, run = play_floor(fi, snap, a.difficulty, a.minutes, 7 + k)
+            rs, mx, run = play_floor(fi, snap, a.difficulty, a.minutes, a.first_seed + k, not a.no_quests)
             rooms += rs
             for name, (amt, n) in run.log.damage.items():
                 key = name.split(":")[0]
@@ -105,9 +113,10 @@ def main():
         if not rooms:
             print(f"F{fi + 1} {C.FLOORS[fi]['name'][:14]:14}  no combat rooms cleared")
             continue
+        great = "" if a.no_quests else next((q["id"] for q in snap.get("quests", []) if q["kind"] == "greater"), "")
         print(f"F{fi + 1} {C.FLOORS[fi]['name'][:14]:14} F{snap['floor'] + 1}-{snap['sub'] + 1:<2} {len(rooms):5} "
               f"{statistics.mean(pct):8.0f}% {statistics.mean(hits):9.1f} {statistics.mean(clear):6.1f} "
-              f"{run.hp_mult():8.2f} {run.dmg_mult():8.2f}", flush=True)
+              f"{run.hp_mult():8.2f} {run.dmg_mult():8.2f} {great}", flush=True)
         if a.sources:
             tot = sum(src.values()) or 1
             top = sorted(src.items(), key=lambda kv: -kv[1])[:6]

@@ -71,6 +71,7 @@ class Run(World):
         self.forced_boss = None
         self.boss_hits_start = {}
         self.status_t = 0.0
+        self.ledger_floor = None  # (loop, floor) whose free Golden Ledger item was already given
         chars = {c["id"]: c for c in C.CHARACTERS}
         for r in roster:
             p = Player(self, chars.get(r["char"], C.CHARACTERS[0]), r.get("upgrades", {}), r["pid"], r["name"])
@@ -479,7 +480,7 @@ class Run(World):
         for p in self.players:
             if p.items.get("umbrella"):  # the Umbrella opens again in every room
                 p.umbrella = 2 if p.has_syn("rainy_day") else 1
-            if p.items.get("qunbreak"):  # Unbreakable: a hit shield again in every room
+            if p.items.get("qunbreak") and room.kind == "boss":  # Unbreakable: a hit shield in every boss fight
                 p.hit_shield = max(p.hit_shield, 1)
             if first and p.items.get("thermos") and p.alive:
                 p.heal((6 if p.has_syn("packed_lunch") else 3) * p.stacks["thermos"], self)
@@ -525,7 +526,9 @@ class Run(World):
             k = 1 + 0.4 * self.floor_idx
             prices = {"common": int(65 * k), "uncommon": int(130 * k), "legendary": int(260 * k)}
             goods.append(("item", random_item(rar, self), prices[rar]))  # one item for sale (was two)
-            free_item = any(p.items.get("qledger") for p in self.players)  # Golden Ledger: the first item is free
+            # Golden Ledger: the first item of the floor's first shop is free (once a floor)
+            free_item = (any(p.items.get("qledger") for p in self.players)
+                         and self.ledger_floor != (self.loop, self.floor_idx))
             goods.append(("heal", None, 40))
             goods.append(random.choice([("key", None, 35), ("blank", None, 35)]))
             goods.append(random.choice([("weapon", C.roll_found_weapon(), 85),
@@ -540,6 +543,7 @@ class Run(World):
                 if free_item and kind == "item":
                     price, free_item = 0, False
                     free = True
+                    self.ledger_floor = (self.loop, self.floor_idx)
                 x = ROOM.centerx + (i - (k - 1) / 2) * 150
                 ped = Pedestal(V(x, ROOM.centery + 90), kind, ident, price=price)
                 ped.free = free

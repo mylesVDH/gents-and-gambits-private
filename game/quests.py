@@ -27,7 +27,7 @@ MAIN = {
 GREATER = {
     "bloodmoon": dict(name="Blood Moon", desc="Finish the next floor with nobody going down",
                       fail="Fails if anyone goes down, or at the next board", track="no_down", target=0,
-                      handicap="Enemies deal +25% damage", mod={"enemy_dmg": 1.25}),
+                      handicap="Enemies deal +30% damage", mod={"enemy_dmg": 1.3}),
     "elitenight": dict(name="Elite Night", desc="Kill {0} elites", fail="Fails at the next board",
                        track="elites", target=20, handicap="Elites spawn 3x as often", mod={"elite": 3.0}),
     "famine": dict(name="Famine", desc="Beat the next floor's last boss", fail="Fails at the next board",
@@ -35,11 +35,18 @@ GREATER = {
     "glass": dict(name="Glass Bones", desc="Beat the next floor's last boss", fail="Fails at the next board",
                   track="survive", target=0, handicap="Everyone's max HP -30%", mod={"max_hp": 0.7}),
     "rush": dict(name="Rush Hour", desc="Clear every room of the next floor", fail="Fails at the next board",
-                 track="sweep", target=0, handicap="Enemies move and shoot 20% faster", mod={"enemy_speed": 1.2}),
-    "ironbosses": dict(name="Iron Bosses", desc="Beat the next 3 bosses with nobody going down",
-                       fail="Fails if anyone goes down, or at the next board", track="no_down", target=0,
+                 track="sweep", target=0, handicap="Enemies move and shoot 25% faster", mod={"enemy_speed": 1.25}),
+    "ironbosses": dict(name="Iron Bosses", desc="Beat the next {0} bosses with nobody going down",
+                       fail="Fails if anyone goes down, or at the next board", track="no_down", target=3,
                        handicap="Bosses have +40% HP (not The Celestial or Ali)", mod={"boss_hp": 1.4}),
 }
+
+# rewards, paid to every player at a board. Tuned with tools/balance.py and tools/danger.py (--no-quests is the
+# baseline): the god-bot finishes every quest, so its build is the upper bound of what quests add. The texts say the
+# numbers ("twice the coins", "a quarter of a level of XP"): ui.quest_reward_line and the 0.17 notes in changelog.py.
+GOLD_BASE, GOLD_FLOOR = 30, 15  # a main quest: GOLD_BASE + GOLD_FLOOR x the floor index in coins
+GREATER_GOLD = 2.0  # a Greater quest pays this many times a main quest's coins
+XP_SHARE = {"main": 0.25, "greater": 0.25}  # a share of each player's current level
 
 # quest-only upgrades (rarity "quest", defined in content.ITEMS; never in a normal draw)
 QUEST_ITEMS = ["qshirt", "qstandard", "qbarrels", "qunbreak", "qledger", "qmaster", "qtrophy", "qmedal", "qboots",
@@ -138,7 +145,7 @@ class QuestLog:
                     self._done(q)
                 elif q["id"] == "ironbosses":
                     q["p"] += 1
-                    if q["p"] >= 3:
+                    if q["p"] >= q["n"]:
                         self._done(q)
             elif kind == "subfloor_end" and tr == "sweep" and not d.get("all_cleared", True):
                 self._fail(q, "a room was left uncleared")
@@ -205,12 +212,13 @@ class QuestLog:
         for q in [q for q in self.active if q["state"] == "done"]:
             great = q["kind"] == "greater"
             for p in players:
-                gold = (40 + 20 * run.floor_idx) * (2.5 if great else 1.0) * (1.25 if p.items.get("qmaster") else 1.0)
+                gold = ((GOLD_BASE + GOLD_FLOOR * run.floor_idx) * (GREATER_GOLD if great else 1.0)
+                        * (1.25 if p.items.get("qmaster") else 1.0))
                 p.gold += int(round(gold))
                 run.fx.text(p.pos - V(0, 80), f"+${int(round(gold))}", GOLD, 24)
                 if great:
                     p.quest_bank += 1
-            run.give_level_share(1.0 if great else 0.5)
+            run.give_level_share(XP_SHARE[q["kind"]])
             paid += 1
         self.active = [q for q in self.active if q["state"] == "active"]
         if paid:

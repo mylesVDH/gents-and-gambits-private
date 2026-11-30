@@ -705,8 +705,8 @@ def quest_def(qid, kind):
 
 
 def quest_reward_line(kind):
-    return "Reward: more coins + a level of XP + a quest upgrade (1 of 2)" if kind == "greater" \
-        else "Reward: coins + half a level of XP"
+    return "Reward: twice the coins + a quarter of a level of XP + a quest upgrade (1 of 2)" if kind == "greater" \
+        else "Reward: coins + a quarter of a level of XP"
 
 
 def quest_slot_full(view, kind):
@@ -761,24 +761,24 @@ def draw_quest_board_choice(surf, run, mouse, sel=None):
         y += 38
         T.caps(surf, "OBJECTIVE", (r.x + pad, y), T.MUTED, 11, 0.12)
         y += 17
-        for ln in T.wrap(T.body(15), d["desc"].format(targets.get(qid, d["target"])), r.width - 2 * pad)[:3]:
+        for ln in T.wrap_n(T.body(15), d["desc"].format(targets.get(qid, d["target"])), r.width - 2 * pad, 3):
             T.text(surf, T.body(15), ln, (r.x + pad, y), T.TEXT)
             y += 19
         if d["fail"]:
             y += 8
             T.caps(surf, "FAILS", (r.x + pad, y), T.MUTED, 11, 0.12)
             y += 17
-            for ln in T.wrap(T.body(13), d["fail"], r.width - 2 * pad)[:2]:
+            for ln in T.wrap_n(T.body(13), d["fail"], r.width - 2 * pad, 2):
                 T.text(surf, T.body(13), ln, (r.x + pad, y), T.TEXT_2)
                 y += 17
         if d.get("handicap"):
             y += 8
             T.caps(surf, "HANDICAP", (r.x + pad, y), QUEST_RED, 11, 0.12)
             y += 17
-            for ln in T.wrap(T.body(14, True), d["handicap"], r.width - 2 * pad)[:2]:
+            for ln in T.wrap_n(T.body(14, True), d["handicap"], r.width - 2 * pad, 2):
                 T.text(surf, T.body(14, True), ln, (r.x + pad, y), QUEST_RED)
                 y += 18
-        rl = T.wrap(T.body(13), quest_reward_line(kind), r.width - 2 * pad)[:3]
+        rl = T.wrap_n(T.body(13), quest_reward_line(kind), r.width - 2 * pad, 3)
         ry = r.bottom - 52 - 17 * len(rl)
         for j, ln in enumerate(rl):
             T.text(surf, T.body(13), ln, (r.x + pad, ry + j * 17), T.GOLD)
@@ -789,7 +789,7 @@ def draw_quest_board_choice(surf, run, mouse, sel=None):
             shade.fill((*T.BG_DEEP, 170))
             surf.blit(shade, r.topleft)
             msg = "A Greater quest is already active" if great else "2 main quests already active"
-            lines = T.wrap(T.body(15, True), msg, r.width - 2 * pad - 20)[:3]
+            lines = T.wrap_n(T.body(15, True), msg, r.width - 2 * pad - 20, 3)
             bh = 24 + 20 * len(lines)
             br = pygame.Rect(r.x + pad, r.centery - bh // 2, r.width - 2 * pad, bh)
             T.box(surf, br, T.BG, T.ORANGE, 2)
@@ -827,18 +827,18 @@ def draw_quest_panel(surf, rect, view):
         d = quest_def(qid, kind)
         great = kind == "greater"
         counts = d["track"] in ("elites", "kills", "chests") or qid == "ironbosses"
-        total = 3 if qid == "ironbosses" else n
+        total = n
         bar = state == "active" and counts and bool(total)
-        obj = T.wrap(T.body(13), d["desc"].format(n if n else d["target"]), w)[:2]
+        obj = T.wrap_n(T.body(13), d["desc"].format(n if n else d["target"]), w, 2)
         tail, tcol = [], T.MUTED
         if state == "failed":
-            tail, tcol = T.wrap(T.body(13, True), f"FAILED · {why}", w)[:2], QUEST_RED
+            tail, tcol = T.wrap_n(T.body(13, True), f"FAILED · {why}", w, 2), QUEST_RED
         elif state == "done":
             tail, tcol = ["DONE · claim at the board"], T.GREEN
         elif not bar:
-            tail = T.wrap(T.body(12), d["fail"] or "active", w)[:2]
-        hand = T.wrap(T.body(13, True), d["handicap"], w)[:2] if great and state == "active" else []
-        rew = T.wrap(T.body(12), quest_reward_line(kind), w)[:2] if state != "failed" else []
+            tail = T.wrap_n(T.body(12), d["fail"] or "in progress", w, 2)
+        hand = T.wrap_n(T.body(13, True), d["handicap"], w, 2) if great and state == "active" else []
+        rew = T.wrap_n(T.body(12), quest_reward_line(kind), w, 2) if state != "failed" else []
         h = (16 if great else 0) + 26 + 17 * len(obj) + (14 if bar else 0) + 17 * len(tail) + 17 * len(hand) + \
             15 * len(rew) + 14
         if y + h > rect.bottom - 6 and k:
@@ -847,7 +847,7 @@ def draw_quest_panel(surf, rect, view):
         if great:
             T.caps(surf, "GREATER", (x, y), T.ORANGE, 11, 0.12)
             y += 16
-        right = f"{prog}/{total}" if bar else ("active" if state == "active" else "")
+        right = f"{prog}/{total}" if bar else ("in progress" if state == "active" else "")
         rw = T.body(15, True).size(right)[0] + 8 if right else 0
         T.text(surf, T.display(17), T.fit(T.display(17), d["name"], w - rw), (x, y), T.TEXT)
         if right:

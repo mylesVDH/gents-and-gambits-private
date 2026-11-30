@@ -288,10 +288,12 @@ class GameScene(PlayScene):
             run.choose_boon(me, self.boon_pick)
         self.boon_pick = None
         if self.autopilot and me and me.boon_choice:
-            pick = 0
-            if me.boon_choice.get("kind") == "quests":
+            if hasattr(self.autopilot, "pick"):  # the test bot decides (tools/autoplay.py Bot.pick)
+                pick = self.autopilot.pick(run, me.boon_choice)
+            else:
                 ok = run.quests.takeable()
-                pick = next((i for i, o in enumerate(me.boon_choice["offers"]) if o in ok), -1)
+                pick = next((i for i, o in enumerate(me.boon_choice["offers"]) if o in ok), -1) \
+                    if me.boon_choice.get("kind") == "quests" else 0
             run.choose_boon(me, pick)
         inputs = {}
         for p in run.players:
@@ -432,7 +434,8 @@ class ClientGameScene(PlayScene):
             s.client.send(msg)
             self.stuck_pressed = set()
         if self.autopilot and cw.player and cw.player.boon_choice:
-            s.client.send({"t": "input", "mv": [0, 0], "aim": [640, 360], "fire": False, "pr": [], "boon": 0})
+            pick = self.autopilot.pick(cw, cw.player.boon_choice) if hasattr(self.autopilot, "pick") else 0
+            s.client.send({"t": "input", "mv": [0, 0], "aim": [640, 360], "fire": False, "pr": [], "boon": pick})
         cw.update(dt, inp)
         self.pressed = set()
         self.app.sound.music(track_for(cw))

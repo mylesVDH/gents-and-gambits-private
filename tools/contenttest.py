@@ -474,13 +474,19 @@ def quest_defs(app):
     res["standard on"] = abs(me3.standard_t - 10.0) < 0.01 and abs(d0 / delay(me3) - 1.15) < 0.01
     me3.tick_timers(10.5, run3)
     res["standard off"] = me3.standard_t == 0 and abs(delay(me3) - d0) < 1e-6
-    # Unbreakable: hit shield on room enter, spent by a hit
+    # Unbreakable: a hit shield on entering a boss fight (not other rooms), spent by a hit
     me3.god = False
     me3.items["qunbreak"] = 1
     me3.recalc()
     me3.hit_shield = 0
+    kind0 = run3.room.kind
+    run3.room.kind = "combat"
     run3.enter_room(run3.room, None)
-    res["unbreakable shield"] = me3.hit_shield >= 1
+    plain_room = me3.hit_shield == 0
+    run3.room.kind = "boss"
+    run3.enter_room(run3.room, None)
+    run3.room.kind = kind0
+    res["unbreakable shield"] = plain_room and me3.hit_shield >= 1
     me3.inv = me3.sick_t = me3.dash_t = 0
     hp = me3.hp
     me3.hurt(20, run3)
@@ -492,6 +498,14 @@ def quest_defs(app):
     run4.populate(room)
     peds = [i for i in room.interactables if getattr(i, "kind", "") == "item"]
     res["ledger one free"] = sum(1 for i in peds if i.price == 0 and i.free) == 1
+    room2 = next(r for c, r in run4.rooms.items() if c != (0, 0))  # the floor's second shop: no free item
+    room2.kind, room2.interactables = "shop", []
+    run4.populate(room2)
+    res["ledger once a floor"] = not any(getattr(i, "free", False) for i in room2.interactables)
+    run4.floor_idx += 1  # a new floor: free again
+    room2.interactables = []
+    run4.populate(room2)
+    res["ledger next floor"] = sum(1 for i in room2.interactables if getattr(i, "free", False)) == 1
     # Pathfinder's Map: the whole floor is known
     from game import ui as _ui
     run5, me5, _e = fresh_fight(app, ("qmap",))
@@ -503,6 +517,7 @@ def quest_defs(app):
 
 def quest_progress(app):
     """Quests: slots, counting, failing, and the Greater handicaps (applied while active, undone after)."""
+    from game.quests import GREATER as Q_GREATER
     from game.enemies import Boss
     res = {}
     run, me, e = fresh_fight(app)
@@ -530,7 +545,7 @@ def quest_progress(app):
     me.hurt(1, run)
     res["hit in boss fight fails"] = ut["state"] == "failed" and bool(ut["why"])
     base = run.dmg_mult()
-    res["take greater"] = Q.take("bloodmoon") and abs(run.dmg_mult() - base * 1.25) < 1e-9
+    res["take greater"] = Q.take("bloodmoon") and abs(run.dmg_mult() - base * Q_GREATER["bloodmoon"]["mod"]["enemy_dmg"]) < 1e-9
     Q.on_board()
     bm = Q.active[-1]
     res["bloodmoon done, undone"] = bm["state"] == "done" and abs(run.dmg_mult() - base) < 1e-9
@@ -569,7 +584,14 @@ def quest_progress(app):
         Q.active, Q.offers = [], [[i, "greater" if i in Q_GREATER else "main"] for i in ids]
         return [Q.take(i) for i in ids]
 
-    from game.quests import GREATER as Q_GREATER
+    # iron bosses counts its 3 bosses with a real target (the panel shows p/3 from the view)
+    fresh("ironbosses")
+    ib = Q.active[-1]
+    Q.event("boss_kill")
+    Q.event("boss_kill")
+    two = ib["state"] == "active" and ib["p"] == 2
+    Q.event("boss_kill")
+    res["ironbosses target 3"] = ib["n"] == 3 and two and ib["state"] == "done" and Q.view()["a"][-1][3] == 3
     # sweep / speed / chests / survive / greater no_down
     fresh("sweep")
     Q.event("subfloor_end", all_cleared=True)
@@ -627,7 +649,7 @@ def quest_progress(app):
     fresh("rush")
     e.vel = V()
     e.steer(V(100, 0), 1.0, rate=1.0)
-    res["rush speeds enemies"] = abs(e.vel.x - v0 * 1.2) < 1e-6
+    res["rush speeds enemies"] = abs(e.vel.x - v0 * Q_GREATER["rush"]["mod"]["enemy_speed"]) < 1e-6
     # count factor in co-op, Quest Master
     fresh("elites", "exterminator", "treasure")
     base = [q["n"] for q in Q.active]
@@ -720,7 +742,7 @@ def quest_board(app):
     g0, xp0, lv0 = me3.gold, me3.xp, me3.level
     need = C.need_xp(me3.level)
     paid = Q3.claim(run3.players)
-    res["claim pays main"] = paid == 1 and me3.gold == g0 + 40 + 20 * 2 and not Q3.active and         abs((me3.xp - xp0) - 0.5 * need * run3.xp_mult()) < 1e-6 and me3.quest_bank == 0
+    res["claim pays main"] = paid == 1 and me3.gold == g0 + Qm.GOLD_BASE + Qm.GOLD_FLOOR * 2 and not Q3.active and         abs((me3.xp - xp0) - Qm.XP_SHARE["main"] * need * run3.xp_mult()) < 1e-6 and me3.quest_bank == 0
     Q3.offers = [["bloodmoon", "greater"]]
     Q3.take("bloodmoon")
     Q3._done(Q3.active[0])
@@ -728,7 +750,7 @@ def quest_board(app):
     run3.room.cleared = True
     run3.enemies = []
     Q3.claim(run3.players)
-    res["claim greater"] = me3.gold == g0 + int(round((40 + 40) * 2.5)) and me3.quest_bank == 1 and not Q3.active
+    res["claim greater"] = me3.gold == g0 + int(round((Qm.GOLD_BASE + Qm.GOLD_FLOOR * 2) * Qm.GREATER_GOLD)) and me3.quest_bank == 1 and not Q3.active
     run3.open_banked_levels()
     bc = me3.boon_choice
     res["reward picker"] = bool(bc) and bc["kind"] == "quest_reward" and len(set(o[0] for o in bc["offers"])) == 2 and         all(o[0] in Qm.QUEST_ITEMS for o in bc["offers"])
