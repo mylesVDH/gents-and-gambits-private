@@ -568,7 +568,9 @@ FLOORS = [
     dict(name="The Ball Room", style="ballroom", music="ballroom", rooms=16, floor=(222, 210, 186),
          # cost_mult: its musicians cost 6-9 each, so rooms were thin and they rarely got a note in; more of them,
          # each hitting a little softer (hard_dmg was 1.3): the danger comes from how many, not from single hits
-         floor2=(34, 28, 30), wall=(64, 30, 18), hard_hp=1.1, hard_dmg=1.15, elite_bonus=0.08, cost_mult=0.55,
+         # ... made harder: fuller rooms (cost_mult was 0.55), musicians x1.15 HP (mob_hp, bosses unchanged), more elites
+         floor2=(34, 28, 30), wall=(64, 30, 18), hard_hp=1.1, hard_dmg=1.15, elite_bonus=0.12, cost_mult=0.47,
+         mob_hp=1.15,
          enemies=["drummer", "ballet", "harp", "keyboard", "bass", "mozart", "pianist", "trumpet"],
          bosses=["golden", "dealer", "blaas", "arnoud", "mikamaid"]),
 ]
