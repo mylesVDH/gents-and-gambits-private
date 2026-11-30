@@ -531,6 +531,18 @@ BOSSES = {
                    attacks=["cards", "hit_or_stand", "roulette", "bust"], move="blink", subtitle="the house always wins", item="deck", speed=125),
 }
 
+# Every regular boss has one weak stage: its own `trigger` attack ends with it in trouble, and for `secs` seconds it
+# shows `word` and takes full damage (guarded it takes 35%, see run.GUARD_MULT). The Celestial has her beacons instead;
+# Ali's final has his own (game/finalboss.py).
+for _bid, (_trig, _secs, _word) in {
+        "marcel": ("bulldoze", 4, "DAZED!"), "mario": ("stomp_chain", 3.5, "DIZZY!"),
+        "davidmario": ("ground_pound", 4, "STUCK!"), "ginkel": ("spiral_arms", 3.5, "DIZZY!"),
+        "shalileh": ("stock_crash", 4, "SHOCKED!"), "maikel": ("pop_quiz", 4, "GRADING..."),
+        "blaas": ("freeze_field", 4, "FROZEN!"), "arnoud": ("memo_storm", 4, "BURIED!"),
+        "golden": ("jackpot", 3.5, "COUNTING..."), "mikamaid": ("mop_sweep", 3.5, "SLIPPED!"),
+        "vanmeow": ("zoomies", 4, "CAT NAP"), "dealer": ("bust", 4, "BUST!")}.items():
+    BOSSES[_bid]["weak"] = dict(trigger=_trig, secs=_secs, word=_word)
+
 # --------------------------------------------------------------------------- floors
 FLOORS = [
     dict(name="The Classroom", music="floor0", rooms=9, floor=(58, 52, 70), floor2=(64, 58, 78), wall=(96, 70, 60),

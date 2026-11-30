@@ -22,6 +22,8 @@ EMPTY_INPUT = dict(move=(0, 0), aim=(640, 360), fire=False, pressed=())
 
 BOSS_RATE = 0.04      # a boss takes at most ~4% of its max HP per second at full value ...
 BOSS_OVERFLOW = 0.15  # ... and only 15% of anything beyond that (The Celestial is exempt)
+GUARD_MULT = 0.35      # a boss takes 35% of every hit ... (The Celestial's beacons do that job for her)
+WEAK_CAP_MULT = 3.0    # ... except in its own weak stage: full damage and 3x the per-second cap
 FINAL_RATE = 0.016    # Ali's final: slower still, so every one of his five phases gets played (was 0.022)
 # Multiplayer scaling, per player beyond the first (2 players = 1x these, 8 players = 7x):
 COOP = dict(hp=0.30,        # enemy HP                                   (was 0.40)
@@ -1364,6 +1366,8 @@ class Run(World):
         res = resistance(e, self)
         if res:  # RES blocks a share of every hit
             dmg *= 1 - res / 100
+        if e.boss and e.key != "boss:celestial" and e.weak_t <= 0:  # guarded: every hit, burn tick and blast
+            dmg *= GUARD_MULT
         blocked = False
         cap = hit_cap(e)
         if cap is not None and dmg > cap * e.max_hp:  # no single hit takes more than a few % of a boss
@@ -1419,6 +1423,8 @@ class Run(World):
         """No build melts a boss in seconds: a boss takes damage at up to BOSS_RATE of its max HP per second (with a
         little burst); anything above that only counts BOSS_OVERFLOW. Normal builds never notice it."""
         rate = (FINAL_RATE if e.key == "boss:ali_final" else BOSS_RATE) * e.max_hp
+        if e.weak_t > 0:
+            rate *= WEAK_CAP_MULT
         cap = getattr(e, "_cap", None)
         if cap is None:
             cap = e._cap = [rate * 2.0, self.time, rate * OVERFLOW_RATE]

@@ -151,6 +151,21 @@ for _ in range(200):  # until the floor banner is gone
 shot("shots_all")
 assert all(bx.look in _shots.LOOKS for bx in run.bullets)
 run.bullets.clear()
+# a boss: guarded (shield on its HP bar), then in its weak stage (gold outline, stars, word, gold bar + WEAK tag)
+from game.enemies import Boss as _Boss  # noqa: E402
+_boss = _Boss(run, "marcel", run.player.pos + _V(0, -150))
+_boss.spawn_t, _boss.active = 0, True
+run.enemies.append(_boss)
+for _ in range(30):
+    step()
+shot("boss_guarded")
+_boss.go_weak(run, 4, "DAZED!")
+for _ in range(20):
+    step()
+shot("boss_weak")
+assert _boss.weak_t > 0 and not _boss.dead
+_boss.dead = True
+run.enemies.remove(_boss)
 # every new room shape, built round off-centre doors, with the player standing inside
 import random as _random  # noqa: E402
 from game import dungeon as _D  # noqa: E402

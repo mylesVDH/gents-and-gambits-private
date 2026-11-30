@@ -142,11 +142,14 @@ class AliBoss(Enemy):
         super().update(dt, run)
 
     def contact_enabled(self):
-        return not self.invuln
+        return not self.invuln and self.weak_t <= 0
 
     def think(self, dt, run):
         e = self.engine
         self.t += dt
+        if self.weak_t > 0:  # a weak stage: he stands there, barely moving
+            self.vel *= 0.85
+            return
         wz = e.spc.get("waltz")
         if wz:  # WALTZ: hold still on the warning, then dash to the shown spot
             if wz["st"] == "dash":
@@ -383,7 +386,7 @@ class AliEngine:
 
     def m_breather(self, dt, skip):
         self.check_phase()
-        if self.mode == "breather" and self.t > BREATHER[self.phase - 1]:
+        if self.mode == "breather" and self.t > BREATHER[self.phase - 1] and                 not (self.boss is not None and self.boss.weak_t > 0):  # no new attack while he is weak
             self.start_attack()
 
     def check_phase(self):
@@ -393,6 +396,7 @@ class AliEngine:
         new_phase = max(1, min(5, 1 + int((1 - b.hp / b.max_hp) * 5)))
         if new_phase > self.phase:
             self.phase = new_phase
+            b.weak_t, b.weak_word = 0.0, ""  # a new phase ends his weak stage
             self.label, self.label_t = PHASE_LABELS[new_phase], 1.8
             self.say, self.say_t = PHASE_LINES[new_phase], 2.4
             self.flash = 0.6
