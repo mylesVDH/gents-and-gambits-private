@@ -280,6 +280,52 @@ class Bullet:
 
 
 # ============================================================================ pickups
+# ---------------------------------------------------------------- pickup shapes (they must never look like a bullet)
+_COIN_DARK, _COIN_EDGE = (120, 80, 0), (210, 150, 20)
+
+
+def _draw_coin(surf, x, y, t, pile=False):
+    r = 9 if pile else 8
+    w = max(3, int(abs(math.cos(t * 3)) * r))
+    for dx, dy in ((-6, 4), (6, 4), (0, -2)) if pile else ((0, 0),):
+        rr = pygame.Rect(0, 0, w * 2, r * 2)
+        rr.center = (x + dx, y + dy)
+        pygame.draw.ellipse(surf, _COIN_DARK, rr.inflate(4, 4))
+        pygame.draw.ellipse(surf, GOLD, rr)
+        if w > 5:
+            pygame.draw.ellipse(surf, _COIN_EDGE, rr.inflate(-int(w * 0.9), -int(r * 0.9)), 2)
+        pygame.draw.line(surf, (255, 250, 220), (rr.left + w // 2, rr.top + 3), (rr.left + w // 2, rr.bottom - 5), 2)
+
+
+def _draw_heart(surf, x, y, col=(255, 90, 140)):
+    dark = (90, 20, 40)
+    pygame.draw.circle(surf, dark, (x - 5, y - 3), 7)
+    pygame.draw.circle(surf, dark, (x + 5, y - 3), 7)
+    pygame.draw.polygon(surf, dark, [(x - 12, y - 1), (x + 12, y - 1), (x, y + 12)])
+    pygame.draw.circle(surf, col, (x - 5, y - 3), 5)
+    pygame.draw.circle(surf, col, (x + 5, y - 3), 5)
+    pygame.draw.polygon(surf, col, [(x - 10, y - 1), (x + 10, y - 1), (x, y + 10)])
+    pygame.draw.circle(surf, (255, 220, 230), (x - 6, y - 5), 2)
+
+
+def _draw_shield(surf, x, y):
+    pts = [(x - 10, y - 10), (x + 10, y - 10), (x + 10, y + 1), (x, y + 12), (x - 10, y + 1)]
+    pygame.draw.polygon(surf, (20, 40, 90), [(px + (1 if px > x else -1), py + (1 if py > y else -1)) for px, py in pts])
+    pygame.draw.polygon(surf, (90, 160, 255), pts)
+    pygame.draw.polygon(surf, (220, 240, 255), pts, 2)
+    pygame.draw.line(surf, WHITE, (x, y - 6), (x, y + 6), 2)
+
+
+def _draw_key(surf, x, y):
+    pygame.draw.circle(surf, _COIN_DARK, (x - 7, y), 8)
+    pygame.draw.circle(surf, GOLD, (x - 7, y), 6)
+    pygame.draw.circle(surf, (52, 46, 70), (x - 7, y), 2)
+    pygame.draw.rect(surf, _COIN_DARK, (x - 3, y - 3, 18, 6))
+    pygame.draw.rect(surf, GOLD, (x - 2, y - 2, 16, 4))
+    pygame.draw.rect(surf, GOLD, (x + 9, y, 3, 6))
+    pygame.draw.rect(surf, GOLD, (x + 4, y, 3, 5))
+
+
 class Pickup:
     def __init__(self, pos, kind, value=1, vel=None):
         self.pos = V(pos)
@@ -314,25 +360,17 @@ class Pickup:
         x, y = int(self.pos.x + off[0]), int(self.pos.y + off[1] + math.sin(self.t * 5) * 3)
         pygame.draw.ellipse(surf, (0, 0, 0), (x - 9, int(self.pos.y + off[1]) + 8, 18, 6))
         k = self.kind
-        if k == "coin":
-            r = 7 if self.value < 5 else 10
-            pygame.draw.circle(surf, (130, 90, 0), (x, y), r + 2)
-            pygame.draw.circle(surf, GOLD, (x, y), r)
-            pygame.draw.circle(surf, (255, 250, 210), (x - 2, y - 2), 2)
+        if k == "coin":  # a spinning coin (a little pile when it is worth more) - never a plain dot like a bullet
+            _draw_coin(surf, x, y, self.t, self.value >= 5)
         elif k == "heart":
             img = assets.token("StreurPack1/Cinnamon Rolls", 30)
             surf.blit(img, img.get_rect(center=(x, y)))
-        elif k == "orb":
-            pygame.draw.circle(surf, (255, 120, 160), (x, y), 7)
-            pygame.draw.circle(surf, WHITE, (x, y), 3)
+        elif k == "orb":  # healing orb: a little heart
+            _draw_heart(surf, x, y)
         elif k == "key":
-            pygame.draw.circle(surf, (220, 220, 235), (x - 6, y), 6, 3)
-            pygame.draw.line(surf, (220, 220, 235), (x, y), (x + 10, y), 3)
-            pygame.draw.line(surf, (220, 220, 235), (x + 8, y), (x + 8, y + 5), 3)
-        elif k == "blank":
-            pygame.draw.circle(surf, (40, 60, 120), (x, y), 9)
-            pygame.draw.circle(surf, (150, 210, 255), (x, y), 9, 2)
-            pygame.draw.circle(surf, WHITE, (x, y), 3)
+            _draw_key(surf, x, y)
+        elif k == "blank":  # a shield badge
+            _draw_shield(surf, x, y)
         elif k == "ammo":
             r = pygame.Rect(0, 0, 22, 14)
             r.center = (x, y)
