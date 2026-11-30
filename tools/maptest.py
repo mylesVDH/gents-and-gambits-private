@@ -107,6 +107,125 @@ def free_point_never_solid():
     return bad == 0, bad
 
 
+# ============================================================================ Task 2: generator
+GATED = ("boss", "pylon", "exit", "challenge", "shrine", "treasure")
+
+
+def _reach(m, start, gates_open):
+    """Tiles reachable from start (px) walking; gates count as open when gates_open."""
+    from game import tilemap as T
+    from collections import deque
+    sx, sy = int(start[0]) // T.TILE, int(start[1]) // T.TILE
+    seen = bytearray(m.w * m.h)
+    q = deque([(sx, sy)])
+    seen[sy * m.w + sx] = 1
+    while q:
+        x, y = q.popleft()
+        for nx, ny in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
+            if 0 <= nx < m.w and 0 <= ny < m.h and not seen[ny * m.w + nx]:
+                k = m.grid[ny * m.w + nx]
+                if k in (T.FLOOR, T.STAIRS) or (gates_open and k == T.GATE):
+                    seen[ny * m.w + nx] = 1
+                    q.append((nx, ny))
+    return seen
+
+
+def _gen(fi, loop=0, players=1, seed="t"):
+    from game import content as C, mapgen as G
+    return G.generate_level(fi, C.FLOORS[fi], loop, players, random.Random(seed))
+
+
+def _floor_problems(m, fi, loop, players):
+    from game import content as C, mapgen as G, tilemap as T
+    bad = []
+    start = m.zones[0]
+    if start.kind != "start":
+        bad.append("zones[0] is not the start")
+    reach = _reach(m, m.spawn_point, True)
+    lost = sum(1 for i, k in enumerate(m.grid) if k in (T.FLOOR, T.STAIRS) and not reach[i])
+    if lost:
+        bad.append(f"{lost} floor tiles unreachable")
+    shut = _reach(m, m.spawn_point, False)
+    ex = [z for z in m.zones if z.kind == "exit"]
+    if len(ex) != 1:
+        bad.append(f"{len(ex)} exits")
+    elif any(shut[i] for i in range(m.w * m.h) if m.zid[i] == ex[0].id):
+        bad.append("exit reachable with gates shut")
+    bz = [z for z in m.zones if z.kind in ("boss", "pylon")]
+    ids = [z.boss for z in bz if z.kind == "boss"]
+    if len(bz) != 4 or len(set(ids)) != len(ids) or any(not z.boss for z in bz):
+        bad.append(f"bosses {[(z.kind, z.boss) for z in bz]}")
+    cnt = G.room_counts(C.FLOORS[fi], loop, players)
+    kinds = [z.kind for z in m.zones]
+    if kinds.count("combat") != cnt["combat"]:
+        bad.append(f"combat {kinds.count('combat')} != {cnt['combat']}")
+    if kinds.count("shop") != 3 or kinds.count("treasure") != 2:
+        bad.append(f"shops {kinds.count('shop')} treasure {kinds.count('treasure')}")
+    extras = sum(kinds.count(k) for k in ("shrine", "challenge", "sacrifice", "fountain", "armory"))
+    if extras != 6:
+        bad.append(f"extras {extras}")
+    for z in m.zones:
+        if z.kind in GATED:
+            g = z.gates
+            line = g and (len({x for x, _ in g}) == 1 or len({y for _, y in g}) == 1)
+            if not line:
+                bad.append(f"{z.kind} gate {g}")
+                continue
+            gx, gy = g[len(g) // 2]
+            room = sum(1 for yy in range(gy - 3, gy + 4) for xx in range(gx - 3, gx + 4)
+                       if m.walkable(xx, yy) and m.zid[yy * m.w + xx] != z.id)
+            if room < 5:
+                bad.append(f"{z.kind} gate has {room} tiles in front")
+    for z in m.zones:
+        if z.kind == "combat" and not z.reward:
+            bad.append("combat zone without reward")
+    return bad
+
+
+@check
+def floors_valid():
+    bad = []
+    for seed in range(30):
+        for fi in range(6):
+            players = 1 + seed % 4
+            m = _gen(fi, 0, players, f"s{seed}")
+            for b in _floor_problems(m, fi, 0, players):
+                bad.append((seed, fi, players, b))
+    return not bad, bad[:6]
+
+
+@check
+def big_floor_fast():
+    t = time.perf_counter()
+    _gen(5, 1, 4, "big")
+    dt = time.perf_counter() - t
+    return dt < 2.0, round(dt, 2)
+
+
+@check
+def seed_is_deterministic():
+    a, b = _gen(3, 0, 2, "x:0:3"), _gen(3, 0, 2, "x:0:3")
+    return a.encode() == b.encode() and a.zone_rows() == b.zone_rows(), None
+
+
+@check
+def floor_bosses_rules():
+    from game import content as C, mapgen as G
+    rng = random.Random(9)
+    ok = True
+    for _ in range(40):
+        f0 = G.floor_bosses(0, rng)
+        f2 = G.floor_bosses(2, rng)
+        f4 = G.floor_bosses(4, rng)
+        f3 = G.floor_bosses(3, rng)
+        ok &= len(f0) == 4 and {"marcel", "mario"} <= set(f0) and len(set(f0)) == 4
+        ok &= len(set(f2)) == 4 and sum(b in C.VAULT_GUARDS and b not in C.FLOORS[2]["bosses"] for b in f2) == 1
+        ok &= f4 == ["pylon", "pylon", "pylon", "celestial"]
+        ok &= "golden" in f3 and len(set(f3)) == 4
+        ok &= all(len(set(G.floor_bosses(i, rng))) == 4 for i in (1, 5))
+    return ok, None
+
+
 # ============================================================================ runner
 def main():
     res = {}
