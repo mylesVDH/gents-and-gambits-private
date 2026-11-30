@@ -937,12 +937,12 @@ class Boss(Enemy):
     def atk_coin_shower(self, run):
         """Golden Arnoud: waves of coins in every direction (was 4 waves of 26)."""
         self.vel = V()
-        for w in range(self.n(3)):
-            for i in range(20):
-                a = math.tau * i / 20 + w * 0.15
-                self.shoot(a, random.uniform(150, 280), size=9, kind="coin")
+        for w in range(self.n(4)):
+            for i in range(26):
+                a = math.tau * i / 26 + w * 0.15
+                self.shoot(a, random.uniform(160, 300), size=9, kind="coin")
             run.sound.play("coin")
-            yield 0.65
+            yield 0.55
 
     def atk_frost_rings(self, run):
         """Maikel-Blaas: alternating fast/slow rings of chilling bullets."""
