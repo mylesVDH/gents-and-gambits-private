@@ -438,7 +438,7 @@ def coop(n_players, minutes, god, shots, opts=None, label="coop", char=None):
             step_all(apps)
             if not heal_seen:
                 heal_seen = any(isinstance(a.scene, ClientGameScene) and
-                                any(b.kind == "heal" for b in a.scene.cw.bullets) for a, _ in clients)
+                                any(b.kind == "heal" and b.owner == "heal" for b in a.scene.cw.bullets) for a, _ in clients)
             if f == 900:  # checked while everyone is still in the game (bots that die end the run early)
                 quest_seen.append(client_quest_check(clients, quest_taken))
         except Exception:
@@ -474,7 +474,7 @@ def coop(n_players, minutes, god, shots, opts=None, label="coop", char=None):
         still = quest_taken if any(q["id"] == quest_taken for q in run.quests.active) else None
         quest_seen.append(client_quest_check(clients, still))
     david_in = any(p.char["id"] == "david" for p in run.players)
-    if david_in:
+    if david_in and not god:  # (under --god nobody is hurt, so no heal shot is ever fired)
         print(f"  heal shot seen by a client: {'yes' if heal_seen else 'NO'}")
         if not heal_seen:
             for a, cs in clients:

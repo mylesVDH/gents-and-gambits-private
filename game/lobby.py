@@ -1089,7 +1089,8 @@ class LobbyScene(MenuScene):
         for ln in T.wrap(T.body(15), ch.get("desc", "").split(" Special:")[0], tw)[:2]:
             T.text(surf, T.body(15), ln, (x, y), T.TEXT_2)
             y += 22
-        dmg = ("HEALS", f"{w['dmg'] * 100:g}%") if w.get("heal") else             ("DAMAGE", f"{w['dmg']:g}" + (f" x{w['pellets']}" if w.get("pellets", 1) > 1 else ""))  # (% of max HP)
+        dmg = (("HEALS", f"{w['dmg'] * 100:g}%") if w.get("heal") else
+               ("DAMAGE", f"{w['dmg']:g}" + (f" x{w['pellets']}" if w.get("pellets", 1) > 1 else "")))  # (% of max HP)
         stats = [dmg,
                  ("SHOTS/S", f"{1 / w['delay']:.1f}"), ("MAG", str(w["mag"])), ("RELOAD", f"{w['reload']:g}s")]
         cw = (tw - 24) // 4
@@ -1101,8 +1102,9 @@ class LobbyScene(MenuScene):
         y += 90
         bonus = ", ".join((f"+{int(v * 100)}% {k}" if isinstance(v, float) and v < 1 else f"+{v:g} {k}")
                           for k, v in ch.get("stats", {}).items()) or "none"
+        wnames = " + ".join(C.WEAPONS[k]["name"] for k in ch.get("weapons", [C.starter_weapon(ch)]))
         special_desc = ch["desc"].split(" Special:")[1].split(" - ", 1)[-1].strip() if " Special:" in ch.get("desc", "") else ""
-        for label, val, col in (("Weapon", w["name"], T.TEXT), ("Special (right mouse)",
+        for label, val, col in (("Weapon", wnames, T.TEXT), ("Special (right mouse)",
                                 f"{sp['name']} · {sp['cd']:g}s" + (f" · {special_desc}" if special_desc else ""), T.TEXT),
                                 ("Bonus", bonus, T.GREEN)):
             lr = T.text(surf, T.body(14), label + "  ·  ", (x, y), T.MUTED)
@@ -1325,9 +1327,10 @@ class LobbyScene(MenuScene):
         for j, ln in enumerate(T.wrap(T.body(13), desc, tw - (por.right + 14 - tip.x) - 16)[:2]):
             T.text(surf, T.body(13), ln, (por.right + 14, por.y + 52 + j * 17), T.TEXT_2)
         y = por.bottom + 14
-        rows = [("WEAPON", f"{w['name']}"),
-                ("", f"{w['dmg']:g} dmg" + (f" x{w['pellets']}" if w.get("pellets", 1) > 1 else "") +
-                 f" · {1 / w['delay']:.1f} shots/s · mag {w['mag']} · reload {w['reload']:g}s"),
+        wd = (f"heals {w['dmg'] * 100:g}%" if w.get("heal") else
+              f"{w['dmg']:g} dmg" + (f" x{w['pellets']}" if w.get("pellets", 1) > 1 else ""))
+        rows = [("WEAPON", " + ".join(C.WEAPONS[k]["name"] for k in ch.get("weapons", [C.starter_weapon(ch)]))),
+                ("", wd + f" · {1 / w['delay']:.1f} shots/s · mag {w['mag']} · reload {w['reload']:g}s"),
                 ("SPECIAL", f"{sp['name']} (right mouse) · {sp['cd']:g}s cooldown")]
         if " Special:" in ch.get("desc", ""):
             rows.append(("", ch["desc"].split(" Special:")[1].split(" - ", 1)[-1].strip()))

@@ -140,9 +140,9 @@ class Bullet:
             else:
                 self.die(run)
 
-    def heal_target(self, p):
-        """Can this teammate be healed by this shot right now?"""
-        return p is not self.src and not p.dead and not p.boon_choice and (p.downed or p.hp < p.max_hp)
+    def heal_target(self, p, run):
+        """Can this teammate be healed by this shot right now? (Not one who is in another room.)"""
+        return p is not self.src and not p.dead and run.here(p) and not p.boon_choice and (p.downed or p.hp < p.max_hp)
 
     def steer_heal(self, dt, run):
         """Heal shots bend towards the nearest hurt teammate within 700 px and a 120 degree cone ahead."""
@@ -152,7 +152,7 @@ class Bullet:
         fwd = self.vel / sp
         best, bd = None, 700.0
         for p in run.players:
-            if not self.heal_target(p):
+            if not self.heal_target(p, run):
                 continue
             to = (p.pos - V(0, 14)) - self.pos
             d = to.length()

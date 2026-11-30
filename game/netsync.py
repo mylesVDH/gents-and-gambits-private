@@ -365,7 +365,7 @@ class ClientWorld(World):
         for i in range(0, len(bu), 9):
             x, y, vx, vy, size, col, flags, kind, rng = bu[i:i + 9]
             b = _new(Bullet, pos=V(x, y), vel=V(vx, vy), size=size, color=cu(col),
-                     owner="player" if flags & 1 else "enemy", streak=bool(flags & 2), fade=bool(flags & 4),
+                     owner="player" if flags & 1 else "heal" if kind == 7 else "enemy", streak=bool(flags & 2), fade=bool(flags & 4),
                      kind=CODE_KIND.get(kind), range=rng, max_range=100, alive=True)
             bl.append(b)
         self.bullets = bl

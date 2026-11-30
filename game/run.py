@@ -76,6 +76,8 @@ class Run(World):
         for r in roster:
             p = Player(self, chars.get(r["char"], C.CHARACTERS[0]), r.get("upgrades", {}), r["pid"], r["name"])
             p.god = bool(self.options.get("god"))
+            if not self.multiplayer:  # alone, the Heal Gun does nothing: David starts on the Field Pistol
+                p.cur = next((i for i, w in enumerate(p.weapons) if w.id == "fieldpistol"), p.cur)
             self.players.append(p)
         for p in self.players:
             for _ in range(p.meta.get("headstart", 0) // 2 + self.options.get("items", 0)):
@@ -1579,16 +1581,7 @@ class Run(World):
                 # 1 + 0.5 per extra helper, plus 1 for each David (the Medic revives twice as fast)
                 p.revive_t += dt * (1 + 0.5 * (len(helpers) - 1) + sum(1 for q in helpers if q.char["id"] == "david"))
                 if p.revive_t >= REVIVE_TIME:
-                    p.downed = False
-                    p.revive_t = 0
-                    p.hp = p.max_hp * 0.4
-                    p.inv = 2.0
-                    self.stats["revives"] += 1
-                    self.toast(f"{helpers[0].name} revived {p.name}!", (120, 255, 140))
-                    self.fx.ring(p.pos, 160, (120, 255, 140), 0.6)
-                    self.sound.play("revive", pos=p.pos)
-                    for q in helpers:
-                        self.emit("revive", q, who=p.pid)
+                    self.finish_revive(p, helpers)
             # nobody close: the bar keeps its progress (it only starts over when someone goes down again)
 
         room = self.room
@@ -1712,15 +1705,30 @@ class Run(World):
                         b.alive = False
                         break
 
+    def finish_revive(self, p, helpers):
+        """A downed player gets back up (their revive bar is full): 40% HP, a moment of invulnerability."""
+        p.downed = False
+        p.revive_t = 0
+        p.hp = p.max_hp * 0.4
+        p.inv = 2.0
+        self.stats["revives"] += 1
+        self.toast(f"{helpers[0].name} revived {p.name}!", (120, 255, 140))
+        self.fx.ring(p.pos, 160, (120, 255, 140), 0.6)
+        self.sound.play("revive", pos=p.pos)
+        for q in helpers:
+            self.emit("revive", q, who=p.pid)
+
     def resolve_heal_shot(self, b):
         """A Heal Gun shot touching a teammate: heals dmg x their max HP (through Player.heal, so Famine and Halo
         apply), or speeds up the revive of a downed one. Enemies and enemy bullets don't touch it."""
         for p in self.players:
-            if not b.heal_target(p):
+            if not b.heal_target(p, self):
                 continue
             if b.pos.distance_to(p.pos - V(0, 14)) < p.radius + b.size:
                 if p.downed:
-                    p.revive_t += 0.15
+                    p.revive_t = min(REVIVE_TIME, p.revive_t + 0.15)
+                    if p.revive_t >= REVIVE_TIME:
+                        self.finish_revive(p, [b.src])
                 else:
                     p.heal(b.dmg * p.max_hp, self)
                 self.fx.ring(p.pos, 50, (120, 255, 150), 0.3)

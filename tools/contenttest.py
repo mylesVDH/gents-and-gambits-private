@@ -1008,6 +1008,57 @@ def medic(app):
         shoot(run, a, 1)
         step(run, 70)
     res["downed: 5 shots = 0.75 s"] = abs(b.revive_t - 0.75) < 1e-6 and b.hp == 0 and REVIVE_TIME > 0.75
+    # ranged revive: heal shots from 400 px finish it (17 hits x 0.15 s), never bank past REVIVE_TIME, once
+    run, a, b = setup()
+    toasts = []
+    run.toast = lambda *x, **k: toasts.append(x)
+    b.downed, b.hp, b.revive_t = True, 0, 0.0
+    peak, shots = 0.0, 0
+    while b.downed and shots < 40:
+        shoot(run, a, 1)
+        shots += 1
+        step(run, 70)
+        peak = max(peak, b.revive_t)
+    res["ranged revive: 17 hits"] = (not b.downed) and shots == 17 and peak <= REVIVE_TIME and abs(b.hp - b.max_hp * 0.4) < 1e-6
+    shoot(run, a, 3)
+    step(run, 140)
+    res["ranged revive: once"] = len(toasts) == 1 and run.stats["revives"] == 1 and b.revive_t == 0
+    run, a, b = setup()
+    b.downed, b.hp, b.revive_t = True, 0, 2.45
+    shoot(run, a, 1)
+    step(run, 70)
+    res["revive_t never banks past max"] = not b.downed and b.revive_t == 0
+    # room split: a teammate in another room is not healed or steered at
+    run, a, b = setup()
+    b.hp = b.max_hp * 0.5
+    h0 = b.hp
+    run._split = True
+    b.room = object()
+    shoot(run, a, 3)
+    step(run, 90)
+    res["split room: not healed"] = b.hp == h0 and not any(bl.heal_target(b, run) for bl in run.bullets)
+    # solo David starts on the Field Pistol, with a friend on the Heal Gun
+    random.seed(3)
+    Session.solo(app)
+    solo = Run(app, [dict(pid=0, name="A", char="david", upgrades={})], 1, {"start_floor": 1}, 0)
+    res["solo david: field pistol"] = solo.players[0].weapon.id == "fieldpistol"
+    run, a, b = setup()
+    res["coop david: heal gun"] = a.weapon.id == "healgun"
+    # a client rebuilds a heal shot as a heal shot (not an enemy bullet)
+    run, a, b = setup()
+    shoot(run, a, 1)
+    shoot(run, a, 1, gun=1)
+    try:
+        from game import netsync as ns
+        snap = ns.common_snapshot(run, [])
+        cw = ns.ClientWorld(app, 0)
+        cw.floor_sig = snap.get("fs")
+        cw.apply_snap(dict(snap))
+        owners = sorted(bl.owner for bl in cw.bullets)
+        res["client: heal shot owner"] = owners == ["heal", "player"]
+    except Exception as ex:
+        print("   client rebuild error:", repr(ex))
+        res["client: heal shot owner"] = False
     # picker: ignored
     run, a, b = setup()
     b.hp = b.max_hp * 0.5
