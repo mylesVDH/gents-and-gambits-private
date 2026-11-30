@@ -7,6 +7,9 @@ from .util import V, vec_from_angle, angle_to, keep_in_room, circle_rect_resolve
 from .entities import Bullet, Hazard, Beam, Turret, Decoy, MedStation
 from . import content as C
 from . import runlog
+from types import SimpleNamespace
+
+_SWING = SimpleNamespace(chain=0)  # stands in for a bullet so on-hit effects that need one (Dealer's Deck, Wild Rounds) roll on swings
 
 BASE_STATS = dict(max_hp=100, dmg=1.0, firerate=1.0, speed=1.0, crit=0.05, critdmg=1.0, luck=0, armor=0.0,
                   regen=0.0, dash=1, pierce=0, bounce=0, proj=0, homing=0.0, mag=1.0, shield=0,
@@ -27,6 +30,8 @@ def stack_value(n):
 STAT_CAPS = dict(dmg=1.9, firerate=1.6, crit=0.4, critdmg=1.6, speed=1.45, block=0.2, regen=1.5, shield=50, proj=2,
                  pierce=3, bounce=3, luck=2, dash=3, homing=1.0, max_hp=300)
 ARMOR_CAP = 0.35
+SCRAP_MAX = 5  # Scrap Steel pieces that count (+40% melee damage)
+DASH_STRIKE_REFUND = 0.5  # most dash charge one dash can win back by cutting enemies (Maikel)
 DAMAGE_CAP = 2.1  # damage_mult() with gold-based bonuses on top
 EXTRA_SHOT = 0.6  # each extra projectile (Photocopier, D20, ...) hits for 60% of a normal shot
 
@@ -67,7 +72,7 @@ class Weapon:
                 self.mag_left += need
 
     def start_reload(self, p, run):
-        if self.reload_t > 0 or self.mag_left >= self.mag_size(p):
+        if self.d.get("melee") or self.reload_t > 0 or self.mag_left >= self.mag_size(p):
             return
         if self.ammo is not None and self.ammo <= 0:
             return
@@ -201,6 +206,7 @@ class Player:
         self.god = False
         self.hit_shield = 0  # The Celestial's shields: each one absorbs a whole hit
         self.dash_hit = set()  # enemies already cut by this dash (Maikel)
+        self.dash_refund = 0.0  # dash charge this dash has won back so far
         self.scrap = 0  # Scrap Steel: each one is +8% melee damage (melee_mult)
 
     # ------------------------------------------------------------------ stats
@@ -303,7 +309,7 @@ class Player:
     # --------------------------------------------------------------- bullets
     def melee_mult(self):
         """Scrap Steel: +8% melee damage per piece."""
-        return 1 + 0.08 * self.scrap
+        return 1 + 0.08 * min(SCRAP_MAX, self.scrap)
 
     def reach_mult(self):
         """Range items lengthen the blade's reach (up to +60%)."""
@@ -334,7 +340,7 @@ class Player:
         return start, V(self.pos)
 
     def dash_strike(self, run):
-        """Dashing through an enemy cuts it for 60% of a swing (once per enemy per dash) and gives back 0.25 dash."""
+        """Dashing through an enemy cuts it for 60% of a swing (once per enemy per dash) and gives back 0.25 dash (at most 0.5 per dash)."""
         d = self.weapon.d
         base = 0.6 * d["dmg"] * self.damage_mult() * self.melee_mult() * (1 + 0.1 * self.stats["pierce"])
         for e in run.enemies:
@@ -344,7 +350,10 @@ class Player:
             if e.pos.distance_to(self.pos) < e.radius + self.radius:
                 self.dash_hit.add(id(e))
                 run.damage_enemy(e, base, color=d["color"], proc=min(1.0, d["delay"] / 0.25), src=self)
-                self.dash_charges = min(self.stats["dash"], self.dash_charges + 0.25)
+                gain = min(0.25, DASH_STRIKE_REFUND - self.dash_refund)
+                if gain > 0:
+                    self.dash_refund += gain
+                    self.dash_charges = min(self.stats["dash"], self.dash_charges + gain)
                 run.fx.ring(e.pos, 36, d["color"], 0.2)
 
     def swing(self, run, ang, d):
@@ -380,19 +389,25 @@ class Player:
         if s["homing"] >= 1 and targets:  # a lunge toward the nearest enemy in the arc
             near = min(targets, key=lambda e: e.pos.distance_to(origin))
             step = near.pos - origin
-            if step.length_squared() > 1:
-                self.travel(run, step.normalize(), min(40.0, step.length()))
+            lunge = min(40.0, step.length() - near.radius - self.radius - 4)
+            if lunge > 0 and step.length_squared() > 1:
+                self.travel(run, step.normalize(), lunge)
         for e in targets:
             crit = random.random() < s["crit"]
             dmg = base * (2.0 + (s["critdmg"] - 1.0) if crit else 1.0)
-            run.damage_enemy(e, dmg, crit=crit, color=d["color"], proc=proc, burn=burn, chill=chill, src=self)
+            run.damage_enemy(e, dmg, crit=crit, color=d["color"], proc=proc, burn=burn, chill=chill, src=self,
+                             bullet=_SWING)
             if self.slots["attack"] == "bw_attack" and not e.boss and e.pos != self.pos:
                 e.knock += (e.pos - self.pos).normalize() * 180
-        for b in run.bullets:  # bat enemy bullets back along the aim
-            if b.alive and b.owner == "enemy" and in_arc(b.pos, b.size):
+        if targets and self.items.get("volcano"):  # Volcano Project: one small pop on the nearest hit
+            near = min(targets, key=lambda e: e.pos.distance_to(origin))
+            run.explode(near.pos, 75, base * 0.25 * proc ** 0.5, "player", (255, 150, 60), src=self)
+        for b in run.bullets:  # bat enemy bullets back along the aim (lobs, rain, beams and hazards are not bullets to bat)
+            if b.alive and b.owner == "enemy" and b.lob is None and b.kind != "rain" and in_arc(b.pos, b.size):
                 b.owner = "player"
                 b.src = self
-                b.vel = vec_from_angle(ang, 1.2 * b.vel.length())
+                b.color = d["color"]
+                b.vel = vec_from_angle(ang, max(1.2 * b.vel.length(), 420) if b.delay > 0 else 1.2 * b.vel.length())
                 b.dmg = 0.6 * base
                 b.homing = 0.0
                 b.bounce += s["bounce"]
@@ -596,6 +611,7 @@ class Player:
         self.dash_charges -= 1
         self.dash_dir = mv if mv.length_squared() > 0 else vec_from_angle(self.aim)
         self.dash_hit = set()
+        self.dash_refund = 0.0
         bl = self.items.get("blossom", 0)
         self.dash_t = 0.15 + 0.07 * bl
         self.inv = max(self.inv, 0.22 + 0.3 * bl)
@@ -695,9 +711,11 @@ class Player:
             run.sound.play("pickup", pos=self.pos)
         elif sp == "blink":
             to = aim - self.pos
-            a, b = self.travel(run, to.normalize() if to.length_squared() > 1 else vec_from_angle(self.aim), 380.0)
+            a, b = self.travel(run, to.normalize() if to.length_squared() > 1 else vec_from_angle(self.aim),
+                               min(380.0, max(120.0, to.length())))
             for e in run.enemies:
-                if e.active and not e.dead and point_seg_dist(e.pos, a, b) < 40 + e.radius:
+                if (e.active and not e.dead and not getattr(e, "invuln", False) and e.state != "air" and e.alpha >= 90
+                        and point_seg_dist(e.pos, a, b) < 40 + e.radius):
                     run.damage_enemy(e, 90 * m * self.melee_mult(), color=(255, 120, 220), burn=burn, src=self)
             self.inv = max(self.inv, 0.3)
             run.zaps.append([[a, b], 0.18, (255, 120, 220)])

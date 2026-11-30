@@ -104,7 +104,7 @@ CHARACTERS = [
     dict(id="maikel", name="Maikel Cyclaas", title="The Cyclops", sprite="Everyoen/Maikel Cyclaas",
          weapons=["blade"], special="blink", cost=60,
          desc="Fast and fearless, melee only. Swings hit everything in front of him and bat bullets back. "
-              "Special: Blink Strike.",
+              "Special: Blink Strike - zip toward the cursor, cutting everything on the way.",
          stats=dict(speed=0.2, dash=2, max_hp=30)),
     dict(id="ali", name="Ali Shali", title="The Sharpshooter", sprite="Everyoen/Ali Shali",
          weapon="sniper", special="beam", cost=60,
@@ -598,6 +598,7 @@ DIFF_LABELS = [(1.0, "CHILL", (120, 220, 140)), (1.6, "WARM", (190, 220, 100)), 
 XP_BASE, XP_GROWTH = 55, 1.22
 XP_GAIN = 1.1  # every XP gain (kills, bosses, pickups) x this
 XP_SOLO = 1.25  # ... and x this more when playing alone
+GUN_ONLY_ITEMS = ("clip",)  # useless to a blade-only player: left out of their level-up offers
 LEVEL_CHOICES = 3
 XP_ELITE, XP_MINION = 2.5, 0.25
 XP_SHARE = dict(boss=0.2, treasure=0.15, challenge=0.25, altar=0.15, slots=0.12, chest=0.1)  # kills do most

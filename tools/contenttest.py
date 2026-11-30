@@ -1393,6 +1393,147 @@ def melee(app):
     e = foe(run, 80)
     me.swing(run, 0.0, blade)
     res["scrap swing 1.08x"] = abs((e.max_hp - e.hp) - C.WEAPONS["blade"]["dmg"] * me.damage_mult() * 1.08) < 0.01
+
+    # --- final review fixes
+    # 1. lobbed shots and rain are not reflected
+    run, me = setup()
+    lobbed = Bullet(me.pos + V(60, 0), V(-100, 0), 8, "enemy", (255, 0, 0), 6, 900)
+    lobbed.lob = [V(me.pos.x + 60, me.pos.y), V(me.pos.x - 200, me.pos.y), 0.2, 1.0, 50]
+    rain = Bullet(me.pos + V(50, 0), V(0, 300), 8, "enemy", (255, 0, 0), 6, 900, kind="rain")
+    run.bullets += [lobbed, rain]
+    me.swing(run, 0.0, blade)
+    res["lobbed shot not reflected"] = lobbed.owner == "enemy" and lobbed.lob is not None
+    res["rain not reflected"] = rain.owner == "enemy"
+    # 6/7. reflected hovering bullets get a real speed, and the blade's colour
+    run, me = setup()
+    hov = Bullet(me.pos + V(60, 0), V(-5, 0), 8, "enemy", (255, 0, 0), 6, 900, delay=0.8)
+    slow = Bullet(me.pos + V(60, 20), V(-300, 0), 8, "enemy", (255, 0, 0), 6, 900)
+    run.bullets += [hov, slow]
+    me.swing(run, 0.0, blade)
+    res["reflected hover bullet >= 420 px/s"] = hov.owner == "player" and abs(hov.vel.length() - 420) < 1e-6
+    res["reflected bullet takes blade colour"] = hov.color == blade["color"] and slow.color == blade["color"]
+
+    # 2. dash chains can't keep him invulnerable
+    run, me = setup()
+    for dx in (60, 120, 180, 240):
+        foe(run, dx)
+    me.inv = 0.0
+    vulnerable, n_dash = 0, 0
+    for f in range(360):
+        pr = ()
+        if me.dash_charges >= 1 and me.dash_t <= 0:
+            pr = ("dash",)
+            n_dash += 1
+        me.update(1 / 60, run, {"pressed": pr, "move": (1 if (n_dash % 2) else -1, 0), "aim": me.pos + V(100, 0)})
+        vulnerable += me.inv <= 0
+    res["dash chain leaves gaps and drains charges"] = vulnerable > 30 and me.dash_charges < me.stats["dash"] - 0.5
+    run, me = setup()
+    for dx in (60, 90, 120, 150, 180):
+        foe(run, dx)
+    c0 = me.stats["dash"]
+    me.dash_charges = 1.0
+    me.update(1 / 60, run, {"pressed": ("dash",), "move": (1, 0), "aim": me.pos + V(100, 0)})
+    for _ in range(30):
+        me.update(1 / 60, run, {"move": (0, 0), "aim": me.pos + V(100, 0)})
+    res["dash refund capped at 0.5 per dash"] = me.dash_charges <= 0.5 + 1.0 / 0.75 * 0.6 + 1e-6 and \
+        me.dash_charges < 0.5 + 0.5 + 1e-6 + 30 / 60 / 0.75
+
+    # 3. Blink Strike goes only as far as the cursor (120-380 px)
+    for cur, want in ((150, 150), (40, 120), (900, 380)):
+        run, me = setup()
+        run.room.obstacles, run.room.pits = [], []
+        me.use_special(run, V(600 + cur, 500))
+        res[f"blink cursor {cur} px -> {want} px"] = abs(me.pos.x - (600 + want)) < 1e-6
+
+    # 4. the lunge never ends in contact
+    run, me = setup()
+    near = foe(run, 70)
+    me.stats["homing"] = 1.0
+    me.swing(run, 0.0, blade)
+    res["lunge keeps the bodies apart"] = me.pos.distance_to(near.pos) >= near.radius + me.radius + 3.9
+    run, me = setup()
+    touching = foe(run, 40)
+    me.stats["homing"] = 1.0
+    x0 = me.pos.x
+    me.swing(run, 0.0, blade)
+    res["no lunge when already touching"] = me.pos.x == x0
+
+    # 5. on-hit procs that need a bullet roll on swings; Volcano pops
+    run, me = setup()
+    me.stats["crit"] = 1.0
+    me.items["deck"] = me.stacks["deck"] = 1
+    first, second = foe(run, 80), foe(run, 250)
+    me.swing(run, 0.0, blade)
+    res["Dealer's Deck chains from a swing crit"] = second.hp < second.max_hp
+    run, me = setup()
+    me.slots["attack"] = "ch_attack"
+    me.boons["ch_attack"] = [200, 1]
+    foe(run, 80)
+    me.swing(run, 0.0, blade)
+    res["Wild Rounds fires on a swing"] = sum(1 for bl in run.bullets if bl.owner == "player") == 3
+    run, me = setup()
+    me.items["volcano"] = me.stacks["volcano"] = 1
+    foe(run, 80)
+    pops = []
+    real = run.explode
+    run.explode = lambda *a, **k: (pops.append(a), real(*a, **k))[1]
+    me.swing(run, 0.0, blade)
+    res["Volcano pops on a swing hit"] = len(pops) == 1 and pops[0][1] == 75
+    run, me = setup()
+    foe(run, 80)
+    pops = []
+    real = run.explode
+    run.explode = lambda *a, **k: (pops.append(a), real(*a, **k))[1]
+    me.swing(run, 0.0, blade)
+    res["no pop without Volcano"] = not pops
+
+    # 8. Blink skips airborne / faded enemies
+    run, me = setup()
+    run.room.obstacles, run.room.pits = [], []
+    flying, faded, solid = foe(run, 60), foe(run, 100), foe(run, 140)
+    flying.state, faded.alpha = "air", 50
+    me.use_special(run, V(900, 500))
+    res["blink skips air and faded"] = (flying.hp == flying.max_hp and faded.hp == faded.max_hp and
+                                        solid.hp < solid.max_hp)
+
+    # 9. Scrap Steel caps at 5
+    run, me = setup()
+    for _ in range(7):
+        run.give_weapon("pistol", me.pos, me)
+    res["scrap capped at 5 (+40%)"] = me.scrap == 5 and abs(me.melee_mult() - 1.4) < 1e-9
+    res["capped scrap still toasts"] = any("max" in str(t).lower() for t in (me.item_toast or []))
+
+    # 10. no magazine for a blade: no reload sound, no clip offers
+    run, me = setup()
+    played = []
+    run.sound.play = lambda *a, **k: played.append(a)
+    me.weapon.mag_left = 100
+    me.update(1 / 60, run, {"pressed": ("reload",), "aim": me.pos + V(100, 0)})
+    res["R does nothing with a blade"] = me.weapon.reload_t == 0 and not any(a and a[0] == "reload" for a in played)
+    run, me = setup()
+    clip_seen = False
+    for _ in range(400):
+        run.open_level_choice(me)
+        clip_seen |= any(o[0] == "clip" for o in me.boon_choice["offers"])
+    res["no Extra Clip offered to a blade-only player"] = not clip_seen
+
+    # 11. pedestal prompt for a melee-only player
+    from game.entities import Pedestal
+    run, me = setup()
+    ped = Pedestal(V(700, 500), "weapon", "minigun")
+    res["pedestal says Scrap Steel for Maikel"] = "Minigun" in ped.prompt(run, me) and "Scrap Steel" in ped.prompt(run, me)
+    run2 = Run(app, [dict(pid=0, name="H", char="ham", upgrades={})], 1, {"start_floor": 1}, 0)
+    res["pedestal plain for a gunner"] = "Scrap" not in ped.prompt(run2, run2.players[0])
+
+    # 12. a client alone in another room gets no swings
+    from game import netsync
+    run, me = setup()
+    me.swing(run, 0.0, blade)
+    res["room snapshot has no swings"] = netsync.room_snapshot(run, netsync.common_snapshot(run, []), run.room)["sw"] == []
+
+    # 14. the lobby's special line
+    res["Maikel's description explains the special"] = (
+        "Special: Blink Strike - " in ch["desc"] and ch["desc"].split(" Special:")[1].split(" - ", 1)[-1].strip() != "Blink Strike.")
     for k, v in res.items():
         print(f"  {k:38s} {'OK' if v else 'FAIL'}")
     return all(res.values())

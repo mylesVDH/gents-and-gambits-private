@@ -1111,7 +1111,7 @@ class LobbyScene(MenuScene):
                                 ("Bonus", bonus, T.GREEN)):
             lr = T.text(surf, T.body(14), label + "  ·  ", (x, y), T.MUTED)
             vr = T.text(surf, T.body(14, True), T.fit(T.body(14, True), val, tw - lr.width), (lr.right, y), col)
-            if label == "Weapon":  # the gun itself, next to its name
+            if label == "Weapon" and not C.WEAPONS[C.starter_weapon(ch)].get("melee"):  # the gun itself, next to its name
                 from .guns import gun_image
                 img = gun_image(C.starter_weapon(ch), 56)
                 surf.blit(img, img.get_rect(midleft=(vr.right + 12, vr.centery)))

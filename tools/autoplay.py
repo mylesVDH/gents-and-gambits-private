@@ -584,6 +584,9 @@ def bosses(n_players, char=None):
             continue
         random.seed(hash(bid) & 0xFFFF)
         app = fresh_app("boss_" + bid)
+        if char:  # the host (player 0) plays this character too
+            app.meta.unlocked = [c["id"] for c in C.CHARACTERS]
+            app.meta.last_char = char
         s = Session.solo(app)
         roster = s.roster()
         for i in range(1, n_players):

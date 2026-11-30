@@ -106,7 +106,7 @@ def room_snapshot(run, common, room):
     """The snapshot for a client who walked into another room alone: that room's things, nothing of the fight-free
     group room's effects."""
     snap = dict(common)
-    snap.update(rm=[room.gx, room.gy], en=[], bu=[], hz=[], bm=[], al=[], mk=[], hl=[], zp=[], ev=[],
+    snap.update(rm=[room.gx, room.gy], en=[], bu=[], hz=[], bm=[], al=[], mk=[], hl=[], zp=[], sw=[], ev=[],
                 pk=[[k.kind, int(k.pos.x), int(k.pos.y), k.value, round(k.t, 2)] for k in room.pickups],
                 it=[_interactable(i) for i in room.interactables if i.alive])
     return snap

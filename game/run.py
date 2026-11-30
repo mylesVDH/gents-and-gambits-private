@@ -7,7 +7,7 @@ from .util import V, vec_from_angle, roll, random_room_point
 from .entities import (Bullet, Pickup, Hazard, Pedestal, Chest, Shrine, Portal, Shopkeeper, BoonOrb, Altar, Fountain,
                        random_item, roll_rarity)
 from .enemies import Enemy, Boss
-from .player import Player, Weapon, REVIVE_TIME
+from .player import Player, Weapon, REVIVE_TIME, SCRAP_MAX
 from .dungeon import generate_floor, OPP
 from .fx import FX
 from .world import World
@@ -943,9 +943,13 @@ class Run(World):
     def give_weapon(self, wid, pos, player):
         p = player
         if p.melee_only():  # a blade-carrier melts guns down: Scrap Steel, +8% melee damage
-            p.scrap += 1
-            p.item_toast = ["Scrap Steel", "+8% melee damage", (255, 170, 230), 2.5]
-            self.toast("Scrap Steel · +8% melee damage", (255, 170, 230), p)
+            if p.scrap >= SCRAP_MAX:
+                p.item_toast = ["Scrap Steel", "max", (255, 170, 230), 2.5]
+                self.toast("Scrap Steel · max", (255, 170, 230), p)
+            else:
+                p.scrap += 1
+                p.item_toast = ["Scrap Steel", "+8% melee damage", (255, 170, 230), 2.5]
+                self.toast("Scrap Steel · +8% melee damage", (255, 170, 230), p)
             self.sound.play("reload", pos=pos)
             return
         for i, w in enumerate(p.weapons):
@@ -1094,7 +1098,7 @@ class Run(World):
             for _try in range(20):
                 rar = roll_rarity(self, bias, p)
                 iid = random_item(rar, self)
-                if iid not in seen:
+                if iid not in seen and not (iid in C.GUN_ONLY_ITEMS and p.melee_only()):
                     break
             seen.add(iid)
             offers.append((iid, rar))

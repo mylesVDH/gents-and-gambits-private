@@ -698,6 +698,8 @@ class Pedestal(Interactable):
             return "You already took one - the rest is for your team"
         price = run.price(self.price, player) if self.price else 0
         p = f"[E] {self.name()}"
+        if self.kind == "weapon" and player.melee_only():  # a blade-carrier melts guns down
+            p = f"[E] {self.name()} → Scrap Steel"
         if price:
             p += f"  -  ${price}"
         return p

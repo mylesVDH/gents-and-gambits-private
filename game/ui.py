@@ -135,15 +135,16 @@ def _weapon_block(surf, run, p):
     T.text(surf, T.display(19), T.fit(T.display(19), w.name, 150), (wr.x + 14, wr.y + 10), T.TEXT)
     mag_n = w.mag_size(p)
     reserve = "∞" if w.ammo is None else str(w.ammo)
-    T.text(surf, T.body(14), f"{w.mag_left} / {mag_n} · {reserve}", (wr.right - 12, wr.y + 13), T.TEXT_2, "topright")
     pips = pygame.Rect(wr.x + 14, wr.y + 40, wr.width - 28, 8)
-    n = max(1, min(mag_n, 24))
-    gap = 3
-    pw = (pips.width - gap * (n - 1)) / n
-    filled = round(w.mag_left * n / max(1, mag_n))
-    for i in range(n):
-        pygame.draw.rect(surf, T.GOLD if i < filled else T.LINE_HI, (int(pips.x + i * (pw + gap)), pips.y,
-                                                                        max(2, int(pw)), 8))
+    if not w.d.get("melee"):  # a blade has no magazine: no ammo count, no pips
+        T.text(surf, T.body(14), f"{w.mag_left} / {mag_n} · {reserve}", (wr.right - 12, wr.y + 13), T.TEXT_2, "topright")
+        n = max(1, min(mag_n, 24))
+        gap = 3
+        pw = (pips.width - gap * (n - 1)) / n
+        filled = round(w.mag_left * n / max(1, mag_n))
+        for i in range(n):
+            pygame.draw.rect(surf, T.GOLD if i < filled else T.LINE_HI, (int(pips.x + i * (pw + gap)), pips.y,
+                                                                            max(2, int(pw)), 8))
     if w.reload_t > 0:
         T.meter(surf, (wr.x + 14, wr.bottom - 14, pips.width, 6), 1 - w.reload_t / w.d["reload"], T.TEXT,
                 T.LINE, 0)
