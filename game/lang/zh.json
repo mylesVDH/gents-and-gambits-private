@@ -67,6 +67,7 @@
 "...SO YOUR PETALS DID NOT FALL.": "……所以，你的花瓣并没有凋落。",
 "...SO. THE INSECTS FOUND THEIR WAY DOWN.": "……好啊。虫子们居然找到路爬下来了。",
 "...everything has a price.": "……一切都有代价。",
+"10% more XP from everything (kills, bosses, chests, pickups): you level up a little faster": "所有经验获取提高 10%（击杀、Boss、宝箱、拾取物）：升级稍快一些",
 "<  BACK": "<  返回",
 "<?xml version=\"{0}\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><u:{1} xmlns:u=\"{2}\">{3}</u:{4}></s:Body></s:Envelope>": "<?xml version=\"{0}\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><u:{1} xmlns:u=\"{2}\">{3}</u:{4}></s:Body></s:Envelope>",
 "<NewExternalIPAddress>([^<]*)": "<NewExternalIPAddress>([^<]*)",

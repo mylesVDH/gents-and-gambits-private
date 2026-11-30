@@ -3,7 +3,8 @@
 UPDATES = [
     dict(version="0.16", date="2026-11-30", title="Full Edition",
          notes=["There is one edition now: the full game with every original file. The public build with drawn stand-ins is gone",
-                "The auto-updater only ever installs the full edition"]),
+                "The auto-updater only ever installs the full edition",
+                "10% more XP from everything (kills, bosses, chests, pickups): you level up a little faster"]),
     dict(version="0.15", date="2026-11-30", title="Level Up",
          notes=["Levels: every kill and every boss gives XP (bigger enemies and elites give more). Each level-up you pick one of 3 items, and each level takes more XP than the last",
                 "The pick opens once your room is clear, never in the middle of a fight; several level-ups are picked one after another. A blue XP bar under your HP shows your level, with a +1 while a pick is waiting",

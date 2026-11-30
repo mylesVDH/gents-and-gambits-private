@@ -556,6 +556,7 @@ DIFF_LABELS = [(1.0, "CHILL", (120, 220, 140)), (1.6, "WARM", (190, 220, 100)), 
 # and every level lets you pick one of LEVEL_CHOICES items. Each level needs XP_GROWTH times the XP of the last.
 # Big moments give a share of the current level instead (XP_SHARE), so they stay worth it at any level.
 XP_BASE, XP_GROWTH = 55, 1.22
+XP_GAIN = 1.1  # every XP gain (kills, bosses, pickups) x this
 LEVEL_CHOICES = 3
 XP_ELITE, XP_MINION = 2.5, 0.25
 XP_SHARE = dict(boss=0.2, treasure=0.15, challenge=0.25, altar=0.15, slots=0.12, chest=0.1)  # kills do most

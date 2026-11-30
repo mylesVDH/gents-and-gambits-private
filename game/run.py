@@ -971,6 +971,7 @@ class Run(World):
         """XP for every player (shared like gold); each level-up banks one item pick."""
         if amount <= 0:
             return
+        amount *= C.XP_GAIN
         for p in players or self.players:
             if p.dead:
                 continue
