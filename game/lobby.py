@@ -1169,8 +1169,8 @@ class LobbyScene(MenuScene):
         T.box(surf, info)
         T.caps(surf, "THIS RUN", (info.x + 18, info.y + 18), T.MUTED, 12)
         yy = info.y + 46
-        for ln in ("6 floors, 3 subfloors each. A boss ends every subfloor; The Void ends in pylons and The "
-                   "Celestial.", "Downed means dead. Death Defiance still saves you."):
+        for ln in ("6 floors, each one big map. Beat 3 of its 4 bosses for their Boss Keys to open the exit.",
+                   "Downed means dead. Death Defiance still saves you."):
             for sub_ in T.wrap(T.body(14), ln, info.width - 36):
                 T.text(surf, T.body(14), sub_, (info.x + 18, yy), T.TEXT_2)
                 yy += 20
@@ -1209,10 +1209,10 @@ class LobbyScene(MenuScene):
             desc = i18n.tr("Today's dungeon: the same floors for everyone, all day.")  # two sentences, each
             best = self.app.meta.daily                                               # translated on its own
             if best and best.get("day") == daily_seed():
-                deep = "the end" if best.get("victory") else f"F{best['floor'] + 1}-{best['sub'] + 1}"
+                deep = "the end" if best.get("victory") else f"F{best['floor'] + 1}"
                 desc += " " + i18n.tr(f"Your best today: {deep}.")
         else:
-            desc = "The full run: rooms, shops, shrines and a boss at the end of every subfloor."
+            desc = "The full run: 6 big floors of rooms, shops and shrines, 4 bosses on each."
         for i, ln in enumerate(T.wrap(T.body(13), desc, r.width - 32)[:3]):
             T.text(surf, T.body(13), ln, (r.x + 16, r.y + 86 + i * 18), T.TEXT_2)
 
@@ -2378,7 +2378,7 @@ class IndexScene(MenuScene):
         T.box(surf, dr, T.SURF, T.GOLD, 2)
         T.caps(surf, f"FLOOR {fi + 1}", (dr.x + 22, dr.y + 22), T.GOLD, 12)
         T.text(surf, T.display(28), f["name"], (dr.x + 22, dr.y + 42), T.TEXT)
-        stats = [("SUBFLOORS", str(C.SUBFLOORS)), ("ENEMY TYPES", str(len(f["enemies"]))),
+        stats = [("BOSS ROOMS", "4"), ("ENEMY TYPES", str(len(f["enemies"]))),
                  ("BOSSES", str(len(self.floor_bosses(fi))))]
         cw3 = (dr.width - 44 - 16) // 3
         for i, (k, v) in enumerate(stats):
@@ -2387,16 +2387,16 @@ class IndexScene(MenuScene):
             T.text(surf, T.body(11), k, (b.x + 10, b.y + 7), T.MUTED)
             T.text(surf, T.display(18), v, (b.x + 10, b.y + 25), T.TEXT)
         notes = {
-            "void": ["Subfloors 1-2 end in a pylon survival room; sub 3 is The Celestial.",
+            "void": ["Its boss rooms: 3 pylon survival rooms and The Celestial.",
                      "Enemies from NULLSCAPE: heavy hitters with clear warnings.",
                      "Operator and Scrapmaw show up during fights. Voidbound variants are rare."],
-            "vault": ["Vault guards end subfloors 1-2; Golden Arnoud ends subfloor 3."],
+            "vault": ["Its boss rooms: 3 Vault guards and Golden Arnoud."],
             "ballroom": ["The last and hardest floor: enemies hit harder, have more HP and are more often elite.",
-                         "Subfloors 1-2 end in a tough boss; subfloor 3's boss door opens onto the final "
-                         "encounter with Ali Shalileh.", "Bach plays. It is Ali's favourite."],
-        }.get(f.get("style"), ["A boss ends every subfloor."])
+                         "With 3 Boss Keys its exit opens onto the final encounter with Ali Shalileh.",
+                         "Bach plays. It is Ali's favourite."],
+        }.get(f.get("style"), ["4 boss rooms; 3 Boss Keys open the exit."])
         if fi == len(C.FLOORS) - 1 and f.get("style") != "ballroom":
-            notes = notes + ["After subfloor 3: Ali Shalileh, the final boss."]
+            notes = notes + ["After its exit: Ali Shalileh, the final boss."]
         y = dr.y + 168
         for n in notes:
             for ln in T.wrap(T.body(14), n, dr.width - 44):

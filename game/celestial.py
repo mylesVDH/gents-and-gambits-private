@@ -1428,22 +1428,23 @@ class CelestialEngine(AliEngine):
         return self._sky[key]
 
     def floor(self):
+        """Her arena's glowing floor grid, drawn round ROOM (the arena: on the floor map it can be anywhere)."""
         if self._floor is None:
-            s = pygame.Surface((W, H), pygame.SRCALPHA)
-            for ty in range(ROOM.top, ROOM.bottom, 58):
-                for tx in range(ROOM.left, ROOM.right, 58):
-                    r = pygame.Rect(tx + 2, ty + 2, min(58, ROOM.right - tx) - 4, min(58, ROOM.bottom - ty) - 4)
+            s = pygame.Surface((ROOM.w + 4, ROOM.h + 4), pygame.SRCALPHA)
+            for ty in range(0, ROOM.h, 58):
+                for tx in range(0, ROOM.w, 58):
+                    r = pygame.Rect(tx + 4, ty + 4, min(58, ROOM.w - tx) - 4, min(58, ROOM.h - ty) - 4)
                     if r.w < 6 or r.h < 6:
                         continue
                     pygame.draw.rect(s, (14, 6, 24, 150), r)
                     pygame.draw.rect(s, (255, 90, 200, 120), r, 1)
-            pygame.draw.rect(s, (255, 90, 200, 200), ROOM, 2)
+            pygame.draw.rect(s, (255, 90, 200, 200), s.get_rect().inflate(-2, -2), 2)
             self._floor = s
         return self._floor
 
     def draw_arena(self, world, surf, off):
-        surf.blit(self.sky(), (0, 0))
-        surf.blit(self.floor(), off)
+        surf.blit(pygame.transform.scale(self.sky(), surf.get_size()) if surf.get_size() != (W, H) else self.sky(), (0, 0))
+        surf.blit(self.floor(), (ROOM.left - 2 + off[0], ROOM.top - 2 + off[1]))
         if self.mode in ("cocoon", "awaken") and self.T < 4:  # the intro star
             star = image("Star")
             k = min(1.0, self.T / 1.5)

@@ -181,9 +181,11 @@ class ArenaRoom:
 
 
 class FlowField:
-    """Distances (in steps) to the nearest goal over walkable tiles inside a window; dir() points downhill."""
+    """Distances (in steps) to the nearest goal over walkable tiles inside a window; dir() / steer() point downhill.
+    fat=True: only tiles whose four neighbours are walkable too, so a body wider than a tile keeps off one-tile
+    squeezes and wall corners (a goal tile always counts)."""
 
-    def __init__(self, tmap, goals, window):
+    def __init__(self, tmap, goals, window, fat=False):
         self.m = tmap
         tw, th = tmap.w, tmap.h
         x0 = max(0, window.left // TILE)
@@ -192,6 +194,19 @@ class FlowField:
         y1 = min(th, (window.bottom + TILE - 1) // TILE)
         self.x0, self.y0, self.ww, self.wh = x0, y0, max(0, x1 - x0), max(0, y1 - y0)
         self.d = array("i", [-1]) * (self.ww * self.wh)
+        grid, w = tmap.grid, tw
+        blocked = bytearray(256)
+        for k in (VOID, WALL, GATE, PIT):
+            blocked[k] = 1
+
+        def ok(gx, gy):  # map tile coordinates
+            if not (0 <= gx < tw and 0 <= gy < th) or blocked[grid[gy * w + gx]]:
+                return False
+            if not fat:
+                return True
+            return (gx > 0 and not blocked[grid[gy * w + gx - 1]] and gx < tw - 1 and not blocked[grid[gy * w + gx + 1]]
+                    and gy > 0 and not blocked[grid[(gy - 1) * w + gx]] and gy < th - 1
+                    and not blocked[grid[(gy + 1) * w + gx]])
         q = deque()
         for g in goals:
             gx, gy = int(g[0]) // TILE - x0, int(g[1]) // TILE - y0
@@ -201,14 +216,13 @@ class FlowField:
                     self.d[i] = 0
                     q.append((gx, gy))
         d, ww, wh = self.d, self.ww, self.wh
-        walk = tmap.walkable
         while q:
             x, y = q.popleft()
             nd = d[y * ww + x] + 1
             for nx, ny in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
                 if 0 <= nx < ww and 0 <= ny < wh:
                     j = ny * ww + nx
-                    if d[j] < 0 and walk(nx + x0, ny + y0):
+                    if d[j] < 0 and ok(nx + x0, ny + y0):
                         d[j] = nd
                         q.append((nx, ny))
 
@@ -218,41 +232,68 @@ class FlowField:
             return self.d[y * self.ww + x]
         return -1
 
-    def dir(self, pos):
-        """Unit vector toward the neighbouring tile closest to a goal (8-way, no corner cutting); None when pos is
-        outside the field or unreachable."""
-        x, y = int(pos[0]) // TILE - self.x0, int(pos[1]) // TILE - self.y0
-        ww, wh, d = self.ww, self.wh, self.d
-        if not (0 <= x < ww and 0 <= y < wh):
-            return None
-        here = d[y * ww + x]
-        if here < 0:
-            return None
+    def _at(self, x, y):
+        if 0 <= x < self.ww and 0 <= y < self.wh:
+            return self.d[y * self.ww + x]
+        return -1
+
+    def _next(self, x, y):
+        """The neighbouring tile (window coordinates) one step closer to a goal; from a tile off the field (a body
+        squeezed against a wall), the best field tile next to it."""
+        here = self._at(x, y)
         if here == 0:
             return None
-
-        def at(nx, ny):
-            if 0 <= nx < ww and 0 <= ny < wh:
-                return d[ny * ww + nx]
-            return -1
-        best, bd = None, here
+        at = self._at
+        best, bd = None, here if here > 0 else 10 ** 9
         for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)):
             v = at(x + dx, y + dy)
             if v < 0:
                 continue
             if dx and dy:
-                if at(x + dx, y) < 0 or at(x, y + dy) < 0:
+                if here >= 0 and (at(x + dx, y) < 0 or at(x, y + dy) < 0):
                     continue  # no cutting a wall corner
                 v -= 0.5  # a diagonal covers more ground: prefer it on a tie
             if v < bd:
-                best, bd = (dx, dy), v
-        if best is None:
+                best, bd = (x + dx, y + dy), v
+        return best
+
+    def _centre(self, t):
+        return V((t[0] + self.x0) * TILE + TILE / 2, (t[1] + self.y0) * TILE + TILE / 2)
+
+    def dir(self, pos):
+        """Unit vector toward the next tile on the way to a goal; None at the goal, outside the field or cut off."""
+        x, y = int(pos[0]) // TILE - self.x0, int(pos[1]) // TILE - self.y0
+        nxt = self._next(x, y)
+        if nxt is None:
             return None
-        tgt = V((x + self.x0 + best[0]) * TILE + TILE / 2, (y + self.y0 + best[1]) * TILE + TILE / 2)
-        v = tgt - V(pos)
+        v = self._centre(nxt) - V(pos)
         if v.length_squared() < 1:
-            return V(best).normalize()
+            return V(nxt[0] - x, nxt[1] - y).normalize()
         return v.normalize()
+
+    def steer(self, pos, radius=20, look=7):
+        """Like dir(), but heads for the farthest of the next few path tiles that a body of `radius` can walk to
+        in a straight line: smooth paths round corners instead of tile-centre zigzags."""
+        x, y = int(pos[0]) // TILE - self.x0, int(pos[1]) // TILE - self.y0
+        path = []
+        cx, cy = x, y
+        for _ in range(look):
+            nxt = self._next(cx, cy)
+            if nxt is None:
+                break
+            path.append(nxt)
+            cx, cy = nxt
+        if not path:
+            return None
+        p = V(pos)
+        tgt = self._centre(path[0])
+        for t in path[1:]:
+            c = self._centre(t)
+            if not self.m.body_clear(p, c, radius):
+                break
+            tgt = c
+        v = tgt - p
+        return v.normalize() if v.length_squared() > 1 else None
 
 
 class TileMap:
@@ -265,6 +306,8 @@ class TileMap:
         self._cache = {}
         self._home = {}  # zone id -> FlowField to its centre
         self.dirty = set()  # chunks whose art must be redrawn (gates opened / shut)
+        self.seen = bytearray(tw * th)  # tiles someone on the team has seen (the map, the fog)
+        self.fresh = []  # tile indices seen since the map image last caught up
 
     # ------------------------------------------------------------------ grid
     def get(self, tx, ty):
@@ -368,6 +411,53 @@ class TileMap:
                 y += sy
         return not self.solid_tile(self.get(ex, ey), walker)
 
+    # ------------------------------------------------------------------ sight / fog of war
+    def tile_index(self, px):
+        tx, ty = int(px[0]) // TILE, int(px[1]) // TILE
+        if 0 <= tx < self.w and 0 <= ty < self.h:
+            return ty * self.w + tx
+        return 0
+
+    def look(self, pos, radius=1000, rays=180):
+        """What someone at pos sees: tile indices within radius with a clear line (rays stop at walls, gates, void;
+        the wall tile itself is seen), plus every tile of the zone they stand in and its wall ring. Marks them seen
+        (new ones are queued in self.fresh for the map) and the zones they belong to."""
+        import math
+        seen, zid, w, h, grid = self.seen, self.zid, self.w, self.h, self.grid
+        out = set()
+        x0, y0 = float(pos[0]), float(pos[1])
+        step = TILE * 0.45
+        n = int(radius / step)
+        for k in range(rays):
+            a = k * 2 * math.pi / rays
+            dx, dy = math.cos(a) * step, math.sin(a) * step
+            x, y = x0, y0
+            for _ in range(n):
+                tx, ty = int(x) // TILE, int(y) // TILE
+                if not (0 <= tx < w and 0 <= ty < h):
+                    break
+                i = ty * w + tx
+                out.add(i)
+                if grid[i] in (VOID, WALL, GATE) and zid[i] < 0:
+                    break  # structure stops sight (furniture inside a room doesn't)
+                x += dx
+                y += dy
+        z = self.zone_at(pos)
+        if z is not None:
+            r = z.rect.inflate(2 * TILE, 2 * TILE)
+            for ty in range(max(0, r.top // TILE), min(h, r.bottom // TILE)):
+                row = ty * w
+                out.update(range(row + max(0, r.left // TILE), row + min(w, r.right // TILE)))
+        fresh = self.fresh
+        for i in out:
+            if not seen[i]:
+                seen[i] = 1
+                fresh.append(i)
+                zi = zid[i]
+                if zi >= 0:
+                    self.zones[zi].seen = True
+        return out
+
     # ------------------------------------------------------------------ spots
     def spot_free(self, p, margin=0, walker=True):
         for q in (p, (p[0] - margin, p[1]), (p[0] + margin, p[1]), (p[0], p[1] - margin), (p[0], p[1] + margin)):
@@ -396,15 +486,25 @@ class TileMap:
         return min(cands, key=lambda q: q.distance_squared_to(c)) if cands else c
 
     # ------------------------------------------------------------------ paths
-    def flow(self, goals, window):
-        return FlowField(self, goals, window)
+    def flow(self, goals, window, fat=False):
+        return FlowField(self, goals, window, fat)
+
+    def body_clear(self, a, b, radius):
+        """A body of `radius` can walk straight from a to b (its centre line and both edges clear of solids)."""
+        if not self.line_clear(a, b, walker=True):
+            return False
+        d = V(b) - V(a)
+        if d.length_squared() < 1:
+            return True
+        n = V(-d.y, d.x).normalize() * radius * 0.85
+        return self.line_clear(V(a) + n, V(b) + n, walker=True) and self.line_clear(V(a) - n, V(b) - n, walker=True)
 
     def home_flow(self, zone):
         """A cached flow field over the whole map toward the zone's centre (enemies walking home)."""
         f = self._home.get(zone.id)
         if f is None:
-            goal = self.free_point(zone.rect.inflate(-40, -40), 20, rng=random.Random(zone.id))
-            f = self._home[zone.id] = FlowField(self, [goal], self.rect)
+            goal = self.free_point(zone.rect.inflate(-80, -80), 40, rng=random.Random(zone.id))
+            f = self._home[zone.id] = FlowField(self, [goal], zone.rect.inflate(2 * 1700, 2 * 1700), fat=True)
         return f
 
     # ------------------------------------------------------------------ gates

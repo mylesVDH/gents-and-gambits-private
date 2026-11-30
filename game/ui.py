@@ -204,11 +204,11 @@ def _depth_panel(surf, run, in_final):
     T.text(surf, T.display(22), depth, (dr.x + 12, dr.y + 4), T.TEXT)
     T.text(surf, T.display(14), lab[1], (dr.right - 12, dr.y + 9), lab[2], "topright")
     name = "ALI SHALILEH" if in_final else run.floor_def["name"]
-    sub = "" if in_final else f" · Sub {run.sub + 1} of {C.SUBFLOORS}"
+    sub = "" if in_final else f" · Keys {min(3, getattr(run, 'boss_keys', 0))}/3"
     T.text(surf, T.body(12), T.fit(T.body(12), name + sub + (f" · L{run.loop}" if run.loop else ""), dr.width - 24),
            (dr.x + 12, dr.y + 31), T.TEXT_2)
-    nf, ns = len(C.FLOORS), C.SUBFLOORS
-    cur = run.floor_idx * ns + run.sub
+    nf, ns = len(C.FLOORS), 3  # each floor: its 3 Boss Keys
+    cur = run.floor_idx * ns + min(2, getattr(run, "boss_keys", 0))
     seg = (dr.width - 24 - (nf - 1) * 4) / nf
     for fi in range(nf):
         fx = dr.x + 12 + fi * (seg + 4)
@@ -228,6 +228,8 @@ def draw_offscreen(surf, w):
     off = getattr(w, "view_off", None)
     if off is None:
         return
+    zf = getattr(w, "view_zoom", 1.0)  # the view is drawn zoomed: world -> screen goes through it
+    off = (off[0], off[1])
     box = VIEW.inflate(-44, -44)   # where the arrows sit
     seen = VIEW.inflate(-8, -8)    # what counts as on screen
     t = pygame.time.get_ticks() / 1000
@@ -237,7 +239,7 @@ def draw_offscreen(surf, w):
             continue
         if getattr(e, "mode", "alert") != "alert":  # patrolling / walking home / asleep: no arrow, only what's after you
             continue
-        sx, sy = e.pos.x + off[0], e.pos.y + off[1] - getattr(e, "height", 60) * 0.35
+        sx, sy = (e.pos.x + off[0]) * zf, (e.pos.y + off[1] - getattr(e, "height", 60) * 0.35) * zf
         if seen.collidepoint(sx, sy):
             continue
         if e.boss:
@@ -251,7 +253,7 @@ def draw_offscreen(surf, w):
         for p in w.visible_players():
             if p is me or p.dead:
                 continue
-            sx, sy = p.pos.x + off[0], p.pos.y + off[1] - 30
+            sx, sy = (p.pos.x + off[0]) * zf, (p.pos.y + off[1] - 30) * zf
             if not seen.collidepoint(sx, sy):
                 marks.append((sx, sy, p.color, 12, False))
     cx, cy = box.center
@@ -302,7 +304,7 @@ def draw_hud(surf, run):
     T.text(surf, T.body(13), "map & upgrades", (48, 30), T.MUTED, "midleft")
     _depth_panel(surf, run, in_final)
     if not in_final:
-        mm = pygame.Rect(W - 20 - 232, ROOM_OUTER.top + 8, 232, 110)
+        mm = pygame.Rect(W - 20 - 232, VIEW.top + 8, 232, 110)
         draw_minimap(surf, run, mm, small=True)
         T.key_badge(surf, (mm.right - 12, mm.bottom - 12), hud("map"), T.GOLD, 18)
 
@@ -313,7 +315,7 @@ def draw_hud(surf, run):
     _weapon_block(surf, run, p)
 
     # toasts
-    ty = ROOM.top + 14
+    ty = VIEW_INNER.top + 14
     f = T.display(20)
     for text, col, t in p.toasts:
         T.text(surf, f, text, (W // 2, ty), col, "midtop", int(255 * max(0.0, min(1, t / 0.4))))
@@ -323,7 +325,7 @@ def draw_hud(surf, run):
         alpha = int(255 * max(0.0, min(1, t / 0.4, (3.0 - t) / 0.2 + 0.2)))
         fn, fd = T.display(22), T.body(15)
         wtxt = fn.size("+ " + name)[0] + 14 + fd.size(desc)[0]
-        x, cy = W // 2 - wtxt // 2, ROOM.top + 93
+        x, cy = W // 2 - wtxt // 2, VIEW_INNER.top + 93
         for dx, dy in ((2, 2), (1, 2), (2, 1)):  # no box: a dark drop shadow keeps it readable on any floor
             rr = T.text(surf, fn, "+ " + name, (x + dx, cy + dy), (0, 0, 0), "midleft", alpha)
             T.text(surf, fd, desc, (rr.right + 14, cy + dy), (0, 0, 0), "midleft", alpha)
@@ -379,7 +381,125 @@ def _known(run):
     return known
 
 
+# ------------------------------------------------------------------ the floor map (one tile = one pixel)
+_TILE_COL = {1: (70, 62, 92, 255), 2: (150, 132, 172, 255), 3: (14, 10, 20, 255), 4: (230, 70, 80, 255),
+             5: (255, 205, 90, 255)}
+_FURN_COL = (56, 48, 72, 255)
+SPECIAL_MARK = {"shop": ("$", T.GREEN), "treasure": ("T", T.GOLD), "shrine": ("?", T.VIOLET),
+                "challenge": ("!", T.ORANGE), "sacrifice": ("A", T.RED), "fountain": ("F", (120, 200, 255)),
+                "armory": ("W", (150, 180, 220)), "start": ("S", T.MUTED)}
+
+
+def _map_image(run):
+    """The team's map, one pixel a tile: what has been seen (everything, with the Pathfinder's Map). Kept up to
+    date from the tiles the map's look() queues."""
+    lv = run.level
+    full = bool(run.player is not None and run.player.items.get("qmap"))
+    c = run.__dict__.get("_mapimg")
+    if c is None or c[0] is not lv or c[2] != full:
+        img = pygame.Surface((lv.w, lv.h), pygame.SRCALPHA)
+        img.fill((0, 0, 0, 0))
+        c = run._mapimg = [lv, img, full]
+        todo = range(lv.w * lv.h) if full else [i for i, v in enumerate(lv.seen) if v]
+        lv.fresh.clear()
+    else:
+        todo = lv.fresh
+    img, w, grid, zid = c[1], lv.w, lv.grid, lv.zid
+    for i in todo:
+        k = grid[i]
+        if k:
+            img.set_at((i % w, i // w), _FURN_COL if k == 2 and zid[i] >= 0 else _TILE_COL[k])
+    if todo is lv.fresh:
+        lv.fresh.clear()
+    for z in lv.zones:  # gates open and shut
+        for (tx, ty) in z.gates:
+            if full or lv.seen[ty * w + tx]:
+                img.set_at((tx, ty), _TILE_COL.get(lv.get(tx, ty), _TILE_COL[1]))
+    return img
+
+
+def draw_level_map(surf, run, area, center=None, span=None, labels=True):
+    """The floor map in `area`: the whole map (center None), or a window of span tiles round center. Seen tiles,
+    rooms with enemies left tinted red, specials / bosses / the exit marked, players as dots."""
+    from .tilemap import TILE
+    lv = run.level
+    img = _map_image(run)
+    if center is None:  # what has been explored (and where everyone is), with a margin
+        full = run.player is not None and run.player.items.get("qmap")
+        rs = [z.rect for z in lv.zones if z.seen or full] +             [pygame.Rect(int(p.pos.x), int(p.pos.y), 1, 1) for p in run.players if not getattr(p, "dead", False)]
+        box = rs[0].unionall(rs[1:]) if rs else lv.rect
+        win = pygame.Rect(box.x // TILE, box.y // TILE, box.w // TILE + 1, box.h // TILE + 1).inflate(16, 12)
+        aspect = area.width / max(1, area.height)
+        if win.width < 70:
+            win.inflate_ip(70 - win.width, 0)
+        if win.width / max(1, win.height) < aspect:
+            win.inflate_ip(int(win.height * aspect) - win.width, 0)
+        else:
+            win.inflate_ip(0, int(win.width / aspect) - win.height)
+    else:
+        sw, sh = span
+        win = pygame.Rect(int(center.x // TILE - sw / 2), int(center.y // TILE - sh / 2), int(sw), int(sh))
+    k = min(area.width / max(1, win.width), area.height / max(1, win.height))
+    dw, dh = int(win.width * k), int(win.height * k)
+    dest = pygame.Rect(0, 0, dw, dh)
+    dest.center = area.center
+    src = win.clip(pygame.Rect(0, 0, lv.w, lv.h))
+    if src.width > 0 and src.height > 0:
+        part = pygame.transform.scale(img.subsurface(src), (max(1, int(src.width * k)), max(1, int(src.height * k))))
+        surf.blit(part, (dest.x + (src.x - win.x) * k, dest.y + (src.y - win.y) * k))
+
+    def to(px, py):  # world px -> screen
+        return dest.x + (px / TILE - win.x) * k, dest.y + (py / TILE - win.y) * k
+    clip = surf.get_clip()
+    surf.set_clip(dest.clip(area))
+    full = img is not None and run.player is not None and run.player.items.get("qmap")
+    board_zones = {id(lv.zone_at(i.pos)) for i in run.room.interactables if type(i).__name__ == "QuestBoard"}
+    f = T.display(max(9, min(15, int(k * 7))))
+    for z in lv.zones:
+        if not (z.seen or full) or z.kind == "hall":
+            continue
+        x0, y0 = to(z.rect.left, z.rect.top)
+        x1, y1 = to(z.rect.right, z.rect.bottom)
+        zr = pygame.Rect(int(x0), int(y0), max(2, int(x1 - x0)), max(2, int(y1 - y0)))
+        if z.kind == "combat" and not z.cleared:
+            tint = pygame.Surface(zr.size, pygame.SRCALPHA)
+            tint.fill((200, 60, 80, 70))
+            surf.blit(tint, zr.topleft)
+        mark = None
+        if z.kind in ("boss", "pylon"):
+            mark = ("✓" if z.beaten else "!", T.GOLD if z.beaten else T.PINK)
+        elif z.kind == "exit":
+            mark = (f"{min(3, getattr(run, 'boss_keys', 0))}/3", T.GOLD)
+        elif z.kind in SPECIAL_MARK:
+            mark = SPECIAL_MARK[z.kind]
+        if mark and labels:
+            rad = max(6, int(k * 5))
+            pygame.draw.circle(surf, (15, 12, 22), zr.center, rad + 2)
+            pygame.draw.circle(surf, mark[1], zr.center, rad)
+            T.text(surf, f, mark[0], zr.center, (20, 16, 26), "center")
+        if id(z) in board_zones:
+            draw_quest_badge(surf, pygame.Rect(zr.right - 14, zr.top + 2, 12, 12))
+    for p in run.players:
+        if getattr(p, "dead", False):
+            continue
+        x, y = to(p.pos.x, p.pos.y)
+        me = p is run.player
+        pygame.draw.circle(surf, (15, 12, 22), (int(x), int(y)), 6 if me else 5)
+        pygame.draw.circle(surf, T.GOLD if me else T.TEXT, (int(x), int(y)), 4 if me else 3)
+    surf.set_clip(clip)
+    return dest
+
+
 def draw_minimap(surf, run, rect, small=True):
+    if getattr(run, "level", None) is not None and type(run.room).__name__ == "Level":
+        s = pygame.Surface(rect.size, pygame.SRCALPHA)
+        s.fill((*T.BG, 215))
+        surf.blit(s, rect.topleft)
+        me = run.player
+        span = (64, 40) if small else (110, 100)
+        draw_level_map(surf, run, rect.inflate(-6, -6), me.pos if me is not None else None, span, labels=True)
+        pygame.draw.rect(surf, T.LINE_HI, rect, 2)
+        return
     rooms = run.rooms
     known = _known(run)
     if not known:
@@ -523,7 +643,7 @@ def draw_map_screen(surf, run, mouse=(0, 0), scroll=0):
     T.text(surf, T.display(32), "MAP", (mx, head_y - 4), T.TEXT)
     in_final = getattr(run.room, "kind", "") == "final"
     sub = "The Ball Room · the final encounter" if in_final else \
-        f"{run.floor_def['name']} · {run.depth_text()} · Sub {run.sub + 1} of {C.SUBFLOORS}"
+        f"{run.floor_def['name']} · {run.depth_text()} · Boss Keys {min(3, getattr(run, 'boss_keys', 0))}/3"
     T.text(surf, T.body(15), sub, (mx + 86, head_y + 8), T.TEXT_2)
     close = pygame.Rect(W - 32 - 130, head_y - 6, 130, 44)
     hover = close.collidepoint(mouse)
@@ -535,8 +655,12 @@ def draw_map_screen(surf, run, mouse=(0, 0), scroll=0):
     T.grid_bg(surf, area, T.BG, (23, 18, 31), 40)
     pygame.draw.rect(surf, T.LINE, area, 2)
     rooms = run.rooms
-    known = _known(run)
-    if known and not in_final:
+    known = _known(run) if rooms else set()
+    if getattr(run, "level", None) is not None and not in_final and type(run.room).__name__ == "Level":
+        draw_level_map(surf, run, area.inflate(-20, -20))
+        keys = min(3, getattr(run, "boss_keys", 0))
+        T.text(surf, T.display(18), f"BOSS KEYS {keys}/3", (area.x + 14, area.y + 10), T.GOLD)
+    elif known and not in_final:
         xs = [c[0] for c in known]
         ys = [c[1] for c in known]
         cols, rows_ = max(xs) - min(xs) + 1, max(ys) - min(ys) + 1

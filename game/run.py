@@ -996,8 +996,9 @@ class Run(World):
             return
         self.next_floor()
 
-    def flow_dir(self, pos):
-        """Around-the-walls direction toward the nearest player (a flow field round the players, ~3x a second)."""
+    def flow_dir(self, pos, radius=20):
+        """Around-the-walls direction toward the nearest player: a flow field round the players (rebuilt ~3x a
+        second) that keeps a body off one-tile squeezes, steered to the farthest path point in a straight line."""
         if self.level is None or isinstance(self.room, ArenaRoom):
             return None
         if self._flow is None or self.time - getattr(self, "_flow_at", -9.0) > 0.3:
@@ -1007,9 +1008,9 @@ class Run(World):
             box = pygame.Rect(int(ps[0].x), int(ps[0].y), 1, 1)
             for q in ps[1:]:
                 box.union_ip(pygame.Rect(int(q.x), int(q.y), 1, 1))
-            self._flow = self.level.flow(ps, box.inflate(2400, 1600))
+            self._flow = self.level.flow(ps, box.inflate(2 * AWAKE, 2 * AWAKE), fat=True)
             self._flow_at = self.time
-        return self._flow.dir(pos)
+        return self._flow.steer(pos, radius)
 
     def free_spot(self, near, clear=60):
         """`near`, or the closest point to it that is clear of walls, pits and the edge."""
@@ -1268,7 +1269,11 @@ class Run(World):
             if (p.level_bank <= 0 and p.quest_bank <= 0) or p.boon_choice or not p.alive:
                 continue
             room = self.room_of(p)
-            if not room.cleared or (room is self.room and any(not e.dead for e in self.enemies)):
+            if self.level is not None and isinstance(room, Level) and self.arena is None:
+                # on the map: once nothing near is after you (patrols in other rooms don't count)
+                if any(not e.dead and e.mode == "alert" and e.pos.distance_to(p.pos) < 1000 for e in self.enemies):
+                    continue
+            elif not room.cleared or (room is self.room and any(not e.dead for e in self.enemies)):
                 continue
             if p.quest_bank > 0:
                 self.open_quest_reward(p)
@@ -1719,7 +1724,7 @@ class Run(World):
         home = getattr(e, "nest", None)
         if home is not None:
             self.drop_carried(e)
-            if not home.cleared and not any(o.nest is home and not o.dead for o in self.enemies):
+            if home.kind == "combat" and not home.cleared and                     not any(o.nest is home and not o.dead for o in self.enemies):
                 self.zone_cleared(home, V(e.pos))
 
     # =============================================================== update
@@ -1743,6 +1748,14 @@ class Run(World):
         for p in self.players:
             p.update(dt, self, inputs.get(p.pid, EMPTY_INPUT))
         self.update_zones()
+        self._reveal_t = getattr(self, "_reveal_t", 0.0) - dt
+        if self._reveal_t <= 0 and self.level is not None and self.players and not isinstance(self.room, ArenaRoom):
+            # the team's map: one teammate's view a tick, round the team (the local view is the draw's own)
+            self._reveal_t = 0.08
+            self._reveal_i = (getattr(self, "_reveal_i", 0) + 1) % len(self.players)
+            q = self.players[self._reveal_i]
+            if not q.dead:
+                self.level.look(q.pos, rays=90)
         from .void_enemies import operator_update, scrapmaw_update, enemy_test_update
         runlog.SOURCE = "Operator"
         operator_update(self, dt, inputs)
@@ -1819,6 +1832,10 @@ class Run(World):
         arena = self.arena
         for e in self.enemies:
             if not e.dead:
+                if e.nest is None and arena is None and self.level is not None and not e.boss:
+                    # something summoned out on the map (a summoner's minions) belongs where it appeared
+                    e.nest = self.level.zone_at(e.pos)
+                    e.woken = True
                 if e.nest is not None:  # a room enemy: asleep far from everyone, frozen outside a locked fight
                     if arena is not None and not ROOM.collidepoint(e.pos):
                         continue

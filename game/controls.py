@@ -54,7 +54,7 @@ def start_room_lines():
         return "/".join(key_label(x) for x in c.binds(action)[:n]) or "-"
     return [f"{c.move_label()} move   MOUSE aim   {k('fire', 1)} shoot   {k('dash')} dash   {k('special', 1)} special   "
             f"{k('active', 1)} active   {k('interact', 1)} interact",
-            f"{k('blank', 1)} blank   {k('reload', 1)} reload   {k('w1', 1)}-{k('w4', 1)}/wheel swap gun   "
+            f"{k('blank', 1)} blank   {k('reload', 1)} reload   {k('w1', 1)}-{k('w4', 1)} swap gun   WHEEL zoom   "
             f"{k('stats', 1)} map   ENTER chat   {key_label(str(c.settings.get('ptt_key', 'v')))} push-to-talk   ESC menu"]
 
 

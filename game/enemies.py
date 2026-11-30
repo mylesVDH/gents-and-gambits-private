@@ -180,6 +180,30 @@ class Enemy:
             if e is not self and not e.dead and e.nest is self.nest and e.mode == "patrol" and e.woken:
                 e.mode = "alert"
 
+    def can_see(self, run):
+        """A clear line to whoever it is after (checked ~5x a second). On the map, nothing attacks blind."""
+        lv = getattr(run, "level", None)
+        if lv is None or type(run.room).__name__ != "Level" or getattr(run, "arena", None) is not None:
+            return True
+        t = getattr(self, "_see_t", 0.0) - 1 / 60
+        if t > 0 and hasattr(self, "_sees"):
+            self._see_t = t
+            return self._sees
+        tgt = self.tpos()
+        self._sees = self.pos.distance_to(tgt) < 1300 and lv.line_clear(self.pos, tgt)
+        self._see_t = 0.2
+        return self._sees
+
+    def chase(self, dt, run):
+        """After someone it can't see: walk the way round the walls toward them."""
+        d = run.flow_dir(self.pos, self.radius * 0.8) if hasattr(run, "flow_dir") else None
+        if d is None:
+            to = self.tpos() - self.pos
+            d = to.normalize() * 0.4 if to.length_squared() > 1 else V()
+        self.vel = d * self.speed
+        if self.state not in ("idle", "chase"):
+            self.state, self.st = "idle", 0.0  # a wind-up or a volley does not carry on round the corner
+
     def check_leash(self, run):
         """Chased too far from its room: give up and walk home."""
         h = self.nest.rect
@@ -195,7 +219,7 @@ class Enemy:
                 self.mode = "patrol"
                 self.target = V(self.pos)
                 return
-            d = lv.home_flow(self.nest).dir(self.pos) if lv is not None else None
+            d = lv.home_flow(self.nest).steer(self.pos, self.radius * 0.8) if lv is not None else None
             if d is None:
                 self.stuck_t += dt
                 if self.stuck_t > 1.0 and lv is not None:  # no way back: it slips home
@@ -324,9 +348,12 @@ class Enemy:
             if self.elite == "swift":
                 tempo *= 1.3
             if self.mode == "alert" or self.nest is None:
-                self.think(dt * slow * tempo, run)
-                self.elite_update(dt, run)
-                self.route_around(run)
+                if self.nest is not None and not self.boss and not self.can_see(run):
+                    self.chase(dt * slow * tempo, run)  # no attacks over walls: find a way round first
+                else:
+                    self.think(dt * slow * tempo, run)
+                    self.elite_update(dt, run)
+                    self.route_around(run)
                 if self.nest is not None:
                     self.check_leash(run)
             else:
@@ -410,9 +437,9 @@ class Enemy:
         tgt = self.tpos()
         lv = getattr(run, "level", None)
         if lv is not None and type(run.room).__name__ == "Level":
-            if lv.line_clear(self.pos, tgt, walker=True) and self.pos.distance_to(tgt) < 900:
+            if self.pos.distance_to(tgt) < 900 and lv.body_clear(self.pos, tgt, self.radius * 0.8):
                 return
-            d = run.flow_dir(self.pos)
+            d = run.flow_dir(self.pos, self.radius * 0.8)
             if d is not None:
                 self.vel = d * self.vel.length()
             return

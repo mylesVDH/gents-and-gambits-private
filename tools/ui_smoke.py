@@ -152,36 +152,57 @@ for _ in range(200):  # until the floor banner is gone
 shot("shots_all")
 assert all(bx.look in _shots.LOOKS for bx in run.bullets)
 run.bullets.clear()
-# every new room shape, built round off-centre doors, with the player standing inside
-import random as _random  # noqa: E402
-from game import dungeon as _D  # noqa: E402
+# the floor map: what's behind walls is hidden, the map / minimap draw, the labels, the zoom
+from game import tilemap as _T  # noqa: E402
+from game.entities import BossAltar as _Altar  # noqa: E402
 from game import settings as _S  # noqa: E402
-start_room = run.room
-for shp in _D.NEW_SHAPES:
-    room = _D.Room(0, 0, "combat")
-    room.size = start_room.size
-    _S.set_room_size(room.size)
-    offs = {"N": 0.34, "S": 0.62, "W": 0.4, "E": 0.66}
-    for k in range(200):
-        _random.seed(k)
-        walls = _D.shape_walls(shp, offs)
-        if walls is not None and _D.layout_ok(walls, offs):
-            break
-    else:
-        raise AssertionError("no " + shp + " room fits the off-centre doors")
-    room.shape, room.walls, room.obstacles, room.door_off = shp, walls, list(walls), offs
-    room.doors = {d: tuple(next(iter(run.rooms))) for d in "NSWE"}
-    room.cleared = room.visited = True
-    run.enter_room(room, "E")
-    for _ in range(3):
-        step()
-    shot("room_" + shp)
-    if out:  # the whole room, not just what the camera shows
-        bg = run.room_bg(room)
-        pygame.image.save(pygame.transform.smoothscale(bg.subsurface(_S.ROOM_OUTER.clip(bg.get_rect())), (
-            _S.ROOM_OUTER.w // 3, _S.ROOM_OUTER.h // 3)), os.path.join(out, "room_" + shp + "_all.png"))
-run.enter_room(start_room, None)
-_S.set_room_size(start_room.size)
+lv = run.level
+me = run.player
+assert "Sub" not in run.depth_text(), run.depth_text()
+# hidden_behind_walls: an enemy in another room, out of sight, is not drawn; its tiles are dark
+far = next(e for e in run.enemies if e.pos.distance_to(me.pos) > 900 and not lv.line_clear(me.pos, e.pos)
+           and lv.zone_at(e.pos) is not lv.zone_at(me.pos))
+for _ in range(15):
+    step()
+run.cam.update(far.pos - _V(_S.VIEW.center))  # look straight at it
+run._cam_lock = 0.3
+step()
+shot("hidden")
+assert far not in run.drawn_enemies, "an enemy behind a wall was drawn"
+assert not run.sight[lv.tile_index(far.pos)], "a tile behind a wall counts as in sight"
+near = lv.free_point(lv.zone_at(me.pos).rect, 30)
+assert run.sight[lv.tile_index(me.pos)] and run.sight[lv.tile_index(near)], "the room you stand in is not in sight"
+# map_screen_draws: the minimap and the M map show the start room
+app.screen.fill((0, 0, 0))
+from game import ui as UI  # noqa: E402
+mm = pygame.Rect(930, 120, 310, 300)
+app.screen.fill((0, 0, 0))
+UI.draw_minimap(app.screen, run, mm, small=False)
+assert any(app.screen.get_at((mm.centerx + dx, mm.centery + dy))[:3] != (0, 0, 0)
+           for dx in range(-20, 21, 4) for dy in range(-20, 21, 4)), "the minimap shows nothing where you are"
+UI.draw_map_screen(app.screen, run)
+shot("map_screen")
+# gate_label / exit_label: the exit's gate says how many Boss Keys
+ex = next(z for z in lv.zones if z.kind == "exit")
+run.boss_keys = 2
+assert "2/3" in run.exit_label(ex), run.exit_label(ex)
+run.boss_keys = 0
+# zoom_aims_right: at zoom 0.6, the mouse on an enemy's screen point aims at that enemy
+sc = app.scene
+for _ in range(8):
+    sc.handle(pygame.event.Event(pygame.MOUSEWHEEL, x=0, y=-1, flipped=False))
+assert abs(run.zoom_t - 0.6) < 1e-6, run.zoom_t
+for _ in range(8):
+    sc.handle(pygame.event.Event(pygame.MOUSEWHEEL, x=0, y=1, flipped=False))
+assert abs(run.zoom_t - 1.4) < 1e-6, run.zoom_t
+run.zoom = run.zoom_t = 0.6
+step()
+shot("zoom_out")
+tgt = me.pos + _V(300, 0)
+spot = run.world_to_screen(tgt)
+back = run.screen_to_world(spot)
+assert back.distance_to(tgt) < 4, (tgt, spot, back)
+run.zoom = run.zoom_t = 1.0
 step()
 # chat: enter, type, enter
 step(ev_key(pygame.K_RETURN))
@@ -281,7 +302,6 @@ for bank in ("quest_bank", "level_bank"):
 step(ev_key(pygame.K_TAB))
 shot("map_quests")
 step([pygame.event.Event(pygame.KEYUP, key=pygame.K_TAB, mod=0, unicode="", scancode=0)])
-from game import ui as UI  # noqa: E402
 pv = [["elites", "main", 9, 12, "active", ""], ["untouchable", "main", 0, 0, "done", ""],
       ["bloodmoon", "greater", 0, 0, "failed", "someone went down"],
       ["famine", "greater", 0, 0, "active", ""]]

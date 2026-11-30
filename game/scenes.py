@@ -147,7 +147,12 @@ class PlayScene(Scene):
                 mx = self.map_buttons.get("max_scroll", 0)
                 self.map_scroll = max(0, min(mx, self.map_scroll - e.y * 40))
                 return
-            self.pressed.add("next" if e.y < 0 else "prev")
+            if getattr(e, "pad", False):
+                return
+            if hasattr(self.world, "wheel_zoom") and getattr(self.world, "level", None) is not None:
+                self.world.wheel_zoom(e.y)  # the wheel zooms the map (guns: 1-4 or the pad's bumpers)
+            else:
+                self.pressed.add("next" if e.y < 0 else "prev")
 
     def ui_open(self):
         me = self.world.player
@@ -189,8 +194,8 @@ class PlayScene(Scene):
                    ctl.held("down", keys, mouse) - ctl.held("up", keys, mouse))
         focus = bool(keys and ctl.held("focus", keys, mouse))
         fire = bool(mouse and ctl.held("fire", keys, mouse)) and not self.paused and not self.show_map
-        cam = getattr(self.world, "cam", None)  # the mouse is on the screen; aim at the world point under it
-        aim = V(pygame.mouse.get_pos()) + (cam if cam is not None else V())
+        # the mouse is on the screen; aim at the world point under it (through the zoom)
+        aim = self.world.screen_to_world(pygame.mouse.get_pos())
         self.pad_aim = None
         if pad.active and keys is not None and not self.ui_open():  # twin-stick
             (px, py), pfire, pfocus, ppressed = pad.game_input()
@@ -202,7 +207,7 @@ class PlayScene(Scene):
             me = self.world.player
             if me is not None:
                 aim = V(me.pos) + V(pad.aim) * 260
-                self.pad_aim = aim - (cam if cam is not None else V())
+                self.pad_aim = self.world.world_to_screen(aim)
         inp = dict(move=mv, aim=aim, fire=fire, pressed=set(self.pressed), focus=focus)
         if self.autopilot:
             inp = self.autopilot(self.world, inp)
@@ -625,7 +630,7 @@ class ResultScene(Scene):
         mouse = pygame.mouse.get_pos()
         sess = self.session
         fl = C.FLOORS[min(self.floor, len(C.FLOORS) - 1)]
-        depth = f"F{self.floor + 1}-{self.sub + 1}" + (f" · LOOP {self.loop}" if self.loop else "")
+        depth = f"F{self.floor + 1}" + (f" · LOOP {self.loop}" if self.loop else "")
         depth = {"daily": "DAILY · "}.get(getattr(self, "mode", "normal"), "") + depth
         if self.victory:
             kicker, title, col = f"RUN COMPLETE · {depth} · {fl['name'].upper()}", "ALLES IS YOURS", T.GOLD
@@ -634,7 +639,7 @@ class ResultScene(Scene):
             kicker = f"RUN OVER · {depth} · {fl['name'].upper()}"
             title = "SQUAD WIPED" if self.n_players > 1 else "YOU DIED"
             col = T.PINK_SOFT
-            sub = f"Reached {fl['name']}, subfloor {self.sub + 1} of {C.SUBFLOORS}."
+            sub = f"Reached {fl['name']} with {self.sub} of 3 Boss Keys."
         T.caps(surf, kicker, (48, 40), col, 14, 0.2)
         T.text(surf, T.display(58), title, (46, 60), T.TEXT)
         T.text(surf, T.body(16), sub, (48, 128), T.TEXT_2)
@@ -662,8 +667,8 @@ class ResultScene(Scene):
         if sess.mode == "client":
             T.text(surf, T.body(13), "or wait for the host to continue", (hb.centerx, hb.bottom + 8), T.MUTED,
                    "midtop")
-        # depth bar: every subfloor of every floor
-        n, ns = len(C.FLOORS), C.SUBFLOORS
+        # depth bar: every floor, a step for each Boss Key on it
+        n, ns = len(C.FLOORS), 3
         cur = self.floor * ns + self.sub
         gap = 12
         cw = (W - 96 - gap * (n - 1)) / n

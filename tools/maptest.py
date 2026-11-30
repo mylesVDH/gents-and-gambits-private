@@ -587,6 +587,63 @@ def void_pylons_give_keys():
     return run.boss_keys == 1 and run.arena is None and pz.gate_open, (run.boss_keys, run.arena, pz.gate_open)
 
 
+# ============================================================================ user changes: sight and pathing
+def _lone_enemy(run, eid, cond, lo=250, hi=520):
+    """One alert room enemy of type eid at a spot near the player that passes cond(spot); the rest gone."""
+    from game.enemies import Enemy
+    lv, me = run.level, run.player
+    for o in run.enemies:
+        o.dead = True
+    run.enemies = []
+    p = _spot_near(lv, me.pos, lo, hi, cond)
+    if p is None:
+        return None
+    e = Enemy(run, eid, p)
+    e.nest, e.mode, e.woken, e.spawn_t, e.active = lv.zone_at(p), "alert", True, 0, True
+    e.hp = e.max_hp = 10 ** 6
+    run.enemies.append(e)
+    return e
+
+
+@check
+def no_attacks_through_walls():
+    run = new_run()
+    lv, me = run.level, run.player
+    e = _lone_enemy(run, "nerd", lambda q: not lv.line_clear(q, me.pos) and lv.zone_at(q) is not lv.zone_at(me.pos),
+                    200, 900)
+    if e is None:
+        return False, "no spot behind a wall"
+    bad = 0
+    for _ in range(240):
+        n0 = sum(1 for b in run.bullets if b.owner == "enemy") + len(run.hazards)
+        hidden = not lv.line_clear(e.pos, me.pos)
+        run.update(1 / 60, IDLE)
+        n1 = sum(1 for b in run.bullets if b.owner == "enemy") + len(run.hazards)
+        if hidden and n1 > n0:
+            bad += 1
+    return bad == 0, bad
+
+
+def me_box(p, r=1600):
+    return pygame.Rect(int(p.x) - r, int(p.y) - r, 2 * r, 2 * r)
+
+
+@check
+def chaser_paths_round_walls():
+    run = new_run()
+    lv, me = run.level, run.player
+    field = lv.flow([me.pos], me_box(me.pos))
+    e = _lone_enemy(run, "default", lambda q: not lv.line_clear(q, me.pos, walker=True)
+                    and 0 <= field.dist(q) <= 40, 200, 900)
+    if e is None:
+        return False, "no spot behind a wall"
+    for f in range(20 * 60):
+        run.update(1 / 60, IDLE)
+        if e.pos.distance_to(me.pos) < 120:
+            return True, ("reached in", f, "frames")
+    return False, (e.pos, me.pos)
+
+
 # ============================================================================ runner
 def main():
     res = {}

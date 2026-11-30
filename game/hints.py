@@ -28,6 +28,13 @@ def _level_hint(me):
     return "Level up! Kills fill the blue bar under your HP, and every level you pick one item."
 
 
+def _zone_kind(w, me):
+    """The kind of map zone you stand in (None off the map)."""
+    lv = getattr(w, "level", None)
+    z = lv.zone_at(me.pos) if lv is not None and me is not None else None
+    return z.kind if z is not None else None
+
+
 def _interactable(w, cls_name):
     return any(type(it).__name__ == cls_name and getattr(it, "alive", True)
                for it in getattr(w.room, "interactables", []))
@@ -59,8 +66,8 @@ HINTS = [
     ("fight", lambda w, me: bool(_foes(w)),
      lambda c, pad, w, me: (f"{c.label('dash', pad)} dashes: nothing can hit you mid-dash. "
                             f"{c.label('special', pad)} is your character's special.")),
-    ("doors", lambda w, me: bool(_foes(w)) and not w.room.cleared and w.room.kind == "combat",
-     lambda c, pad, w, me: "The doors open once every enemy in the room is down."),
+    ("patrol", lambda w, me: any(getattr(e, "mode", "") == "patrol" for e in _foes(w)),
+     lambda c, pad, w, me: "Enemies patrol their rooms. Get close or shoot one and its whole room comes for you."),
     ("boss", lambda w, me: any(e.boss for e in _foes(w)),
      lambda c, pad, w, me: "A boss! The name of each attack flashes above it just before it comes."),
     ("elite", lambda w, me: any(getattr(e, "elite", None) for e in _foes(w)),
@@ -77,13 +84,17 @@ HINTS = [
      lambda c, pad, w, me: f"You have an active item: {c.label('active', pad)} uses it, then it recharges."),
     ("weapons", lambda w, me: len(getattr(me, "weapons", [])) > 1,
      lambda c, pad, w, me: ("A second gun! Switch with the D-pad." if pad else
-                            "A second gun! Switch with the mouse wheel or the number keys.")),
-    ("shop", lambda w, me: w.room.kind == "shop",
+                            "A second gun! Switch with the number keys.")),
+    ("zoom", lambda w, me: getattr(w, "level", None) is not None and w.time > 20,
+     lambda c, pad, w, me: "Scroll the mouse wheel to zoom the view in and out."),
+    ("shop", lambda w, me: _zone_kind(w, me) == "shop",
      lambda c, pad, w, me: f"A shop: walk up to something and press {c.label('interact', pad)} to buy it."),
-    ("portal", lambda w, me: _interactable(w, "Portal"),
-     lambda c, pad, w, me: "The portal takes you deeper. Look around the floor first if you want more loot."),
-    ("split", lambda w, me: w.multiplayer and len(w.players) > 1 and w.room.cleared,
-     lambda c, pad, w, me: "Co-op: you can split up in calm rooms, but a fight starts only with everyone together."),
+    ("altar", lambda w, me: any(type(it).__name__ == "BossAltar" and getattr(it, "alive", True)
+                                and it.pos.distance_to(me.pos) < 450 for it in getattr(w.room, "interactables", [])),
+     lambda c, pad, w, me: (f"A boss altar: {c.label('interact', pad)} starts the fight and the room locks."
+                            + (" Everyone has to be at the altar." if w.multiplayer else ""))),
+    ("exit", lambda w, me: _zone_kind(w, me) == "exit",
+     lambda c, pad, w, me: "The exit opens with 3 Boss Keys. Every boss you beat drops one."),
 ]
 SHOW = 7.0   # seconds a tip stays up
 GAP = 1.2    # seconds between tips
