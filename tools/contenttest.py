@@ -2246,9 +2246,9 @@ def doors(app):
 class FakePipe:
     """Stands in for Discord's local pipe: answers every frame, records what the game sent."""
 
-    def __init__(self, log, fail_write=False, hang=None):
+    def __init__(self, log, fail_write=False, hang=None, chatty=False):
         import queue
-        self.log, self.fail_write, self.hang = log, fail_write, hang
+        self.log, self.fail_write, self.hang, self.chatty = log, fail_write, hang, chatty
         self.replies = queue.Queue()
         self.closed = False
 
@@ -2260,9 +2260,16 @@ class FakePipe:
         op, n = struct.unpack("<II", data[:8])
         msg = json.loads(data[8:8 + n].decode("utf-8"))
         self.log.append((op, msg))
-        body = json.dumps({"evt": "READY"} if op == 0 else {"cmd": msg.get("cmd"), "nonce": msg.get("nonce")}).encode()
-        for b in struct.pack("<II", 1, len(body)) + body:
-            self.replies.put(bytes([b]))
+        if op == 4:  # a PONG needs no answer
+            return
+        frames = []
+        if self.chatty and op == 1:  # Discord may ping, or send an event, before it answers
+            frames += [(3, {"ping": 1}), (1, {"evt": "SOMETHING_ELSE", "nonce": None})]
+        frames.append((1, {"evt": "READY"} if op == 0 else {"cmd": msg.get("cmd"), "nonce": msg.get("nonce")}))
+        for fop, fmsg in frames:
+            body = json.dumps(fmsg).encode()
+            for b in struct.pack("<II", fop, len(body)) + body:
+                self.replies.put(bytes([b]))
 
     def read(self, n):
         if self.hang is not None:
@@ -2355,6 +2362,34 @@ def discord(app):
     res["no Discord: quiet, not connected"] = not p.connected and p.sent == 0
     p.close()
 
+    # switched off and quickly on again: back at once, not after the 15 s retry wait
+    log4 = []
+    p = D.Presence(connect=lambda: FakePipe(log4))
+    p.RETRY, p.MIN_GAP = 10.0, 0.0
+    p.set({"details": "a"})
+    wait(lambda: p.sent >= 1)
+    p.enabled = False
+    wait(lambda: not p.connected)
+    n = len(log4)
+    p.enabled = True
+    p.set({"details": "a"})
+    res["off then on: back at once"] = wait(lambda: any(op == 1 and "activity" in m.get("args", {}) for op, m in log4[n:]),
+                                            1.5)
+    p.close()
+
+    # Discord pings and sends other events: pings get a PONG, and every reply is matched to its request
+    log5, pipes5 = [], []
+    p = D.Presence(connect=lambda: pipes5.append(FakePipe(log5, chatty=True)) or pipes5[-1])
+    p.RETRY, p.MIN_GAP = 0.05, 0.0
+    p.set({"details": "a"})
+    wait(lambda: p.sent >= 1)
+    p.set({"details": "b"})
+    wait(lambda: p.sent >= 2)
+    time.sleep(0.1)
+    res["ping answered with pong"] = any(op == 4 for op, _ in log5)
+    res["replies matched (nothing left unread)"] = p.sent >= 2 and pipes5 and pipes5[-1].replies.empty() and len(pipes5) == 1
+    p.close()
+
     # a restarted Discord is found even when the status never changes: the same status is sent again now and then
     log3 = []
     p = D.Presence(connect=lambda: FakePipe(log3))
@@ -2409,9 +2444,23 @@ def discord(app):
     res["boss status"] = (D.status_for(app) or {}).get("details", "").startswith("Boss fight")
     run.room.kind, run.room.cleared = "final", True
     res["final fight is a boss fight"] = (D.status_for(app) or {}).get("details", "").startswith("Boss fight")
+    run.final_beaten = True
+    res["no boss fight once Ali is beaten"] = not (D.status_for(app) or {}).get("details", "").startswith("Boss fight")
+    run.final_beaten = False
     run.room.kind, run.room.cleared = "start", True
     app.set_scene(ResultScene(app, sc.session, run=run))
     res["result status"] = (D.status_for(app) or {}).get("details") == "Run over"
+    from game.lobby import CrashScene
+    app.set_scene(CrashScene(app, "boom", ""))
+    res["crash screen status"] = (D.status_for(app) or {}).get("details") == "Run over"
+    # a co-op guest before the host's first snapshot: the lobby's player count, never "Co-op 0/8"
+    from game.scenes import ClientGameScene
+    cs = Session(app, "client")
+    cs.players = {0: dict(pid=0, name="Host", char="ham", ready=True, upgrades={}),
+                  1: dict(pid=1, name="Me", char="mika", ready=True, upgrades={})}
+    cs.local_pid = 1
+    app.set_scene(ClientGameScene(app, cs))
+    res["guest before first snapshot: Co-op 2/8"] = (D.status_for(app) or {}).get("state") == "Co-op 2/8"
     app.set_scene(MainMenu(app))
 
     for k, v in res.items():

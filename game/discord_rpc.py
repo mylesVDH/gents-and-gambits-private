@@ -20,7 +20,7 @@ import weakref
 CLIENT_ID = "1577029047857455144"
 LOGO = "logo"
 DEBUG = bool(os.environ.get("GG_DISCORD_DEBUG"))
-OP_HANDSHAKE, OP_FRAME, OP_CLOSE = 0, 1, 2
+OP_HANDSHAKE, OP_FRAME, OP_CLOSE, OP_PING, OP_PONG = 0, 1, 2, 3, 4
 
 
 def _log(*a):
@@ -180,6 +180,7 @@ class Presence:
                     if self._conn is not None:  # turned off: clear the status and let go of Discord
                         self._send_activity(None)
                         self._drop()
+                    next_try = 0.0  # switched back on: reconnect at once
                     continue
                 key = json.dumps(want, sort_keys=True)
                 now = time.monotonic()
@@ -205,7 +206,7 @@ class Presence:
         self._conn = conn
         self._sent_key = None
         self._write(OP_HANDSHAKE, {"v": 1, "client_id": self.client_id})
-        op, msg = self._read()
+        op, msg = self._reply()
         if op != OP_FRAME or msg.get("evt") != "READY":
             raise ConnectionError(f"Discord said no: {msg}")
         self.connected = True
@@ -215,10 +216,9 @@ class Presence:
         args = {"pid": os.getpid()}
         if activity:
             args["activity"] = activity
-        self._write(OP_FRAME, {"cmd": "SET_ACTIVITY", "args": args, "nonce": str(uuid.uuid4())})
-        op, msg = self._read()
-        if op == OP_CLOSE:
-            raise ConnectionError(f"Discord closed the pipe: {msg}")
+        nonce = str(uuid.uuid4())
+        self._write(OP_FRAME, {"cmd": "SET_ACTIVITY", "args": args, "nonce": nonce})
+        op, msg = self._reply(nonce)
         if msg.get("evt") == "ERROR":
             _log("status refused:", msg.get("data"))
         self._sent_key = json.dumps(activity, sort_keys=True) if activity else None
@@ -242,6 +242,17 @@ class Presence:
         op, n = struct.unpack("<II", self._read_exact(8))
         return op, json.loads(self._read_exact(n).decode("utf-8")) if n else {}
 
+    def _reply(self, nonce=None):
+        """The next frame that answers us (the one with our nonce): pings get a pong, other events are skipped."""
+        while True:
+            op, msg = self._read()
+            if op == OP_PING:
+                self._write(OP_PONG, msg)
+            elif op == OP_CLOSE:
+                raise ConnectionError(f"Discord closed the pipe: {msg}")
+            elif nonce is None or msg.get("nonce") == nonce:
+                return op, msg
+
     def _drop(self):
         conn, self._conn = self._conn, None
         self.connected = False
@@ -264,7 +275,7 @@ def status_for(app):
     from .net import MAX_PLAYERS
     from .updater import VERSION
     from .scenes import PlayScene, ResultScene
-    from .lobby import LobbyScene
+    from .lobby import LobbyScene, CrashScene
     tr = i18n.tr
     act = {"assets": {"large_image": LOGO, "large_text": f"Gents & Gambits v{VERSION}"}}
     scene = app.scene
@@ -281,16 +292,17 @@ def status_for(app):
         if w.loop:
             where += " · " + tr(f"Loop {w.loop}")
         room = w.room
-        if room is not None and (room.kind == "final" or (room.kind == "boss" and not room.cleared)):  # final: Ali
+        ali = room is not None and room.kind == "final" and not getattr(w, "final_beaten", False) and not getattr(w, "over", None)
+        if ali or (room is not None and room.kind == "boss" and not room.cleared):
             act["details"] = tr("Boss fight") + " · " + where
         else:
             act["details"] = (me.char["name"] if me is not None else tr("In a run")) + " · " + where
-        act["state"] = party(len(w.players))
+        act["state"] = party(len(w.players) or len(getattr(session, "players", ())))  # a guest: no snapshot yet
         start = _RUN_START.get(w)
         if start is None:
             start = _RUN_START[w] = int(time.time() - w.time)
         act["timestamps"] = {"start": start}
-    elif isinstance(scene, ResultScene):
+    elif isinstance(scene, (ResultScene, CrashScene)):
         act["details"] = tr("Run over")
     elif isinstance(scene, LobbyScene) and session is not None:
         if mode == "solo":
