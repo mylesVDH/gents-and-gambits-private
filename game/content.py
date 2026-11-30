@@ -323,7 +323,7 @@ BOONS = {
     "fr_perma": dict(god="frost", slot="passive", name="Permafrost", v=8, desc="Enemy bullets fly {v}% slower"),
     "fr_shatter": dict(god="frost", slot="passive", name="Shatter", v=4,
                        desc="Chilled enemies burst into {v} icicles when they die, hitting the enemies around them"),
-    "fr_ward": dict(god="frost", slot="passive", name="Glacial Ward", v=20, desc="+{v} max HP"),
+    "fr_ward": dict(god="frost", slot="passive", name="Glacial Ward", v=12, desc="+{v} max HP"),
     "fr_brittle": dict(god="frost", slot="passive", name="Brittle", v=10,
                        desc="Your hits on chilled enemies have an extra {v}% chance to be critical hits (double damage)"),
     "gr_attack": dict(god="grace", slot="attack", name="Blessed Rounds", v=8, desc="Each hit has a {v}% chance to heal you for 2 HP"),
