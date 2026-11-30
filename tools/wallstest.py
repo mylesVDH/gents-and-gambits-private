@@ -58,7 +58,8 @@ def main():
             for _f in range(90):
                 try:
                     e.update(1 / 60, run)
-                except Exception:
+                except Exception as ex:  # a crash is a failure, not a pass
+                    bad.append((shape, eid, e.ai, "crash: %r" % ex))
                     break
                 run_in = run_in + 1 if inside(e.pos, room.obstacles) else 0
                 longest = max(longest, run_in)

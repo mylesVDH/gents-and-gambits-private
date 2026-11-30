@@ -264,10 +264,12 @@ class Enemy:
         """Step out of the walls it is inside, to the nearest spot clear of ALL of them: with two touching walls,
         pushing out of one lands inside the other, so try every side of every wall it overlaps."""
         best, bd = None, 1e9
+        r = self.radius * 0.8
+        inner = ROOM.inflate(-2 * r, -2 * r)  # keep_in_room clamps to this, so a spot outside it would land back inside
         for o in stuck:
             for c in (V(o.left - 1, self.pos.y), V(o.right + 1, self.pos.y),
                       V(self.pos.x, o.top - 1), V(self.pos.x, o.bottom + 1)):
-                if any(w.collidepoint(c) for w in walls):
+                if not inner.collidepoint(c) or any(w.collidepoint(c) for w in walls):
                     continue
                 d = c.distance_squared_to(self.pos)
                 if d < bd:
