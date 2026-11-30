@@ -632,9 +632,14 @@ def me_box(p, r=1600):
 def chaser_paths_round_walls():
     run = new_run()
     lv, me = run.level, run.player
-    field = lv.flow([me.pos], me_box(me.pos))
-    e = _lone_enemy(run, "default", lambda q: not lv.line_clear(q, me.pos, walker=True)
-                    and 0 <= field.dist(q) <= 40, 200, 900)
+    e = None
+    for z in [lv.zones[0]] + [z for z in lv.zones if z.kind == "combat"][:8]:  # a room with a wall to hide behind
+        me.pos = V(lv.free_point(z.rect.inflate(-100, -100), 30))
+        field = lv.flow([me.pos], me_box(me.pos))
+        e = _lone_enemy(run, "default", lambda q: not lv.line_clear(q, me.pos, walker=True)
+                        and 0 <= field.dist(q) <= 40, 200, 900)
+        if e is not None:
+            break
     if e is None:
         return False, "no spot behind a wall"
     for f in range(20 * 60):
@@ -642,6 +647,61 @@ def chaser_paths_round_walls():
         if e.pos.distance_to(me.pos) < 120:
             return True, ("reached in", f, "frames")
     return False, (e.pos, me.pos)
+
+
+# ============================================================================ Task 7: co-op
+@check
+def floor_msg_roundtrip():
+    import json
+    from game.netsync import floor_msg, ClientWorld
+    run = new_run(players=2)
+    m = json.loads(json.dumps(floor_msg(run)))
+    cw = ClientWorld(app(), 1)
+    cw.apply_floor(m)
+    ok = cw.level is not None and cw.level.encode() == run.level.encode() and \
+        [z.kind for z in cw.level.zones] == [z.kind for z in run.level.zones]
+    return ok, None
+
+
+@check
+def snapshot_size():
+    import json
+    from game.netsync import common_snapshot, client_snapshot, me_snapshot
+    run = new_run({"start_floor": 5}, players=4)
+    tick(run, 30, {})
+    common = common_snapshot(run, [])
+    sizes = []
+    for p in run.players:
+        snap = client_snapshot(run, common, p)
+        snap["me"] = me_snapshot(p)
+        sizes.append(len(json.dumps(snap)))
+    far = max(run.enemies, key=lambda e: e.pos.distance_to(run.player.pos))
+    near_ids = {row[0] for row in client_snapshot(run, common, run.player)["en"]}
+    return max(sizes) < 40000 and far.nid not in near_ids, sizes
+
+
+@check
+def client_follows_snapshot():
+    import json
+    from game.netsync import floor_msg, common_snapshot, client_snapshot, me_snapshot, ClientWorld
+    from game.settings import ROOM
+    run = new_run(players=2)
+    cw = ClientWorld(app(), 1)
+    cw.apply_floor(json.loads(json.dumps(floor_msg(run))))
+    z = next(z for z in run.level.zones if z.kind == "boss")
+    p1 = run.players[1]
+    snap = client_snapshot(run, common_snapshot(run, []), p1)
+    snap["me"] = me_snapshot(p1)
+    cw.apply_snap(json.loads(json.dumps(snap)))
+    s1 = cw.arena is None and ROOM == cw.level.rect
+    for p in run.players:
+        p.pos = V(z.center)
+    run.enter_arena(z)
+    snap = client_snapshot(run, common_snapshot(run, []), p1)
+    snap["me"] = me_snapshot(p1)
+    cw.apply_snap(json.loads(json.dumps(snap)))
+    s2 = cw.arena is not None and cw.arena.id == z.id and ROOM == z.rect and not cw.level.zones[z.id].gate_open
+    return s1 and s2, (s1, s2)
 
 
 # ============================================================================ runner

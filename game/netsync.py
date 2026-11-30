@@ -5,7 +5,7 @@ from .settings import ROOM
 from .util import V, keep_in_room, circle_rect_resolve, vec_from_angle
 from .world import World
 from .fx import FX
-from .dungeon import Room
+from .tilemap import TileMap, Level, ArenaRoom
 from .player import Player, PLAYER_COLORS, BASE_STATS
 from .enemies import Enemy, resistance
 from .entities import Bullet, Pickup, Hazard, Beam, Turret, Decoy, MedStation, INTERACTABLE_CLASSES
@@ -27,14 +27,13 @@ def cu(i):
 
 # =============================================================================== host side
 def floor_msg(run):
-    rooms = []
-    for (gx, gy), r in run.rooms.items():
-        rooms.append([gx, gy, r.kind, r.reward, r.god, {d: list(t) for d, t in r.doors.items()},
-                      "".join(sorted(r.locked)), [[o.x, o.y, o.w, o.h] for o in r.obstacles],
-                      [[o.x, o.y, o.w, o.h] for o in getattr(r, "walls", [])],
-                      [[o.x, o.y, o.w, o.h] for o in getattr(r, "pits", [])], list(getattr(r, "size", ())),
-                      dict(getattr(r, "door_off", {}))])
-    return {"t": "floor", "fl": run.floor_idx, "lp": run.loop, "sb": run.sub, "rooms": rooms}
+    """The floor's map, sent once a floor: the tiles (run-length text) and the zones. Plain JSON."""
+    lv = run.level
+    return {"t": "floor", "fl": run.floor_idx, "lp": run.loop, "tw": lv.w, "th": lv.h, "grid": lv.encode(),
+            "zones": lv.zone_rows(), "keys": getattr(run, "boss_keys", 0)}
+
+
+SNAP_RANGE = 1900  # a client gets what is within ~1.5 screens of its player (and every player)
 
 
 def _interactable(it):
@@ -60,15 +59,15 @@ def common_snapshot(run, events):
     for p in run.players:
         flags = ((p.inv > 0) * 1 | (p.dash_t > 0) * 2 | (p.facing < 0) * 4 | (p.flash > 0) * 8 | p.downed * 16 |
                  (p.sick_t > 0) * 32 | (p.bubble_t > 0) * 64 | bool(p.boon_choice) * 128 | p.dead * 256)
-        pr = run.room_of(p) if hasattr(run, "room_of") else run.room
         pl.append([p.pid, p.name, p.char["id"], r(p.pos.x), r(p.pos.y), r(p.vel.x), r(p.vel.y), round(p.hp, 1),
                    p.max_hp, flags, r(p.aim * 100), p.weapon.id, r(p.walk_t * 100), r(p.revive_t * 100),
-                   r(p.dash_dir.x * 100), r(p.dash_dir.y * 100), r(p.inv * 100), [pr.gx, pr.gy]])
+                   r(p.dash_dir.x * 100), r(p.dash_dir.y * 100), r(p.inv * 100), [0, 0]])
     en = []
     for e in run.enemies:
         if e.dead:
             continue
-        flags = ((e.flash > 0) * 1 | (e.chill_t > 0) * 2 | (e.burn_t > 0) * 4 | (e.facing < 0) * 8 | e.boss * 16)
+        flags = ((e.flash > 0) * 1 | (e.chill_t > 0) * 2 | (e.burn_t > 0) * 4 | (e.facing < 0) * 8 | e.boss * 16 |
+                 (getattr(e, "mode", "alert") != "alert") * 32)
         jt = getattr(e, "jump_to", None)
         en.append([e.nid, e.sprite, r(e.pos.x), r(e.pos.y), r(e.vel.x), r(e.vel.y), r(e.hp), r(e.max_hp),
                    r(e.height), r(e.radius), e.state, round(e.st, 2), flags, e.elite or "", int(e.alpha),
@@ -80,7 +79,7 @@ def common_snapshot(run, events):
         if not b.alive:
             continue
         flags = (b.owner == "player") * 1 | bool(b.streak) * 2 | bool(b.fade) * 4
-        bu.extend([r(b.pos.x), r(b.pos.y), r(b.vel.x), r(b.vel.y), int(b.size), ci(b.color), flags,
+        bu.append([r(b.pos.x), r(b.pos.y), r(b.vel.x), r(b.vel.y), int(b.size), ci(b.color), flags,
                    KIND_CODE.get(b.kind, 0), r(100 * max(0, b.range) / max(1, b.max_range)), shots.LOOK_CODE.get(b.look, 0)])
     hz = [[r(h.pos.x), r(h.pos.y), r(h.radius), h.kind, ci(h.color), round(h.life, 2), round(h.fuse, 2)]
           for h in run.hazards]
@@ -94,23 +93,41 @@ def common_snapshot(run, events):
     hl = [[r(h[0].x), r(h[0].y), r(h[1].pos.x), r(h[1].pos.y), round(h[2], 2)] for h in run.heal_lines]
     zp = [[[[r(p.x), r(p.y)] for p in z[0]], round(z[1], 2), ci(z[2])] for z in run.zaps]
     sw = [[r(w[0]), r(w[1]), int(round(w[2] * 100)), int(w[3]), r(w[4]), int(round(w[5] * 100))] for w in run.swings]
-    rs = [[gx, gy, int(rm.visited), int(rm.cleared), "".join(sorted(rm.locked)), int(getattr(rm, "quest_board", False))]
-          for (gx, gy), rm in run.rooms.items()]
+    lv = getattr(run, "level", None)
+    zs = [[z.id, int(z.cleared), int(z.seen), int(z.gate_open), int(z.beaten), int(z.visited)]
+          for z in lv.zones] if lv is not None else []
+    arena = getattr(run, "arena", None)
     return {"t": "snap", "tm": round(run.time, 2), "co": round(run.coef, 3), "fl": run.floor_idx, "lp": run.loop,
-            "rm": [run.room.gx, run.room.gy], "rs": rs, "qs": run.quest_view, "pl": pl, "en": en, "bu": bu, "hz": hz, "bm": bm,
-            "al": al, "pk": pk, "it": it, "mk": mk, "hl": hl, "zp": zp, "sw": sw,
+            "rm": [run.room.gx, run.room.gy], "zs": zs, "ar": arena.id if arena is not None else -1,
+            "bk": getattr(run, "boss_keys", 0), "qs": run.quest_view, "pl": pl, "en": en, "bu": bu, "hz": hz,
+            "bm": bm, "al": al, "pk": pk, "it": it, "mk": mk, "hl": hl, "zp": zp, "sw": sw,
             "bn": run.banner_data, "fd": round(run.fade, 2), "ev": events, "st": run.stats,
             "ov": run.over, "ff": run.final.to_net() if run.final is not None else None,
-            "fs": [run.floor_idx, run.loop, len(run.rooms), run.sub], "sb": run.sub}
+            "fs": [run.floor_idx, run.loop, len(lv.zones) if lv is not None else 0, 0]}
 
 
-def room_snapshot(run, common, room):
-    """The snapshot for a client who walked into another room alone: that room's things, nothing of the fight-free
-    group room's effects."""
+def client_snapshot(run, common, player):
+    """One client's snapshot: on the map only what is near its player (every player is always in); in a locked
+    fight or Ali's arena everything."""
     snap = dict(common)
-    snap.update(rm=[room.gx, room.gy], en=[], bu=[], hz=[], bm=[], al=[], mk=[], hl=[], zp=[], sw=[], ev=[],
-                pk=[[k.kind, int(k.pos.x), int(k.pos.y), k.value, round(k.t, 2)] for k in room.pickups],
-                it=[_interactable(i) for i in room.interactables if i.alive])
+    if getattr(run, "level", None) is None or getattr(run, "arena", None) is not None or \
+            type(run.room).__name__ != "Level":
+        snap["bu"] = [v for b in common["bu"] for v in b]
+        return snap
+    px, py = player.pos.x, player.pos.y
+    r2 = SNAP_RANGE * SNAP_RANGE
+
+    def near(x, y):
+        return (x - px) ** 2 + (y - py) ** 2 < r2
+    snap["en"] = [e for e in common["en"] if near(e[2], e[3])]
+    snap["bu"] = [v for b in common["bu"] if near(b[0], b[1]) for v in b]
+    snap["hz"] = [h for h in common["hz"] if near(h[0], h[1])]
+    snap["bm"] = [b for b in common["bm"] if near(b[0], b[1])]
+    snap["al"] = [a for a in common["al"] if near(a[1], a[2])]
+    snap["pk"] = [k for k in common["pk"] if near(k[1], k[2])]
+    snap["it"] = [i for i in common["it"] if near(i["x"], i["y"])]
+    snap["mk"] = [m for m in common["mk"] if near(m[0], m[1])]
+    snap["sw"] = [w for w in common["sw"] if near(w[0], w[1])]
     return snap
 
 
@@ -220,8 +237,11 @@ class ClientWorld(World):
         self.snap_age = 0.0
         self.over = None
         self.quest_view = None
-        self.room = Room(0, 0, "start")
-        self.rooms = {(0, 0): self.room}
+        self.level = None
+        self.arena = None
+        self.boss_keys = 0
+        self.room = Level(self)
+        self.rooms = {}
         self.it_t = {}
         self.got_snapshot = False
         self.fx.shake_enabled = app.meta.settings.get("screen_shake", True)
@@ -229,37 +249,42 @@ class ClientWorld(World):
 
     # ---------------------------------------------------------------- floor
 
-    def here(self, p):
-        """Players in another room (co-op, split up) aren't drawn in yours."""
-        rk = getattr(p, "room_key", None)
-        return rk is None or self.room is None or rk == (self.room.gx, self.room.gy)
+    def solids(self, rect, walker=True):
+        if self.level is None or isinstance(self.room, ArenaRoom):
+            r = self.room
+            return list(getattr(r, "obstacles", [])) + (list(getattr(r, "pits", [])) if walker else [])
+        return self.level.solids_near(rect, walker)
+
     def apply_floor(self, m):
+        """The host's floor map: tiles and zones (sent once a floor)."""
+        from .settings import set_room_rect
         self.floor_idx = m["fl"]
         self.loop = m["lp"]
-        self.sub = m.get("sb", 0)
-        self.rooms = {}
-        for row in m["rooms"]:
-            gx, gy, kind, reward, god, doors, locked, obs = row[:8]
-            r = Room(gx, gy, kind)
-            r.reward, r.god = reward, god
-            r.doors = {d: tuple(t) for d, t in doors.items()}
-            r.locked = set(locked)
-            r.obstacles = [pygame.Rect(*o) for o in obs]
-            if len(row) > 9:
-                r.walls = [pygame.Rect(*o) for o in row[8]]
-                r.pits = [pygame.Rect(*o) for o in row[9]]
-            if len(row) > 10 and row[10]:
-                r.size = tuple(row[10])
-            if len(row) > 11 and isinstance(row[11], dict):  # where the doors sit (older hosts don't send it)
-                for d, f in row[11].items():  # a bad value from the host can't put a door off its wall
-                    try:
-                        if d in ("N", "S", "W", "E"):
-                            r.door_off[d] = min(1, max(0, float(f)))
-                    except (TypeError, ValueError):
-                        pass
-            self.rooms[(gx, gy)] = r
-        self.room = self.rooms.get((0, 0)) or next(iter(self.rooms.values()))
-        self.floor_sig = [self.floor_idx, self.loop, len(self.rooms), self.sub]
+        lv = TileMap.decode(int(m["tw"]), int(m["th"]), m["grid"])
+        lv.load_zones(m["zones"])
+        for z in lv.zones:
+            if z.seen:
+                self._reveal_zone(lv, z)
+        self.level = lv
+        self.arena = None
+        self.boss_keys = m.get("keys", 0)
+        self.room = Level(self)
+        self.final_room = None
+        set_room_rect(lv.rect)
+        self.fx.clear()
+        self.floor_sig = [self.floor_idx, self.loop, len(lv.zones), 0]
+
+    @staticmethod
+    def _reveal_zone(lv, z):
+        """A zone a teammate has seen shows on this machine's map too."""
+        from .tilemap import TILE
+        r = z.rect.inflate(2 * TILE, 2 * TILE)
+        for ty in range(max(0, r.top // TILE), min(lv.h, r.bottom // TILE)):
+            for tx in range(max(0, r.left // TILE), min(lv.w, r.right // TILE)):
+                i = ty * lv.w + tx
+                if not lv.seen[i]:
+                    lv.seen[i] = 1
+                    lv.fresh.append(i)
 
     # ----------------------------------------------------------------- snap
     def apply_snap(self, s, local_input_dash=False):
@@ -269,29 +294,42 @@ class ClientWorld(World):
         self.time = s["tm"]
         self._coef = s["co"]
         self.floor_idx, self.loop = s["fl"], s["lp"]
-        self.sub = s.get("sb", self.sub)
+        self.boss_keys = s.get("bk", self.boss_keys)
         self.stats = s.get("st", self.stats)
         self.over = s.get("ov")
         self.quest_view = s.get("qs")
-        for gx, gy, vis, clr, locked, *qb in s["rs"]:
-            r = self.rooms.get((gx, gy))
-            if r:
-                r.visited, r.cleared, r.locked = bool(vis), bool(clr), set(locked)
-                r.quest_board = bool(qb and qb[0])
+        from .settings import set_room_size, set_room_rect
+        lv = self.level
+        room_changed = False
+        if lv is not None and not self.need_floor:
+            for zid, clr, seen, gate, beaten, *vis in s.get("zs", []):
+                if 0 <= zid < len(lv.zones):
+                    z = lv.zones[zid]
+                    z.cleared, z.beaten = bool(clr), bool(beaten)
+                    z.visited = bool(vis and vis[0])
+                    if seen and not z.seen:
+                        z.seen = True
+                        self._reveal_zone(lv, z)
+                    if z.gates and bool(gate) != z.gate_open:
+                        lv.set_gate(z, bool(gate))
+            ar = s.get("ar", -1)
+            arena = lv.zones[ar] if 0 <= ar < len(lv.zones) else None
+            if arena is not self.arena:
+                self.arena = arena
+                set_room_rect(arena.rect if arena is not None else lv.rect)
+                room_changed = True
         if tuple(s["rm"]) == (99, 99):  # the final boss arena is not part of the floor map
-            if self.room.kind != "final":
-                from .dungeon import Room
-                self.final_room = Room(99, 99, "final")
-                self.final_room.visited = True
-            new_room = getattr(self, "final_room", self.room)
-        else:
-            new_room = self.rooms.get(tuple(s["rm"]), self.room)
-        room_changed = new_room is not self.room
-        if room_changed:
-            self.room = new_room
-            from .settings import set_room_size
-            set_room_size(getattr(new_room, "size", None))
-            self.fx.clear()
+            if not isinstance(self.room, ArenaRoom):
+                self.final_room = ArenaRoom("final")
+                self.room = self.final_room
+                set_room_size(self.final_room.size)
+                self.fx.clear()
+                room_changed = True
+        elif isinstance(self.room, ArenaRoom):
+            self.room = Level(self)
+            if lv is not None:
+                set_room_rect(lv.rect)
+            room_changed = True
         self.banner_data = s.get("bn")
         self.fade = max(self.fade, s.get("fd", 0))
         # players
@@ -304,7 +342,6 @@ class ClientWorld(World):
                 v = self.pviews[pid] = PlayerView(pid)
                 v.pos = V(x, y)
             v.name = name
-            v.room_key = tuple(rest[0]) if rest else None  # co-op: which room this player is in
             v.set_char(cid)
             v.target = V(x, y)
             v.net_vel = V(vx, vy)
@@ -353,6 +390,7 @@ class ClientWorld(World):
             e.burn_t = 1 if flags & 4 else 0
             e.facing = -1 if flags & 8 else 1
             e.boss = bool(flags & 16)
+            e.mode = "patrol" if flags & 32 else "alert"
             e.elite = elite or None
             e.alpha = alpha
             e.lock_ang = lock / 100
@@ -493,7 +531,7 @@ class ClientWorld(World):
         if me.vel.length() > 30:
             me.walk_t += dt
         me.pos += me.vel * dt
-        for o in self.room.obstacles + getattr(self.room, "pits", []):
+        for o in self.solids(pygame.Rect(int(me.pos.x) - 80, int(me.pos.y) - 80, 160, 160)):
             circle_rect_resolve(me.pos, me.radius, o)
         keep_in_room(me.pos, me.radius)
         server = me.target + me.net_vel * min(0.1, self.snap_age) if hasattr(me, "net_vel") else me.target

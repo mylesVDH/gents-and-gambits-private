@@ -129,15 +129,19 @@ class Bot:
         floor_t = w.time - getattr(w, "floor_started", 0.0)
         rooms = [z for z in lv.zones if z.kind not in ("hall", "boss", "pylon", "exit") and not z.visited
                  and not (z.key_gate and not z.gate_open and p.keys <= 0)]
-        altars = [it for it in w.room.interactables if type(it).__name__ == "BossAltar" and it.alive]
-        if altars and (not rooms or floor_t > 150):
-            a = min(altars, key=lambda it: it.pos.distance_to(p.pos))
-            return V(a.pos) + V(0, 60), "altar"
+        # the whole team must stand at the same altar: every bot picks the same boss room (nearest the start)
+        bosses = sorted((z for z in lv.zones if z.kind in ("boss", "pylon") and not z.beaten),
+                        key=lambda z: z.center.distance_to(lv.zones[0].center))
+        if bosses and (not rooms or floor_t > 150):
+            z = bosses[0]
+            alt = next((it for it in w.room.interactables if type(it).__name__ == "BossAltar" and it.alive
+                        and z.rect.collidepoint(it.pos)), None)
+            return (V(alt.pos) + V(0, 60) if alt is not None else V(z.center)), "altar"
         if rooms:
             z = min(rooms, key=lambda z: z.center.distance_to(p.pos))
             return lv.free_point(z.rect.inflate(-80, -80), 30, rng=random.Random(z.id)), "room"
-        if altars:
-            return V(altars[0].pos) + V(0, 60), "altar"
+        if bosses:
+            return V(bosses[0].center), "altar"
         return V(lv.zones[0].center), "start"
 
     def final_input(self, w, f, inp):
@@ -286,7 +290,7 @@ class Bot:
                 if not non_portal:
                     self.loot_t = 0.0
                 goal, kind = self.choose_goal(w, p)
-                if kind == "altar" and goal.distance_to(p.pos) < 50:
+                if kind == "altar" and goal.distance_to(p.pos) < 60:
                     if random.random() < 0.1:
                         pressed.add("interact")
                 else:
@@ -385,7 +389,7 @@ def solo(char_id, minutes, god, shots, seed, opts=None):
         if isinstance(app.scene, ResultScene):
             shot(app, shots, f"solo_{char_id}_result")
             break
-    print(f"  solo {char_id}: over={run.over} depth=F{run.floor_idx + 1}-{run.sub + 1} t={run.time:.0f}s kills={run.stats['kills']} "
+    print(f"  solo {char_id}: over={run.over} depth=F{run.floor_idx + 1} keys={run.boss_keys} t={run.time:.0f}s kills={run.stats['kills']} "
           f"bosses={run.stats['bosses']} items={sum(run.player.items.values())} boons={len(run.player.boons)} "
           f"final={'beaten' if run.final_beaten else ('active' if run.final else 'no')}")
     return True
@@ -641,7 +645,7 @@ def floor_test(idx, shots):
         if f in (90, 900, 2400):
             shot(app, shots, f"floor{idx}_{f}")
     print(f"  floor {idx + 1} ({run.floor_def['name']}): ok, rooms visited "
-          f"{sum(r.visited for r in run.rooms.values())}, kills {run.stats['kills']}")
+          f"{sum(z.visited for z in run.level.zones if z.kind != 'hall')}, kills {run.stats['kills']}")
     return True
 
 
