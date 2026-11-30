@@ -97,8 +97,9 @@ class Enemy:
         self.scale = scale
         self.minion = minion
         self.elite = elite
-        hp = d["hp"] * 1.5 * run.hp_mult() * scale * run.coop_hp_scale()
-        self.dmg = d["dmg"] * run.dmg_mult()
+        fd = getattr(run, "floor_def", None) or {}  # mob_hp / mob_dmg: a floor's regular enemies only (bosses
+        hp = d["hp"] * 1.5 * run.hp_mult() * scale * run.coop_hp_scale() * fd.get("mob_hp", 1.0)  # set their own)
+        self.dmg = d["dmg"] * run.dmg_mult() * fd.get("mob_dmg", 1.0)
         self.height = d["height"] * (0.6 + 0.4 * scale)
         self.speed = d["speed"] * (1.15 if scale < 1 else 1.0)
         self.gold = d.get("gold", 1) * (0.3 if minion else 1)

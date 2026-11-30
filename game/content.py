@@ -558,7 +558,8 @@ FLOORS = [
     # Floor 5, the last: inspired by NULLSCAPE. Subs 1-2 end in pylon survival rooms, sub 3 is THE CELESTIAL
     # (game/celestial.py); then Ali Shalileh. Its "bosses" list is unused.
     # cost_mult: its enemies cost twice the usual, so rooms were half empty; this fills them like other floors
-    dict(name="The Void", music="void", rooms=14, style="void", cost_mult=0.6, floor=(16, 8, 26), floor2=(22, 12, 34), wall=(10, 4, 18),
+    dict(name="The Void", music="void", rooms=14, style="void", cost_mult=0.5, mob_hp=1.1, mob_dmg=1.3, elite_bonus=0.08,
+         floor=(16, 8, 26), floor2=(22, 12, 34), wall=(10, 4, 18),
          enemies=["baby", "icbm", "mart", "guardian", "vbaby", "vbicbm", "vbguardian"],  # NULLSCAPE's enemies (+ Operator, a per-player event) (game/void_enemies.py); more to come
          bosses=["arnoud", "maikel", "blaas"]),
     # Floor 6, the last and hardest: Ali Shalileh's ballroom (Bach is his favourite). Subs 1-2 end in a tough boss,
