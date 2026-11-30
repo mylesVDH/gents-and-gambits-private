@@ -79,7 +79,7 @@ def common_snapshot(run, events):
         if not b.alive:
             continue
         flags = (b.owner == "player") * 1 | bool(b.streak) * 2 | bool(b.fade) * 4
-        bu.append([r(b.pos.x), r(b.pos.y), r(b.vel.x), r(b.vel.y), int(b.size), ci(b.color), flags,
+        bu.extend([r(b.pos.x), r(b.pos.y), r(b.vel.x), r(b.vel.y), int(b.size), ci(b.color), flags,
                    KIND_CODE.get(b.kind, 0), r(100 * max(0, b.range) / max(1, b.max_range)), shots.LOOK_CODE.get(b.look, 0)])
     hz = [[r(h.pos.x), r(h.pos.y), r(h.radius), h.kind, ci(h.color), round(h.life, 2), round(h.fuse, 2)]
           for h in run.hazards]
@@ -112,7 +112,6 @@ def client_snapshot(run, common, player):
     snap = dict(common)
     if getattr(run, "level", None) is None or getattr(run, "arena", None) is not None or \
             type(run.room).__name__ != "Level":
-        snap["bu"] = [v for b in common["bu"] for v in b]
         return snap
     px, py = player.pos.x, player.pos.y
     r2 = SNAP_RANGE * SNAP_RANGE
@@ -120,7 +119,8 @@ def client_snapshot(run, common, player):
     def near(x, y):
         return (x - px) ** 2 + (y - py) ** 2 < r2
     snap["en"] = [e for e in common["en"] if near(e[2], e[3])]
-    snap["bu"] = [v for b in common["bu"] if near(b[0], b[1]) for v in b]
+    bu = common["bu"]
+    snap["bu"] = [v for i in range(0, len(bu), 10) if near(bu[i], bu[i + 1]) for v in bu[i:i + 10]]
     snap["hz"] = [h for h in common["hz"] if near(h[0], h[1])]
     snap["bm"] = [b for b in common["bm"] if near(b[0], b[1])]
     snap["al"] = [a for a in common["al"] if near(a[1], a[2])]

@@ -75,7 +75,8 @@ def synergies(app):
 
 
 def layout(run):
-    return sorted((c, r.kind, r.reward, len(r.obstacles)) for c, r in run.rooms.items())
+    """The floor map: its tiles and its rooms (kind, reward, boss)."""
+    return run.level.encode(), [(z.kind, z.reward, z.boss) for z in run.level.zones]
 
 
 def daily(app):
@@ -90,15 +91,26 @@ def daily(app):
     c, _ = new_run(app, {"mode": "daily", "seed": seed + 1}, seed=1)
     same = la == lb
     differs = la != layout(c)
-    # the next subfloor too, after different amounts of play
+    # the next floor too, after different amounts of play
     for r_, n in ((a, 10), (b, 500)):
         for _ in range(n):
             random.random()
         r_.next_floor()
     same2 = layout(a) == layout(b)
-    print(f"  same seed, same first floor: {'OK' if same else 'FAIL'}; next subfloor too: {'OK' if same2 else 'FAIL'};"
+    print(f"  same seed, same first floor: {'OK' if same else 'FAIL'}; next floor too: {'OK' if same2 else 'FAIL'};"
           f" another day differs: {'OK' if differs else 'FAIL'}")
     return same and same2 and differs
+
+
+def one_screen(run, kind="combat"):
+    """Stage an empty one-screen room where the screen shows it (tests laid out in screen coordinates)."""
+    from game.tilemap import ArenaRoom
+    from game.settings import set_room_size, room_size_for
+    run.room = ArenaRoom(kind)
+    run.room.size = room_size_for(run.floor_idx)  # the old room of this floor
+    run.room.cleared = True
+    set_room_size(run.room.size)
+    return run.room
 
 
 def fresh_fight(app, extra_items=(), boons=None):
@@ -150,12 +162,12 @@ def new_content(app):
     # Thermos: +15 HP, and a new room heals 3
     run, me, e = fresh_fight(app, ["thermos"])
     me.hp = 50
-    room = next(r for r in run.rooms.values() if not r.visited and r.kind == "combat")
-    run.enter_room(room, "N")
+    room = next(z for z in run.level.zones if not z.visited and z.kind == "combat")
+    run.enter_zone(me, room)
     res["thermos"] = me.max_hp == 115 and abs(me.hp - 53) < 0.01
     # Umbrella: the first hit in a room is blocked, the second one lands
     run, me, e = fresh_fight(app, ["umbrella"])
-    run.enter_room(next(r for r in run.rooms.values() if not r.visited), "N")
+    run.enter_zone(me, next(z for z in run.level.zones if not z.visited and z.kind != "hall"))
     a = me.hurt(10, run)
     me.inv = 0
     b = me.hurt(10, run)
@@ -320,9 +332,8 @@ def blessing_levels(app):
     """God blessings come from level-ups: 2 items + 1 blessing card (the first level of a run: 3 blessings from 3
     gods), taking one applies it like the old orb, and no god orb is ever placed."""
     import inspect
-    from game import dungeon as D
+    from game import content as _C, mapgen as G
     from game.entities import BoonOrb
-    from game.settings import set_room_size
     res = {}
     run, me, e = fresh_fight(app)
     me.first_level_done = True
@@ -413,22 +424,21 @@ def blessing_levels(app):
     # no orbs, no blessing rooms
     ok = True
     for fl in range(30):
-        rooms = D.generate_floor(8, fl % 6, None, None)
-        ok &= all(r.reward != "boon" for r in rooms.values())
+        lv = G.generate_level(fl % 6, _C.FLOORS[fl % 6], 0, 1, random.Random(fl))
+        ok &= all(z.reward != "boon" for z in lv.zones)
     res["30 floors: no room has reward boon"] = ok
     ok = True
     for fl in range(4):
         random.seed(50 + fl)
         r3, sc3 = new_run(app, {"start_floor": fl % 3, "god": True})
-        ok &= not any(isinstance(i, BoonOrb) for rm in r3.rooms.values() for i in rm.interactables)
-        for rm in list(r3.rooms.values()):
-            if rm.kind not in ("combat", "boss"):
-                continue
-            r3.room = rm
-            set_room_size(rm.size)
-            r3.enemies = []
-            r3.clear_room()
-            ok &= not any(isinstance(i, BoonOrb) for i in rm.interactables)
+        ok &= not any(isinstance(i, BoonOrb) for i in r3.room.interactables)
+        for z in r3.level.zones:
+            if z.kind == "combat":
+                for x in [e for e in r3.enemies if e.nest is z]:
+                    r3.kill_enemy(x)
+            elif z.kind in ("boss", "pylon"):
+                r3.boss_beaten(z, z.center)
+        ok &= not any(isinstance(i, BoonOrb) for i in r3.room.interactables)
     res["no BoonOrb placed in first/boss/reward rooms"] = ok
     res["BoonOrb( absent from run.py"] = "BoonOrb(" not in inspect.getsource(sys.modules["game.run"])
     for k, v in res.items():
@@ -466,21 +476,24 @@ def sources(app):
     al.interact(run, me)
     res["altar: XP, no item"] = not items_on_offer(run) and bool(xp_drops(run))
     run, me, e = fresh_fight(app)
-    room = next((r for r in run.rooms.values() if r.kind == "treasure"), None)
+    room = next((z for z in run.level.zones if z.kind == "treasure"), None)
     if room is not None:
+        run.room.interactables, run.room.pickups = [], []
         run.populate(room)
-        res["treasure: XP, no item"] = not items_on_offer(run, room) and bool(xp_drops(run, room))
+        res["treasure: XP, no item"] = not items_on_offer(run) and bool(xp_drops(run))
     run, me, e = fresh_fight(app)
     run.room.kind = "challenge"
     run.enemies = []
     run.clear_room()
     res["challenge: XP + coins, no item"] = not items_on_offer(run) and bool(xp_drops(run)) and any(
         k.kind == "coin" for k in run.room.pickups)
-    run, me, e = fresh_fight(app)
-    run.room.reward = "xp"
+    run, me, e = fresh_fight(app)  # an XP room: its enemies carry the XP and drop it
+    z = next(z for z in run.level.zones if z.kind == "combat")
+    z.reward, z.cleared = "xp", False
     run.enemies = []
-    run.clear_room()
-    res["xp reward room"] = bool(xp_drops(run)) and not items_on_offer(run)
+    for x in run.spawn_room(z):
+        run.kill_enemy(x)
+    res["xp reward room"] = bool(xp_drops(run)) and not items_on_offer(run) and z.cleared
     run, me, e = fresh_fight(app)
     sh = Shrine(me.pos + V(60, 0))
     run.room.interactables.append(sh)
@@ -493,8 +506,8 @@ def sources(app):
     EN.roll = orig
     res["slots: no item"] = not items_on_offer(run) and (bool(xp_drops(run)) or any(
         k.kind == "coin" for k in run.room.pickups))
-    import game.dungeon as DG
-    res["no item rooms rolled"] = "item" not in dict(DG.REWARD_WEIGHTS)
+    import game.mapgen as MG
+    res["no item rooms rolled"] = "item" not in dict(MG.REWARD_WEIGHTS)
     for k, v in res.items():
         print(f"  {k:30s} {'OK' if v else 'FAIL'}")
     return all(res.values())
@@ -556,11 +569,11 @@ def quest_defs(app):
         me.boon_choice = None
     res["level picks clean"] = not (seen & qi)
     shop = set()
+    shop_zone = next(z for z in run.level.zones if z.kind == "shop")
     for _ in range(50):
-        room = run.rooms[(0, 0)]
-        room.kind, room.interactables = "shop", []
-        run.populate(room)
-        shop |= {getattr(it, "ident", None) for it in room.interactables}
+        run.room.interactables = []
+        run.populate(shop_zone)
+        shop |= {getattr(it, "ident", None) for it in run.room.interactables}
     res["shop clean"] = not (shop & qi)
     res["no raw +40% dmg"] = all(C.ITEMS[i].get("stats", {}).get("dmg", 0) < 0.4 for i in qi)
     res["quest giver art"] = run.assets.get("NPC/Quest Giver", 120).get_height() > 100
@@ -601,13 +614,11 @@ def quest_defs(app):
     me3.items["qunbreak"] = 1
     me3.recalc()
     me3.hit_shield = 0
-    kind0 = run3.room.kind
-    run3.room.kind = "combat"
-    run3.enter_room(run3.room, None)
+    run3.enter_zone(me3, next(z for z in run3.level.zones if z.kind == "combat" and not z.visited))
     plain_room = me3.hit_shield == 0
-    run3.room.kind = "boss"
-    run3.enter_room(run3.room, None)
-    run3.room.kind = kind0
+    bz = next(z for z in run3.level.zones if z.kind == "boss")
+    me3.pos = V(bz.center)
+    run3.enter_arena(bz)
     res["unbreakable shield"] = plain_room and me3.hit_shield >= 1
     me3.inv = me3.sick_t = me3.dash_t = 0
     hp = me3.hp
@@ -615,29 +626,29 @@ def quest_defs(app):
     res["unbreakable absorbs"] = me3.hit_shield == 0 and me3.hp == hp
     # Golden Ledger: exactly one free item in a new shop
     run4, me4, _e = fresh_fight(app, ("qledger",))
-    room = run4.rooms[(0, 0)]
-    room.kind, room.interactables = "shop", []
-    run4.populate(room)
-    peds = [i for i in room.interactables if getattr(i, "kind", "") == "item"]
+    shops = [z for z in run4.level.zones if z.kind == "shop"]
+
+    def stock(z):
+        run4.room.interactables = []
+        run4.populate(z)
+        return [i for i in run4.room.interactables if getattr(i, "kind", "") == "item"]
+    peds = stock(shops[0])
     res["ledger one free"] = sum(1 for i in peds if i.price == 0 and i.free) == 1
-    room2 = next(r for c, r in run4.rooms.items() if c != (0, 0))  # the floor's second shop: no free item
-    room2.kind, room2.interactables = "shop", []
-    run4.populate(room2)
-    res["ledger once a floor"] = not any(getattr(i, "free", False) for i in room2.interactables)
+    res["ledger once a floor"] = not any(getattr(i, "free", False) for i in stock(shops[1]))
     run4.floor_idx += 1  # a new floor: free again
-    room2.interactables = []
-    run4.populate(room2)
-    res["ledger next floor"] = sum(1 for i in room2.interactables if getattr(i, "free", False)) == 1
-    # Pathfinder's Map: the holder's own minimap shows the whole floor, a teammate's does not (same on every machine)
+    res["ledger next floor"] = sum(1 for i in stock(shops[1]) if getattr(i, "free", False)) == 1
+    # Pathfinder's Map: the holder's own map shows the whole floor, a teammate's does not (same on every machine)
     from game import ui as _ui
     run5, me5, _e = fresh_fight(app, ("qmap",))
-    res["map reveals floor"] = _ui._known(run5) == set(run5.rooms)
+    ex = next(z for z in run5.level.zones if z.kind == "exit")
+    tile = (ex.rect.centerx // 40, ex.rect.centery // 40)
+    res["map reveals floor"] = _ui._map_image(run5).get_at(tile).a > 0 and not ex.seen
     run5.players.append(type(me5).__new__(type(me5)))  # a teammate without the map
     run5.players[-1].items = {}
     me5.items.pop("qmap")
     run5.players[0].items = me5.items
     run5.players[-1].items = {"qmap": 1}
-    res["map only for the holder"] = _ui._known(run5) != set(run5.rooms)
+    res["map only for the holder"] = _ui._map_image(run5).get_at(tile).a == 0
     for k, v in res.items():
         print(f"  {k:22s} {'OK' if v else 'FAIL'}")
     return all(res.values())
@@ -724,12 +735,12 @@ def quest_progress(app):
     res["ironbosses target 3"] = ib["n"] == 3 and two and ib["state"] == "done" and Q.view()["a"][-1][3] == 3
     # sweep / speed / chests / survive / greater no_down
     fresh("sweep")
-    Q.event("subfloor_end", all_cleared=True)
+    Q.event("floor_end", all_cleared=True)
     still = Q.active[0]["state"] == "active"
     Q.on_board()
     res["sweep done at board"] = still and Q.active[0]["state"] == "done"
     fresh("sweep")
-    Q.event("subfloor_end", all_cleared=False)
+    Q.event("floor_end", all_cleared=False)
     res["sweep fails uncleared"] = Q.active[0]["state"] == "failed"
     fresh("speedrun")
     Q.event("boss_room", sub_time=100.0)
@@ -741,17 +752,17 @@ def quest_progress(app):
     res["speed fails slow boss room"] = Q.active[0]["state"] == "failed"
     fresh("speedrun")
     run.boss_room_reached = False
-    run.subfloor_started = run.time - 100
+    run.boss_clock = run.time - 100
     Q.event("tick", dt=0.016)
     early = Q.active[0]["state"] == "active"
-    run.subfloor_started = run.time - 160
+    run.boss_clock = run.time - 160
     Q.event("tick", dt=0.016)
     res["tick fails speed at 150s"] = early and Q.active[0]["state"] == "failed"
     fresh("speedrun")
     run.boss_room_reached = True
     Q.event("tick", dt=0.016)
     res["tick ok once boss reached"] = Q.active[0]["state"] == "active"
-    run.subfloor_started = run.time
+    run.boss_clock = run.time
     fresh("treasure")
     for _ in range(3):
         Q.event("chest")
@@ -809,18 +820,14 @@ def quest_progress(app):
     ch = Chest(me.pos + V(40, 0), "small")
     ch.interact(run, me)
     res["real chest counts"] = Q.active[0]["p"] == 1
-    # Clean Sweep / Rush Hour settle when the last boss' board appears (clear_room places it before next_floor)
-    from game import content as _C
+    # Clean Sweep / Rush Hour settle when the team takes the exit (the next floor's board appears at its start)
     for qid in ("sweep", "rush"):
         for others_cleared in (False, True):
             fresh(qid)
-            run.sub = _C.SUBFLOORS - 1
-            run.room.kind = "boss"
-            run.room.cleared = False
-            for r in run.rooms.values():
-                r.cleared = others_cleared
-            run.room.cleared = False
-            run.clear_room()
+            for z in run.level.zones:
+                if z.kind == "combat":
+                    z.cleared = others_cleared
+            run.next_floor()
             st = Q.active[0]["state"]
             res[f"{qid} board check {'clean' if others_cleared else 'uncleared'}"] = st == ("done" if others_cleared else "failed")
             Q.active = []
@@ -839,6 +846,7 @@ def quest_progress(app):
     Q.claim([me])
     res["qmaster pays 25% more xp"] = xp_plain > 0 and abs(me.xp - xp_plain * 1.25) < 1e-6
     me.items.pop("qmaster")
+    from game import content as _C
     # Iron Bosses: finished by its 3rd boss, failed when the board comes first; not offered before the Void
     fresh("ironbosses")
     Q.event("boss_kill")
@@ -967,26 +975,14 @@ def quest_board(app):
     a.boon_choice = b.boon_choice = None
     run2.open_banked_levels()
     res["left player no pick"] = a.boon_choice is not None and a.boon_choice["kind"] == "quest_reward" and         b.quest_bank == 0 and not b.boon_choice
-    # boss rooms
-    def boss_room(floor, sub, last="x"):
-        r, _ = new_run(app, {"start_floor": floor, "start_sub": sub})
-        r.room.kind = "boss"
-        r.last_boss = last
-        r.room.interactables = []
-        r.enemies = []
-        r.clear_room()
+    # the board: in every floor's start room; on the last floor claim-only (nothing taken there could pay out)
+    def start_board(floor):
+        r, _ = new_run(app, {"start_floor": floor})
         return r, [i for i in r.room.interactables if isinstance(i, QuestBoard)]
-    r, bs = boss_room(0, 2)
-    others = [i for i in r.room.interactables if isinstance(i, (Pedestal, BoonOrb, Portal))]
-    res["f1-3 board clear"] = len(bs) == 1 and others and all(bs[0].pos.distance_to(o.pos) > 90 for o in others)         and not bs[0].claim_only and len(r.quests.offers) == 4
-    r, bs = boss_room(5, 1)
-    res["f6-2 claim only"] = len(bs) == 1 and bs[0].claim_only and not r.quests.offers
-    r, bs = boss_room(4, 0, "pylon")
-    res["f5-1 no board"] = not bs
-    r, bs = boss_room(4, 1, "pylon")
-    res["f5-2 no board"] = not bs
-    r, bs = boss_room(5, 0)
-    res["f6-1 no board"] = not bs
+    for fl in range(6):
+        r, bs = start_board(fl)
+        res[f"f{fl + 1} start board"] = len(bs) == 1 and bs[0].claim_only == (fl == 5) and             r.level.zone_at(bs[0].pos) is r.level.zones[0]
+    r, bs = start_board(5)
     # review fixes: inv on close, bad client input, placement, ordering, claim-only, daily determinism
     rr, _ = new_run(app, {})
     m = rr.player
@@ -1001,9 +997,9 @@ def quest_board(app):
     res["bad client index ignored"] = m.boon_choice is not None and not rr.quests.active
     far = [i for i in rr.room.interactables if not isinstance(i, QuestBoard)]
     res["f1-1 board clear of the rest"] = all(bd.pos.distance_to(o.pos) > 90 for o in far)
-    r, bs = boss_room(5, 1)
+    r, bs = start_board(5)
     far = [i for i in r.room.interactables if not isinstance(i, QuestBoard)]
-    res["f6-2 board clear"] = far and all(bs[0].pos.distance_to(o.pos) > 90 for o in far)
+    res["f6 board clear"] = far and all(bs[0].pos.distance_to(o.pos) > 90 for o in far)
     bs[0].interact(r, r.player)
     res["claim-only no picker"] = r.player.boon_choice is None
     r.quests.offers = [["elites", "main"]]
@@ -1056,6 +1052,7 @@ def medic(app):
         s = Session.solo(app)
         roster = [dict(pid=0, name="A", char="david", upgrades={}), dict(pid=1, name="B", char="mika", upgrades={})]
         run = Run(app, roster, 1, {"start_floor": 1}, 0)
+        one_screen(run)
         run.enemies.clear()
         run.bullets.clear()
         a, b = run.players
@@ -1150,15 +1147,6 @@ def medic(app):
     shoot(run, a, 1)
     step(run, 70)
     res["revive_t never banks past max"] = not b.downed and b.revive_t == 0
-    # room split: a teammate in another room is not healed or steered at
-    run, a, b = setup()
-    b.hp = b.max_hp * 0.5
-    h0 = b.hp
-    run._split = True
-    b.room = object()
-    shoot(run, a, 3)
-    step(run, 90)
-    res["split room: not healed"] = b.hp == h0 and not any(bl.heal_target(b, run) for bl in run.bullets)
     # solo David starts on the Field Pistol, with a friend on the Heal Gun
     random.seed(3)
     Session.solo(app)
@@ -1294,6 +1282,7 @@ def melee(app):
         random.seed(5)
         roster = [dict(pid=0, name="M", char="maikel", upgrades={})]
         run = Run(app, roster, 1, {"start_floor": 1}, 0)
+        one_screen(run)
         run.enemies.clear()
         run.bullets.clear()
         me = run.players[0]
@@ -1647,11 +1636,16 @@ def melee(app):
     run2 = Run(app, [dict(pid=0, name="H", char="ham", upgrades={})], 1, {"start_floor": 1}, 0)
     res["pedestal plain for a gunner"] = "Scrap" not in ped.prompt(run2, run2.players[0])
 
-    # 12. a client alone in another room gets no swings
+    # 12. a client far across the map gets no swings (snapshots only carry what is near each player)
     from game import netsync
-    run, me = setup()
+    from types import SimpleNamespace
+    run = Run(app, [dict(pid=0, name="M", char="maikel", upgrades={})], 1, {"start_floor": 1}, 0)  # on the map
+    me = run.players[0]
     me.swing(run, 0.0, blade)
-    res["room snapshot has no swings"] = netsync.room_snapshot(run, netsync.common_snapshot(run, []), run.room)["sw"] == []
+    far = SimpleNamespace(pos=me.pos + V(netsync.SNAP_RANGE + 500, 0))
+    common = netsync.common_snapshot(run, [])
+    res["far snapshot has no swings"] = (netsync.client_snapshot(run, common, far)["sw"] == [] and
+                                         netsync.client_snapshot(run, common, me)["sw"] != [])
 
     # 14. the lobby's special line
     res["Maikel's description explains the special"] = (
@@ -1961,285 +1955,30 @@ def rocket(app):
     return all(res.values())
 
 
-def doors(app):
-    """Sliding doors: offsets, geometry, placement through doors (solo and split co-op), touch, art, netsync, speed."""
+def floor_maps(app):
+    """The floors are tile maps (tools/maptest.py checks them in depth): every floor builds, everything is reachable,
+    4 bosses, 3 shops, 2 treasure rooms, 6 extras, as many fights as the old 3 subfloors; the floor survives the trip
+    to a co-op client; a run plays on it."""
     import json
-    import time
-    import pygame
-    from game import dungeon as D
-    from game import settings as S
+    import maptest as M
+    from game import content as _C, mapgen as G
     from game.netsync import floor_msg, ClientWorld
     res = {}
-    OPPS = {"N": "S", "S": "N", "W": "E", "E": "W"}
-
-    # 1. generated floors: combat rooms slide their doors, everything else stays centred, every layout stays connected
-    n_combat = n_off = 0
-    in_range = centred = connected = True
-    for i in range(40):
-        random.seed(i)
-        fi = 1 + i % 6
-        rooms = D.generate_floor(10, fi, S.room_size_for(fi), S.boss_room_size_for(fi), treasure=True)
-        for r in rooms.values():
-            S.set_room_size(r.size)
-            if r.kind == "combat":
-                for d in r.doors:
-                    f = D.door_frac(r, d)
-                    in_range &= 0.25 <= f <= 0.75
-                    n_combat += 1
-                    n_off += abs(f - 0.5) >= 0.05
-            else:
-                centred &= all(D.door_frac(r, d) == 0.5 for d in r.doors)
-            connected &= D.layout_ok(r.obstacles + r.pits, r.door_off, list(r.doors))
-    S.set_room_size(None)
-    res["40 floors: combat doors in [0.25, 0.75]"] = in_range and n_combat > 0
-    res[f"  off-centre doors >= 30% ({n_off}/{n_combat})"] = n_off >= 0.3 * n_combat
-    res["  every other room kind keeps centred doors"] = centred
-    res["  every room passes layout_ok with its own doors"] = connected
-
-    # 2. door_rect follows the offset along its own wall
-    S.set_room_size(S.room_size_for(3))
-    room = D.Room(0, 0, "combat")
-    ok = True
-    for d in "NSWE":
-        base = D.door_rect(d)
-        room.door_off = {d: 0.3}
-        mv = D.door_rect(d, room)
-        if d in "NS":
-            ok &= abs(mv.centerx - (S.ROOM.left + 0.3 * S.ROOM.width)) <= 1 and (mv.y, mv.w, mv.h) == (base.y, base.w, base.h)
-        else:
-            ok &= abs(mv.centery - (S.ROOM.top + 0.3 * S.ROOM.height)) <= 1 and (mv.x, mv.w, mv.h) == (base.x, base.w, base.h)
-        ok &= D.door_rect(d, None) == base and D.door_rect(d, D.Room(1, 1)) == base
-    res["door_rect moves along its wall (N S W E)"] = ok
-    room.door_off = {"N": 0.3}
-    pn, pe, pc = D.door_pos("N", room), D.door_pos("E", room, inset=5), D.door_pos("N")
-    res["door_pos is inset px inside, in front of the door"] = (
-        abs(pn.x - D.door_rect("N", room).centerx) <= 1 and pn.y == S.ROOM.top + 50
-        and pe == V(S.ROOM.right - 5, S.ROOM.centery) and pc.x == S.ROOM.centerx)
-    S.set_room_size(None)
-
-    # 3. solo: through a door lands at the matching door of the next room; the touch test follows the door
-    run, _sc = new_run(app, {"start_floor": 1, "god": True}, seed=11)
-    A = run.room
-    d = next(iter(A.doors))
-    B = run.rooms[tuple(A.doors[d])]
-    A.locked.clear()
-    B.cleared = True
-    A.door_off = {d: 0.3}
-    B.door_off = {OPPS[d]: 0.7}
-    p = run.player
-    with run.in_room(A):
-        p.pos = D.door_pos(d, A, 5)
-        touched = run.door_touched(p, A)
-        p.pos = D.door_pos(d, None, 5)  # the centre of the wall
-        centre = run.door_touched(p, A)
-        p.pos = D.door_pos(d, A, 5)
-    res["door_touched: fires at the moved door, not at the centre"] = touched == d and centre is None
-    run.check_doors()
-    with run.in_room(B):
-        want = D.door_pos(OPPS[d], B)
-        got = V(p.pos)
-    res["solo: arrives at the next room's matching (moved) door"] = run.room is B and (got - want).length() <= 2
-
-    # 4. co-op, split: two players through different doors at once each land at their own room's door
-    random.seed(5)
-    roster = [dict(pid=i, name=f"P{i}", char=C.CHARACTERS[0]["id"], upgrades={}) for i in range(2)]
-    run = Run(app, roster, 1, {"start_floor": 1, "god": True}, 0)
-    for _ in range(40):
-        if len(run.room.doors) >= 2:
-            break
-        run = Run(app, roster, 1, {"start_floor": 1, "god": True}, 0)
-    A = run.room
-    d1, d2 = list(A.doors)[:2]
-    A.locked.clear()
-    ts = {}
-    for dd, f in ((d1, 0.7), (d2, 0.2)):
-        T = run.rooms[tuple(A.doors[dd])]
-        T.cleared, T.kind, T.locked = True, "treasure", set()
-        T.door_off = {OPPS[dd]: f}
-        ts[dd] = T
-    A.door_off = {d1: 0.35, d2: 0.65}
-    p0, p1 = run.players
-    with run.in_room(A):
-        p0.pos, p1.pos = D.door_pos(d1, A, 5), D.door_pos(d2, A, 5)
-    run.check_doors()
-    run.check_doors()
-    good = run.room_of(p0) is ts[d1] and run.room_of(p1) is ts[d2]
-    for p, dd in ((p0, d1), (p1, d2)):
-        with run.in_room(ts[dd]):
-            good &= (V(p.pos) - D.door_pos(OPPS[dd], ts[dd])).length() <= 2
-    res["co-op split: each player lands at their own target door"] = good
-
-    # 5. a locked door draws at its moved rect
-    A = run.rooms[(0, 0)]
-    S.set_room_size(A.size)
-    run.room = A
-    A.cleared, A.door_off = True, {d1: 0.3}
-    A.locked = {d1}
-    surf = pygame.Surface(S.world_size())
-    surf.fill((1, 2, 3))
-    try:
-        run.draw_doors(surf, (0, 0))
-        drawn = surf.get_at(D.door_rect(d1, A).center)[:3] != (1, 2, 3)
-    except Exception:
-        traceback.print_exc()
-        drawn = False
-    res["locked door draws at its moved rect"] = drawn
-
-    # 6. netsync: door_off crosses the wire (JSON), and a row without it still rebuilds with centred doors
-    run.room = run.rooms[(0, 0)]
-    msg = json.loads(json.dumps(floor_msg(run)))
-    cw = ClientWorld(app, 0)
-    cw.apply_floor(msg)
-    same = (all(cw.rooms[k].door_off == r.door_off for k, r in run.rooms.items())
-            and any(r.door_off for r in run.rooms.values()))
-    msg["rooms"] = [row[:11] for row in msg["rooms"]]
-    try:
-        cw.apply_floor(msg)
-        legacy = all(D.door_frac(r, dd) == 0.5 for r in cw.rooms.values() for dd in r.doors)
-    except Exception:
-        traceback.print_exc()
-        legacy = False
-    res["netsync: floor message keeps door_off"] = same
-    res["netsync: a row without door_off rebuilds centred"] = legacy
-
-    # 6b. a door-side key off the wire that is only a substring of "NSWE" is not a side ("NS" used to pass)
-    msg = json.loads(json.dumps(floor_msg(run)))
-    msg["rooms"][0][11] = {"NS": 0.9, "N": 0.4}
-    cw.apply_floor(msg)
-    row0 = cw.rooms[(msg["rooms"][0][0], msg["rooms"][0][1])]
-    res["netsync: only N / S / W / E count as door sides"] = "NS" not in row0.door_off and row0.door_off.get("N") == 0.4
-
-    # 6c. Maikel's Blink Strike tail and its lobby line read Chinese in the zh lobby
-    from game import i18n
-    i18n.load("zh")
-    tail = i18n.tr("zip toward the cursor, cutting everything on the way.")
-    line = i18n.tr("Blink Strike · 6s · zip toward the cursor, cutting everything on the way.")
-    i18n.load("en")
-    res["zh lobby: Blink Strike tail and line are translated"] = (
-        any("\u4e00" <= ch <= "\u9fff" for ch in tail) and "zip" not in tail and "zip" not in line and "6" in line)
-
-    # 7. ten new room shapes: subrooms, hallways and odd walls that respect the sliding doors
-    NEW = ["four", "twin", "chamber", "zigzag", "crossroads", "ring", "diagonal", "ubay", "fingers", "alcoves"]
-    res["SHAPES has the ten new ids, each once"] = all(D.SHAPES.count(n) == 1 for n in NEW)
-    counts = {n: 0 for n in NEW}
-    connected = clear = inside = chamber_ok = True
-    for seed in range(200):
-        random.seed(seed)
-        S.set_room_size(S.room_size_for(1 + seed % 6))
-        r = D.Room(0, 0, "combat")
-        D.build_combat_room(r)
-        counts[r.shape] = counts.get(r.shape, 0) + 1
-        connected &= D.layout_ok(r.obstacles + r.pits, r.door_off)
-        L, T, R_, B = S.ROOM.left, S.ROOM.top, S.ROOM.right, S.ROOM.bottom
-        c = {d: D._door_c(d, D.door_frac(r, d)) for d in "NSWE"}
-        d_ = 3 * D._CW // 2
-        cors = [pygame.Rect(c["N"] - D._CW, T, 2 * D._CW, d_), pygame.Rect(c["S"] - D._CW, B - d_, 2 * D._CW, d_),
-                pygame.Rect(L, c["W"] - D._CW, d_, 2 * D._CW), pygame.Rect(R_ - d_, c["E"] - D._CW, d_, 2 * D._CW)]
-        clear &= not any(w.colliderect(k) for w in r.walls for k in cors)
-        inside &= all(S.ROOM.contains(w) for w in r.walls)
-        if r.shape == "chamber":  # the reward spot (the room's middle) is never inside the side chamber
-            r.reward = "gold"
-            chamber_ok &= not any(w.collidepoint(S.ROOM.center) for w in r.walls)
-    S.set_room_size(None)
-    print("  shape counts over 200 rooms:", {k: v for k, v in sorted(counts.items())})
-    res["200 rooms: every new shape appears >= 5 times"] = all(counts[n] >= 5 for n in NEW)
-    res["  every room passes layout_ok with its doors"] = connected
-    res["  no wall (any shape) touches a door's corridor"] = clear
-    res["  no wall lies outside ROOM"] = inside
-    rr = D.Room(0, 0, "challenge")
-    other = set()
-    for seed in range(60):
-        random.seed(seed)
-        S.set_room_size(S.room_size_for(1))
-        D.build_room(rr)
-        other.add(rr.shape)
-    S.set_room_size(None)
-    res["  other room kinds never get the new shapes"] = not (other & set(NEW))
-
-    # 7a. old shapes keep their share when doors slide: door offsets are clamped to what a shape allows, not rejected
-    def shape_shares(sliding, n=900):
-        cnt = {}
-        ok_all = True
-        for seed in range(n):
-            random.seed(5000 + seed)
-            S.set_room_size(S.room_size_for(1 + seed % 6))
-            rr_ = D.Room(0, 0, "combat")
-            for dd in random.sample("NSWE", random.choice([2, 3, 3, 4, 4])):  # a real room has doors on some sides
-                rr_.doors[dd] = (1, 1)
-            D.build_combat_room(rr_, sliding)
-            cnt[rr_.shape] = cnt.get(rr_.shape, 0) + 1
-            if sliding:
-                ok_all &= D.layout_ok(rr_.obstacles + rr_.pits, rr_.door_off, list(rr_.doors))
-                L, T, R_, B = S.ROOM.left, S.ROOM.top, S.ROOM.right, S.ROOM.bottom
-                c = {dd: D._door_c(dd, D.door_frac(rr_, dd)) for dd in rr_.doors}
-                dd_ = 3 * D._CW // 2
-                cr = {"N": pygame.Rect(c.get("N", 0) - D._CW, T, 2 * D._CW, dd_), "S": pygame.Rect(c.get("S", 0) - D._CW, B - dd_, 2 * D._CW, dd_),
-                      "W": pygame.Rect(L, c.get("W", 0) - D._CW, dd_, 2 * D._CW), "E": pygame.Rect(R_ - dd_, c.get("E", 0) - D._CW, dd_, 2 * D._CW)}
-                ok_all &= not any(w.colliderect(cr[dd]) for w in rr_.walls for dd in rr_.doors)
-        S.set_room_size(None)
-        return cnt, ok_all
-    base_cnt, _ = shape_shares(False)
-    slide_cnt, slide_ok = shape_shares(True)
-    OLD = ["normal", "small", "hall", "tall", "plus", "lcorner", "pillar"]
-    print("  shape share over 900 combat rooms (centred -> sliding):",
-          {k: f"{base_cnt.get(k, 0) / 9:.1f}% -> {slide_cnt.get(k, 0) / 9:.1f}%" for k in OLD + NEW})
-    res["900 rooms: each old shape keeps >= 70% of its centred share"] = all(
-        slide_cnt.get(k, 0) >= 0.7 * base_cnt.get(k, 0) for k in OLD)
-    res["  each new shape still appears with sliding doors"] = all(slide_cnt.get(k, 0) >= 5 for k in NEW)
-    res["  doors, spawn points and corridors hold (only door sides checked)"] = slide_ok
-
-    # 7b. enemies never spawn walled off: every point random_room_point can return is reachable from the doors
-    stuck = 0
-    for seed in range(600):
-        random.seed(seed)
-        S.set_room_size(S.room_size_for(1 + seed % 6))
-        r = D.Room(0, 0, "combat")
-        D.build_combat_room(r)
-        obs = r.blockers()
-        fo = r.door_off
-        st = 20
-        cols, rows = S.ROOM.width // st, S.ROOM.height // st
-        def cells(pad):
-            return {(x, y) for x in range(cols) for y in range(rows)
-                    if not any(o.inflate(2 * pad, 2 * pad).collidepoint(S.ROOM.left + x * st + 10, S.ROOM.top + y * st + 10)
-                               for o in obs)}
-        free, spawn = cells(22), cells(25)  # where a player walks / where random_room_point may put an enemy
-        sx0 = int((S.ROOM.centerx if not fo else S.ROOM.left + fo.get("N", 0.5) * S.ROOM.width) - S.ROOM.left) // st
-        seen, q = {(sx0, 2)}, [(sx0, 2)]
-        while q:
-            cx_, cy_ = q.pop()
-            for nb in ((cx_ + 1, cy_), (cx_ - 1, cy_), (cx_, cy_ + 1), (cx_, cy_ - 1)):
-                if nb in free and nb not in seen:
-                    seen.add(nb)
-                    q.append(nb)
-        # every cell random_room_point could pick (60 px in from the walls, 25 px off every blocker)
-        if any((x, y) not in seen for (x, y) in spawn if 3 <= x < cols - 3 and 3 <= y < rows - 3):
-            stuck += 1
-    S.set_room_size(None)
-    res["600 rooms: no spawn point is walled off"] = stuck == 0
-
-    # 8. speed: sliding doors cost at most 1.5x a floor's generation time
-    def gen_time(offsets):
-        best = 9e9
-        for _rep in range(5):
-            t0 = time.perf_counter()
-            for i in range(10):
-                random.seed(100 + i)
-                fi = 1 + i % 6
-                D.generate_floor(10, fi, S.room_size_for(fi), S.boss_room_size_for(fi), door_offsets=offsets)
-            best = min(best, time.perf_counter() - t0)
-        return best / 10
-    base, slid = gen_time(False), gen_time(True)
-    S.set_room_size(None)
-    print(f"  floor generation: centred {base * 1000:.1f} ms, sliding {slid * 1000:.1f} ms ({slid / base:.2f}x)")
-    res["generation <= 1.5x the centred time"] = slid <= 1.5 * base
-    random.seed(7)
-    rooms = D.generate_floor(10, 2, S.room_size_for(2), S.boss_room_size_for(2), door_offsets=False)
-    S.set_room_size(None)
-    res["door_offsets=False keeps every door centred"] = all(not r.door_off for r in rooms.values())
-
+    bad = []
+    for i in range(12):
+        fi, players = i % 6, 1 + i % 4
+        lv = G.generate_level(fi, _C.FLOORS[fi], 0, players, random.Random(f"ct{i}"))
+        bad += M._floor_problems(lv, fi, 0, players)
+    res["12 floors valid"] = not bad
+    if bad:
+        print("   ", bad[:4])
+    run, _sc = new_run(app, {"start_floor": 2, "god": True})
+    cw = ClientWorld(app, 1)
+    cw.apply_floor(json.loads(json.dumps(floor_msg(run))))
+    res["client rebuilds the floor"] = cw.level.encode() == run.level.encode()
+    res["no subfloors left"] = not hasattr(run, "boss_order") and run.depth_text() == "F3"
     for k, v in res.items():
-        print(f"  {k:55s} {'OK' if v else 'FAIL'}")
+        print(f"  {k:38s} {'OK' if v else 'FAIL'}")
     return all(res.values())
 
 
@@ -2797,7 +2536,7 @@ def main():
     for name, fn in (("actives", actives), ("synergies", synergies), ("daily", daily),
                      ("new content", new_content), ("levels", levels), ("blessing levels", blessing_levels),
                      ("item sources", sources), ("picker safety", picker_safe), ("medic", medic), ("melee", melee), ("shots", shots), ("rocket", rocket), ("quest defs", quest_defs), ("quest progress", quest_progress),
-                     ("quest board", quest_board), ("doors", doors), ("discord", discord), ("join hints", join_hints), ("relay proxy", relay_proxy),
+                     ("quest board", quest_board), ("floor maps", floor_maps), ("discord", discord), ("join hints", join_hints), ("relay proxy", relay_proxy),
                      ("address codes", address_codes), ("host modes", host_modes),
                      ("join screen", join_screen)):
         print(name.upper())

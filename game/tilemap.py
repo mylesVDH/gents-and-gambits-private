@@ -72,6 +72,9 @@ class Level:
         self.locked = set()
         self.group_claims = {}
         self._obs = None
+        self._kind = None
+        self._cleared = True
+        self._started = False
 
     @property
     def arena(self):
@@ -80,29 +83,38 @@ class Level:
     @property
     def kind(self):
         a = self.arena
-        return a.kind if a is not None else "map"
+        return a.kind if a is not None else (self._kind or "map")
+
+    @kind.setter
+    def kind(self, v):
+        """Tests stage a room kind on the map without an arena (the game never sets it)."""
+        self._kind = v if v != "map" else None
 
     @property
     def cleared(self):
         a = self.arena
-        return a.cleared if a is not None else True
+        return a.cleared if a is not None else self._cleared
 
     @cleared.setter
     def cleared(self, v):
         a = self.arena
         if a is not None:
             a.cleared = v
+        else:
+            self._cleared = bool(v)
 
     @property
     def started(self):
         a = self.arena
-        return a.started if a is not None else False
+        return a.started if a is not None else self._started
 
     @started.setter
     def started(self, v):
         a = self.arena
         if a is not None:
             a.started = v
+        else:
+            self._started = bool(v)
 
     def _near(self):
         from .settings import ROOM

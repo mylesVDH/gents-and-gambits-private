@@ -249,8 +249,8 @@ class Run(World):
                     pygame.Rect(int(z.center.x) - 60, int(z.center.y) - 60, 120, 120), 60), z.kind))
         for p in self.players:
             self.enter_zone(p, self.level.zone_at(p.pos))
-        if not test:  # every floor: the start room has the quest board
-            self.place_board(self.room, self.level.board_point)
+        if not test:  # every floor: the start room has the quest board (the last floor's only pays out: Ali is next)
+            self.place_board(self.room, self.level.board_point, claim_only=self.is_final_floor())
 
     def place_board(self, room, want, claim_only=False):
         """The quest board near `want`: on open floor and more than 90 px from everything else around it."""
@@ -420,6 +420,8 @@ class Run(World):
             if isinstance(it, BossAltar) and zone.rect.collidepoint(it.pos):
                 it.alive = False
         for p in self.players:  # spectators and stragglers are brought in
+            if p.items.get("qunbreak") and zone.kind in ("boss", "pylon"):  # Unbreakable: a hit shield a boss fight
+                p.hit_shield = max(p.hit_shield, 1)
             if not zone.rect.inflate(-40, -40).collidepoint(p.pos):
                 p.pos = self.level.free_point(zone.rect.inflate(-80, -80), 30, rng=random)
                 p.vel = V()
