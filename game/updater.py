@@ -162,8 +162,9 @@ class Updater:
             self.state, self.error = "error", type(e).__name__
 
     def can_install(self):
-        """Only the exe can replace itself (from source: just pull / run the new code)."""
-        return FROZEN and self.asset_url is not None
+        """Only the Windows exe can replace itself (from source: just pull / run the new code; the Mac app: download
+        the new one from the release page)."""
+        return FROZEN and sys.platform == "win32" and self.asset_url is not None
 
     # ---------------------------------------------------------------- downloading
     def download(self):

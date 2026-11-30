@@ -10,8 +10,11 @@ FROZEN = bool(getattr(sys, "frozen", False))  # running as the built GentsAndGam
 if FROZEN:
     # the exe unpacks its assets to a temporary folder; saves and the music cache live in %APPDATA%
     ROOT = getattr(sys, "_MEIPASS", os.path.dirname(sys.executable))
-    DATA_DIR = os.environ.get("GG_DATA_DIR") or os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"),
-                                                             "GentsAndGambits")
+    if sys.platform == "darwin":  # the Mac app: ~/Library/Application Support, like other Mac games
+        _base = os.path.join(os.path.expanduser("~"), "Library", "Application Support")
+    else:
+        _base = os.environ.get("APPDATA") or os.path.expanduser("~")
+    DATA_DIR = os.environ.get("GG_DATA_DIR") or os.path.join(_base, "GentsAndGambits")
 else:
     ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     DATA_DIR = ROOT

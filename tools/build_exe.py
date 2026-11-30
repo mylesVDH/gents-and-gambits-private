@@ -1,8 +1,10 @@
 """Build dist/GentsAndGambits.exe: one file with the game and every asset (PyInstaller). There is one edition: the full
 one, with every file. It is for private play: publish it only on the private repo (tools/release.py).
+On a Mac (run it there: PyInstaller can't build for another OS) it builds dist/GentsAndGambits.app and a zip of it,
+dist/GentsAndGambits-mac.zip, to copy to other Macs (Intel Macs need it built on an Intel Mac).
 
-    python tools/build_exe.py            build the exe
-    python tools/build_exe.py --test     ... then start the exe for a few seconds to see that it runs
+    python tools/build_exe.py            build the exe (the .app on a Mac)
+    python tools/build_exe.py --test     ... then start it for a few seconds to see that it runs
 
 The exe keeps its save and music cache in %APPDATA%/GentsAndGambits (it takes over a save.json lying next to it on
 its first launch). assets/raw (source pictures) and assets/cache (music made on first launch) are left out.
@@ -56,20 +58,42 @@ def make_icon(path):
     return path
 
 
+MAC = sys.platform == "darwin"
+
+
+def make_icns(path):
+    """The Mac app's icon (Pillow writes .icns)."""
+    from PIL import Image
+    Image.open(os.path.join(ROOT, "assets", "icon.png")).convert("RGBA").resize((1024, 1024)).save(path, format="ICNS")
+    return path
+
+
 def build():
     os.chdir(ROOT)
     work = os.path.join(ROOT, "build")
     os.makedirs(work, exist_ok=True)
-    icon = make_icon(os.path.join(work, "icon.ico"))
+    icon = make_icns(os.path.join(work, "icon.icns")) if MAC else make_icon(os.path.join(work, "icon.ico"))
     sep = ";" if os.name == "nt" else ":"
-    cmd = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--onefile", "--windowed",
-           "--name", NAME, "--icon", icon, "--distpath", os.path.join(ROOT, "dist"), "--workpath", work,
-           "--specpath", work]
+    # a Mac .app is a folder (one-file apps are deprecated there); Windows gets the single exe
+    cmd = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean"] + ([] if MAC else ["--onefile"]) + [
+           "--windowed", "--name", NAME, "--icon", icon, "--distpath", os.path.join(ROOT, "dist"),
+           "--workpath", work, "--specpath", work]
+    if MAC:
+        cmd += ["--osx-bundle-identifier", "nl.gentsandgambits.game"]
     for src, dst in data():
         cmd += ["--add-data", f"{os.path.join(ROOT, src)}{sep}{dst}"]
     cmd += ["--collect-submodules", "game", os.path.join(ROOT, "main.py")]
     print("building...", flush=True)
     subprocess.run(cmd, check=True)
+    if MAC:
+        app = os.path.join(ROOT, "dist", NAME + ".app")
+        zip_path = os.path.join(ROOT, "dist", NAME + "-mac.zip")
+        if os.path.exists(zip_path):
+            os.remove(zip_path)
+        subprocess.run(["ditto", "-c", "-k", "--keepParent", app, zip_path], check=True)  # keeps the app's links
+        print(f"built {app}")
+        print(f"zip to share: {zip_path} ({os.path.getsize(zip_path) / 1e6:.1f} MB)")
+        return os.path.join(app, "Contents", "MacOS", NAME)
     exe = os.path.join(ROOT, "dist", NAME + ".exe")
     print(f"built {exe} ({os.path.getsize(exe) / 1e6:.1f} MB)")
     return exe
