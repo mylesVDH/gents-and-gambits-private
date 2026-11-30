@@ -3044,6 +3044,44 @@ def abilities_b(app):
     res["med: Defibrillator brings a downed teammate up on their own"] = not b.downed and b.hp > 1
     run, a, b = defib(top("med_defib"), 400)
     res["med: Defibrillator does nothing outside the ring"] = b.downed and b.revive_t == 0
+    run, a, b = defib(top("med_defib"), 100, 0)
+    st = [x for x in run.allies if isinstance(x, MedStation)][0]
+    a.special_cd = 0.0
+    a.use_special(run, st.pos)
+    run.allies[-1].pos = V(st.pos)  # a second station on the same spot
+    for _ in range(60):
+        run.update(1 / 60, {})
+    res["med: two Defibrillator stations together revive at normal speed at most"] = \
+        len([x for x in run.allies if isinstance(x, MedStation)]) == 2 and b.downed and abs(b.revive_t - 1.0) < 0.03
+
+    # the client draws a host's station with its own size and length
+    from game import netsync as ns
+    import json
+    import pygame
+    run, a, b, e = _ab_pair(app)
+    a.abil = top("med_big", "med_long")
+    a.use_special(run, a.pos + V(100, 0))
+    host = [x for x in run.allies if isinstance(x, MedStation)][0]
+    ok = old_ok = False
+    try:
+        snap = ns.common_snapshot(run, [])
+        snap["me"] = ns.me_snapshot(b)
+        snap = json.loads(json.dumps(snap))
+        cw = ns.ClientWorld(app, 1)
+        cw.floor_sig = snap.get("fs")
+        cw.apply_snap(snap)
+        cs = [x for x in cw.allies if isinstance(x, MedStation)][0]
+        cs.draw(pygame.Surface((1600, 1000)), V(), app.assets)
+        ok = abs(cs.radius - host.radius) < 1 and abs(cs.max_life - host.max_life) < 1e-6
+        snap["al"] = [row[:5] for row in snap["al"]]  # a row from an older host
+        cw.apply_snap(snap)
+        cs = [x for x in cw.allies if isinstance(x, MedStation)][0]
+        cs.draw(pygame.Surface((1600, 1000)), V(), app.assets)
+        old_ok = cs.radius == 170 and cs.max_life == 8.0
+    except Exception:
+        traceback.print_exc()
+    res["med: a client draws a Bigger / Long Shift station with the host's radius and length"] = ok
+    res["med: a client draws a station from an old snapshot row (defaults)"] = old_ok
 
     # --- Piercing Beam
     def beam(abil):
@@ -3130,6 +3168,15 @@ def abilities_b(app):
     _ab_step(run, 0.3, (e, e.pos))
     res["marked: no card, no mark"] = e.marked_t == 0 and e.marked_mult == 1
 
+    # the tagging hit is not boosted; a later source is (real beam damage)
+    run, a, b, e, bo = marked_fight()
+    run.beams[0].dmg = 110 * a.special_mult()
+    hp = e.hp
+    step(run, a, e, bo, 0.2)
+    first = hp - e.hp
+    res["marked: the beam's own tagging hit is not boosted"] = abs(first - run.beams[0].dmg) < 1e-6 and e.marked_t > 0
+    res["marked: a second source afterwards deals x1.2"] = abs(hit(run, b, e) / 100 - 1.2) < 1e-6
+
     # --- Sunbathe
     def sun(abil, dist=300):
         run, a, b, e = _ab_pair(app, "sunbathe")
@@ -3151,6 +3198,17 @@ def abilities_b(app):
         abs(a.shield_hp - 35) < 1e-6
     res["sun: Heatwave burn dps x2.2, fire pools x2.2"] = abs(e.burn_dps - 15 * a.special_mult() * 2.2) < 1e-6 and \
         len(run.hazards) == 8 and all(abs(h.dps - 25 * a.special_mult() * 2.2) < 1e-6 for h in run.hazards)
+    run, a, b, e = sun(top("sun_spf"))
+    for _ in range(3):
+        a.special_cd = 0.0
+        a.use_special(run, a.pos)
+    res["sun: SPF 50 never stacks past shield cap + 35 over three casts"] = abs(a.shield_hp - 35) < 1e-6
+    a.stats["shield"] = 20
+    a.shield_hp = 20
+    for _ in range(3):
+        a.special_cd = 0.0
+        a.use_special(run, a.pos)
+    res["sun: ...with a shield stat it tops out at cap + 35"] = abs(a.shield_hp - 55) < 1e-6
     run, a, b, e = sun({}, 330)
     run3, a3, b3, e3 = sun(top("sun_heat"), 330)
     res["sun: Heatwave burn radius x1.75 (a foe 330 px out burns only with it)"] = e.burn_t == 0 and e3.burn_t > 0

@@ -521,12 +521,12 @@ class Beam:
             for e in run.enemies:
                 if e.active and id(e) not in self.hit and point_seg_dist(e.pos, a, b) < self.width / 2 + e.radius:
                     self.hit.add(id(e))
-                    if self.mark:
+                    run.damage_enemy(e, self.dmg, crit=False, color=self.color, proc=self.proc, src=self.src)
+                    if self.mark and not e.dead:  # the tagging hit itself is not boosted
                         if e.marked_t <= 0:
                             run.fx.ring(e.pos, e.radius * 1.6, (255, 90, 90), 0.3)
                         e.marked_mult = max(self.mark, e.marked_mult if e.marked_t > 0 else 1.0)
                         e.marked_t = 4.0
-                    run.damage_enemy(e, self.dmg, crit=False, color=self.color, proc=self.proc, src=self.src)
 
     def draw(self, surf, off):
         a = self.origin + off
@@ -582,6 +582,7 @@ class MedStation:
     heal_frac = 0.01
     every = 0.5
     cool = 0.0
+    max_life = 8.0  # clients build stations without __init__ (netsync): the ring arc needs this
 
     def __init__(self, pos, life=8.0, radius=170, heal_frac=0.01, every=0.5, defib=0.0, src=None):
         self.src = src
@@ -604,7 +605,14 @@ class MedStation:
             from .player import REVIVE_TIME
             for p in run.players:
                 if p.downed and not p.dead and run.here(p) and p.pos.distance_to(self.pos) <= self.radius:
-                    p.revive_t += dt * self.defib
+                    # several stations add up, but never past the normal revive speed (1.0) in one frame
+                    t, used = getattr(p, "defib_used", (None, 0.0))
+                    used = used if t == run.time else 0.0
+                    add = min(self.defib, 1.0 - used)
+                    if add <= 0:
+                        continue
+                    p.defib_used = (run.time, used + add)
+                    p.revive_t += dt * add
                     if p.revive_t >= REVIVE_TIME:
                         run.finish_revive(p, [self.src] if self.src is not None else [p])
         self.cool -= dt

@@ -840,7 +840,9 @@ class Player:
             for q in run.alive_players():
                 if q is not self and q.pos.distance_to(self.pos) < 220:
                     q.heal(q.max_hp * (0.08 + AB.val2(self, "sun_tan") / 100), run)
-            self.shield_hp += AB.val(self, "sun_spf")  # SPF 50
+            spf = AB.val(self, "sun_spf")  # SPF 50: never more than the shield cap + spf, however often you cast
+            if spf:
+                self.shield_hp = max(self.shield_hp, min(self.shield_hp + spf, self.stats["shield"] + spf))
             run.sound.play("pickup", pos=self.pos)
         elif sp == "blink":
             to = aim - self.pos
