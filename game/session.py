@@ -68,13 +68,18 @@ class Session:
         if not os.environ.get("GG_NO_UPNP"):  # friends in other houses: open the port on the router (game/upnp.py)
             from .upnp import PortOpener
             s.ports = PortOpener(port)
+        from .wsrelay import relay_url, RelayHost
+        if relay_url():  # a join code through the relay: works from any network, phone hotspots too
+            s.relay = host.relay = RelayHost()
         return s
 
     @classmethod
     def joining(cls, app, address, port):
         m = app.meta
         hello = dict(name=clean_name(m.settings.get("name")), char=m.last_char, upgrades=dict(m.upgrades), ver=VERSION)
-        return cls(app, "client", client=Client(address, port, hello))
+        from .wsrelay import is_code
+        code = address.strip().upper() if is_code(address) else None
+        return cls(app, "client", client=Client(address, port, hello, code=code))
 
     @property
     def online(self):
@@ -160,6 +165,8 @@ class Session:
     def close(self):
         if getattr(self, "ports", None) is not None:
             self.ports.close()
+        if getattr(self, "relay", None) is not None:  # the join code stops working
+            self.relay.close()
         if self.host:
             self.host.close()
         if self.client:

@@ -1,0 +1,20 @@
+# Fly.io: `fly launch --copy-config --no-deploy` (pick your own app name), then `fly deploy`. See README.md.
+app = "gents-relay"
+primary_region = "ams"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  PORT = "8080"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "off"   # a relay holds long connections: keep one machine running
+  auto_start_machines = true
+  min_machines_running = 1
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"

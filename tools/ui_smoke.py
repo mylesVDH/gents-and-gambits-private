@@ -135,6 +135,8 @@ assert any(ln[1] == "hello void" for ln in app.scene.session.chat.lines)
 run.open_boon_choice("inferno", run.player)
 step()
 shot("boon")
+for _ in range(35):  # a picker ignores keys for its first 0.5 s (no item taken unread)
+    step()
 step(ev_key(pygame.K_2))
 step()
 assert run.player.boon_choice is None and run.player.boons

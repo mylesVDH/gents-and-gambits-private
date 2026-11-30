@@ -11,6 +11,7 @@ import os
 os.environ.setdefault("GG_NO_UPNP", "1")  # tests never open ports on the router
 os.environ.setdefault("GG_RAISE", "1")  # errors must fail tests
 import random
+import time
 import sys
 import tempfile
 import traceback
@@ -312,12 +313,20 @@ def coop(n_players, minutes, god, shots, opts=None, label="coop"):
     lobby = LobbyScene(host_app, hs)
     host_app.set_scene(lobby)
     clients = []
+    join_to = "127.0.0.1"
+    if os.environ.get("GG_JOIN_BY_CODE"):  # friends join through the relay with the host's code (tools/relaytest.py)
+        t0 = time.time()
+        while time.time() - t0 < 10 and not (getattr(hs, "relay", None) and hs.relay.code):
+            time.sleep(0.02)
+        assert getattr(hs, "relay", None) and hs.relay.code, "no join code from the relay"
+        join_to = hs.relay.code
+        print(f"  join code {join_to}")
     for i in range(n_players - 1):
         a = fresh_app(f"client{i}")
         a.meta.settings["name"] = f"Bot{i + 1}"
         a.meta.unlocked = [c["id"] for c in C.CHARACTERS]
         a.meta.last_char = C.CHARACTERS[(i + 1) % len(C.CHARACTERS)]["id"]
-        cs = Session.joining(a, "127.0.0.1", port)
+        cs = Session.joining(a, join_to, port)
         clients.append((a, cs))
     apps = [host_app] + [a for a, _ in clients]
     # connect

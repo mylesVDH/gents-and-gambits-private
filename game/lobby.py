@@ -576,14 +576,16 @@ class JoinScene(MenuScene):
             except ValueError:
                 self.status = "Bad port"
                 return
+        from .wsrelay import is_code
         st = self.app.meta.settings
-        st["last_host"] = text
-        st["recent_hosts"] = ([text] + [h for h in st.get("recent_hosts", []) if h != text])[:4]
+        if not is_code(text):  # join codes change every lobby: only addresses go in the recent list
+            st["last_host"] = text
+            st["recent_hosts"] = ([text] + [h for h in st.get("recent_hosts", []) if h != text])[:4]
         self.app.meta.save()
         if self.session:
             self.session.close()
         self.session = Session.joining(self.app, host, port)
-        self.status = f"Connecting to {host}:{port}..."
+        self.status = (f"Joining with code {text.upper()}..." if is_code(text) else f"Connecting to {host}:{port}...")
 
     def update(self, dt):
         super().update(dt)
@@ -606,10 +608,13 @@ class JoinScene(MenuScene):
         self.bg.draw(surf)
         self.ui.begin()
         a = self.app.assets
-        top_bar(self, surf, "JOIN GAME", self.back, "Ask the host for the address shown in their lobby.")
+        from .wsrelay import relay_url
+        codes = bool(relay_url())
+        top_bar(self, surf, "JOIN GAME", self.back, "Ask the host for the join code shown in their lobby." if codes
+                else "Ask the host for the address shown in their lobby.")
         L = pygame.Rect(32, 96, W - 64 - 400, H - 96 - 24)
         T.box(surf, L)
-        T.caps(surf, "HOST ADDRESS", (L.x + 28, L.y + 28), T.MUTED, 13)
+        T.caps(surf, "JOIN CODE OR ADDRESS" if codes else "HOST ADDRESS", (L.x + 28, L.y + 28), T.MUTED, 13)
         ar = pygame.Rect(L.x + 28, L.y + 52, L.width - 56, 58)
         self.addr.draw(surf, a, ar, "e.g. 192.168.1.20 or 100.64.0.5:47474", 32)
         self.ui.regions.append((ar, self.focus_addr))
@@ -638,10 +643,13 @@ class JoinScene(MenuScene):
         T.box(surf, R)
         T.caps(surf, "HOW TO CONNECT", (R.x + 24, R.y + 24), T.MUTED, 13)
         y = R.y + 58
-        for title, body in (("Same Wi-Fi / LAN", "Use the host's local IP (192.168...)."),
+        from .wsrelay import relay_url
+        tips = [("With a join code", "Type the 5-letter code from the host's lobby. Works from anywhere, phone "
+                                     "hotspots too.")] if relay_url() else []
+        for title, body in tips + [("Same Wi-Fi / LAN", "Use the host's local IP (192.168...)."),
                             ("Over the internet", "The host forwards TCP port 47474, then you use their public IP."),
                             ("Or a VPN", "Everyone joins the same Tailscale, ZeroTier or Radmin VPN network and "
-                                         "uses that IP.")):
+                                         "uses that IP.")]:
             T.text(surf, T.display(17), title, (R.x + 24, y), T.TEXT)
             y += 26
             for ln in T.wrap(T.body(14), body, R.width - 48):
@@ -875,7 +883,10 @@ class LobbyScene(MenuScene):
         """Copies the same-Wi-Fi address, or the internet one (friends in other houses) when the port is open."""
         s = self.session
         ports = getattr(s, "ports", None)
-        if which == "internet" and ports is not None and ports.state == "open" and ports.public_ip:
+        relay = getattr(s, "relay", None)
+        if which == "code" and relay is not None and relay.code:
+            txt = relay.code
+        elif which == "internet" and ports is not None and ports.state == "open" and ports.public_ip:
             txt = f"{ports.public_ip}:{s.host.port}"
         else:
             txt = f"{(local_ips() or ['127.0.0.1'])[0]}:{s.host.port}"
@@ -982,18 +993,33 @@ class LobbyScene(MenuScene):
             ports = getattr(s, "ports", None)
             r = T.text(surf, T.body(13), "Same Wi-Fi ", (hx, 40), T.MUTED, "midleft")
             r = T.text(surf, T.body(13, True), f"{ip}:{s.host.port}", (r.right, 40), T.TEXT, "midleft")
-            r2 = T.text(surf, T.body(13), "Internet ", (hx, 58), T.MUTED, "midleft")
-            if ports is not None and ports.public_ip and ports.state == "open":
+            relay = getattr(s, "relay", None)
+            if relay is not None and relay.state in ("connecting", "ready"):  # join code: friends anywhere
+                r2 = T.text(surf, T.body(13), "Join code ", (hx, 58), T.MUTED, "midleft")
+                r2 = T.text(surf, T.body(15, True), relay.code or "...", (r2.right, 58), T.GREEN, "midleft")
+                bx = max(r.right, r2.right) + 12
+                self.ui.button(surf, pygame.Rect(bx, 31, 58, 19), "COPY", lambda: self.copy_address("lan"), size=13)
+                self.ui.button(surf, pygame.Rect(bx, 50, 58, 19), "COPY", lambda: self.copy_address("code"),
+                               size=13, enabled=bool(relay.code))
+                f = T.body(12)
+                T.text(surf, f, T.fit(f, "Friends anywhere: JOIN, then type the join code. Same Wi-Fi: the address "
+                                         "above.", W - 64), (32, 80), T.GREEN)
+            r2 = T.text(surf, T.body(13), "Internet ", (hx, 58), T.MUTED, "midleft") if not (
+                relay is not None and relay.state in ("connecting", "ready")) else None
+            if r2 is None:
+                pass
+            elif ports is not None and ports.public_ip and ports.state == "open":
                 r2 = T.text(surf, T.body(13, True), f"{ports.public_ip}:{s.host.port}", (r2.right, 58), T.GREEN,
                             "midleft")
             else:
                 r2 = T.text(surf, T.body(13), {"working": "opening...", None: "-"}.get(
                     ports.state if ports else None, "not reachable (see below)"), (r2.right, 58), T.ORANGE, "midleft")
-            bx = max(r.right, r2.right) + 12  # a COPY button for each address
-            self.ui.button(surf, pygame.Rect(bx, 31, 58, 19), "COPY", lambda: self.copy_address("lan"), size=13)
-            self.ui.button(surf, pygame.Rect(bx, 50, 58, 19), "COPY", lambda: self.copy_address("internet"), size=13,
-                           enabled=ports is not None and ports.state == "open" and bool(ports.public_ip))
-            if ports is not None and ports.status():
+            if r2 is not None:
+                bx = max(r.right, r2.right) + 12  # a COPY button for each address
+                self.ui.button(surf, pygame.Rect(bx, 31, 58, 19), "COPY", lambda: self.copy_address("lan"), size=13)
+                self.ui.button(surf, pygame.Rect(bx, 50, 58, 19), "COPY", lambda: self.copy_address("internet"),
+                               size=13, enabled=ports is not None and ports.state == "open" and bool(ports.public_ip))
+            if r2 is not None and ports is not None and ports.status():
                 f = T.body(12)
                 T.text(surf, f, T.fit(f, ports.status(), W - 64), (32, 80), T.GREEN if ports.state == "open"
                        else (T.MUTED if ports.state == "working" else T.ORANGE))

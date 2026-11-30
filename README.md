@@ -51,6 +51,8 @@ Y active item, B blank, RB reload, D-pad switches guns; on menus the left stick 
 - **Join:** Main menu > JOIN CO-OP, type the host's IP (`192.168.x.x` or `ip:port`).
 - Same Wi-Fi/LAN works out of the box. Over the internet the host forwards **TCP 47474**, or everyone joins the
   same **Tailscale / ZeroTier / Radmin VPN** network and uses that IP.
+- **Join codes:** with the relay deployed (`relay/README.md`), the host's lobby shows a 5-letter code and friends join
+  by typing it, from any network: phone hotspots, school Wi-Fi, no port forwarding.
 - The host runs the game; clients send inputs and receive ~20 snapshots/s (about 15-20 KB/s per player) with
   local movement prediction. Only JSON and raw voice bytes cross the wire (nothing is unpickled or executed).
 - Everyone has their own character, items, boons, keys, blanks and **Mirror upgrades**; gold is shared (every coin
@@ -124,6 +126,8 @@ docs/research/        research notes (The Celestial, NULLSCAPE)
 tools/autoplay.py     bot harness: solo / co-op over real sockets / boss gauntlet / floor tester
 tools/ui_smoke.py     headless check of every menu and overlay
 tools/contenttest.py  every active, synergy and new item / upgrade / elite does what its card says
+tools/relaytest.py    join codes end to end: a relay (here or --url deployed), a host, friends joining by code
+relay/                the join-code relay (one stdlib file) + Fly.io / Render deploy files, see relay/README.md
 tools/balance.py      a bot plays a whole run; each floor's build is tested on dummies (power vs enemy scaling)
 ```
 

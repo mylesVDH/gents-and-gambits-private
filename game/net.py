@@ -160,6 +160,7 @@ class Host:
         self.accepting = True
         self.ping_t = 0.0
         self.pings = {}     # pid -> ms
+        self.relay = None   # wsrelay.RelayHost: friends who join by code arrive through it
 
     def free_id(self):
         for i in range(1, MAX_PLAYERS):
@@ -180,6 +181,11 @@ class Host:
             c = Conn(sock, addr)
             c.joined_at = time.time()
             self.pending.append(c)
+        if self.relay is not None:  # friends who joined by code (an ordinary socket, bridged to the relay)
+            for sock in self.relay.take():
+                c = Conn(sock, ("relay", 0))
+                c.joined_at = time.time()
+                self.pending.append(c)
         for c in list(self.pending):
             for kind, m in c.poll():
                 if kind == T_JSON and m.get("t") == "hello":
@@ -264,8 +270,9 @@ class Host:
 class Client:
     """Connects in a background thread so the UI never freezes."""
 
-    def __init__(self, host, port, hello):
+    def __init__(self, host, port, hello, code=None):
         self.host, self.port = host, port
+        self.code = code  # join through the relay with this code instead of connecting to host:port
         self.hello = hello
         self.state = "connecting"   # connecting | connected | failed | closed
         self.error = ""
@@ -276,7 +283,11 @@ class Client:
 
     def _connect(self):
         try:
-            s = socket.create_connection((self.host, self.port), timeout=6)
+            if self.code:
+                from .wsrelay import join_socket
+                s = join_socket(self.code)
+            else:
+                s = socket.create_connection((self.host, self.port), timeout=6)
         except OSError as e:
             self.error = f"Could not connect: {e.strerror or e}"
             self.state = "failed"

@@ -1,0 +1,10 @@
+# Render (free, no card): Dashboard -> New -> Blueprint -> pick this repository. See relay/README.md.
+services:
+  - type: web
+    name: gents-relay
+    runtime: python
+    plan: free
+    rootDir: relay
+    buildCommand: "true"
+    startCommand: python relay.py
+    healthCheckPath: /
