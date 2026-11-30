@@ -86,7 +86,8 @@ def common_snapshot(run, events):
           for h in run.hazards]
     bm = [[r(b.origin.x), r(b.origin.y), round(b.angle, 3), r(b.length), r(b.width), round(b.telegraph, 2),
            ci(b.color)] for b in run.beams]
-    al = [[1 if a.decoy else (2 if isinstance(a, MedStation) else 0), r(a.pos.x), r(a.pos.y), round(a.life, 2), getattr(a, "sprite", "")]
+    al = [[1 if a.decoy else (2 if isinstance(a, MedStation) else 0), r(a.pos.x), r(a.pos.y), round(a.life, 2), getattr(a, "sprite", ""),
+           r(getattr(a, "radius", 0)), round(getattr(a, "max_life", 0), 2)]
           for a in run.allies]
     pk = [[k.kind, r(k.pos.x), r(k.pos.y), k.value, round(k.t, 2)] for k in run.room.pickups]
     it = [_interactable(i) for i in run.room.interactables if i.alive]
@@ -386,9 +387,14 @@ class ClientWorld(World):
                              alive=True) for x, y, rad, kind, col, life, fuse in s["hz"]]
         self.beams = [_new(Beam, origin=V(x, y), angle=a, length=ln, width=w, telegraph=t, color=cu(col),
                            alive=True) for x, y, a, ln, w, t, col in s["bm"]]
-        self.allies = [(_new(Decoy, pos=V(x, y), life=life, sprite=spr, alive=True) if kind == 1 else
-                        _new(MedStation, pos=V(x, y), life=life, alive=True) if kind == 2 else
-                        _new(Turret, pos=V(x, y), life=life, alive=True)) for kind, x, y, life, spr in s["al"]]
+        def ally(kind, x, y, life, spr, rad=0, ml=0, *_):  # radius / max_life: rows from older hosts lack them
+            if kind == 1:
+                return _new(Decoy, pos=V(x, y), life=life, sprite=spr, alive=True)
+            if kind == 2:
+                return _new(MedStation, pos=V(x, y), life=life, alive=True, radius=rad or MedStation.radius,
+                            max_life=ml or MedStation.max_life)
+            return _new(Turret, pos=V(x, y), life=life, alive=True)
+        self.allies = [ally(*row) for row in s["al"]]
         self.room.pickups = [_new(Pickup, pos=V(x, y), kind=k, value=v, t=t, alive=True, radius=12)
                              for k, x, y, v, t in s["pk"]]
         its = []
