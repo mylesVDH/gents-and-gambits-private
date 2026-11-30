@@ -119,10 +119,8 @@ Targets scale a little with floor and player count (co-op counts everyone's kill
 | Treasure Hunter | Open 4 chests | never (count) |
 | Untouchable | Beat the next boss with nobody hit during the fight | someone is hit in that fight |
 | Nobody Left Behind | Finish the next floor with nobody going down | someone goes down |
-| Window Shopper | Finish the next floor without buying anything | anyone buys in a shop |
 | Clean Sweep | Clear every room of the next floor before its last boss dies | the last boss dies with a room uncleared |
 | Speedrunner | Reach the next floor's last boss room within 6 minutes of the floor starting | time runs out |
-| Saving Up | Have 400 gold between you at once | never (count) |
 
 **Quest window (my call, after the builder check):** "the next floor" in the tables means **until the next board**.
 Every objective is checked against that window ("finish the next floor" = reach the next board; "the next floor's
