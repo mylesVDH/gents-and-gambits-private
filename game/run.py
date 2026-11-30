@@ -942,6 +942,12 @@ class Run(World):
 
     def give_weapon(self, wid, pos, player):
         p = player
+        if p.melee_only():  # a blade-carrier melts guns down: Scrap Steel, +8% melee damage
+            p.scrap += 1
+            p.item_toast = ["Scrap Steel", "+8% melee damage", (255, 170, 230), 2.5]
+            self.toast("Scrap Steel · +8% melee damage", (255, 170, 230), p)
+            self.sound.play("reload", pos=pos)
+            return
         for i, w in enumerate(p.weapons):
             if w.id == wid:
                 w.ammo = w.max_ammo(p) if w.ammo is not None else None

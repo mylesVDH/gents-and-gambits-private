@@ -1162,6 +1162,8 @@ def medic(app):
 def melee(app):
     """Maikel Cyclaas and the Cyclops Blade: swings hit everything in the arc, bat enemy bullets back, and take the
     usual item effects; it never fires a bullet of its own."""
+    import pygame
+    from game.settings import ROOM
     from game.enemies import Enemy
     from game.entities import Bullet, Beam, Hazard
     res = {}
@@ -1244,10 +1246,12 @@ def melee(app):
     run.beams.append(beam)
     run.hazards.append(haz)
     me.swing(run, 0.0, blade)
-    res["bullet reflected"] = bul.owner == "player" and bul.src is me and bul.homing == 0 and         bul.vel.x > 0 and abs(bul.vel.y) < 1e-6 and abs(bul.vel.length() - 360) < 1e-6
+    res["bullet reflected"] = bul.owner == "player" and bul.src is me and (bul.homing == 0 and bul.vel.x > 0 and abs(bul.vel.y) < 1e-6
+                                and abs(bul.vel.length() - 360) < 1e-6)
     res["reflect damage 60%"] = abs(bul.dmg - 0.6 * 26 * me.damage_mult()) < 0.01
     res["bullet behind kept"] = behind.owner == "enemy"
-    res["beam and hazard untouched"] = beam.side == "enemy" and haz.side == "enemy" and beam.alive and haz.life == 3.0         and len(run.bullets) == n_b
+    res["beam and hazard untouched"] = (beam.side == "enemy" and haz.side == "enemy" and beam.alive and haz.life == 3.0
+                                       and len(run.bullets) == n_b)
     step(run, 60)
     res["reflected bullet hurts"] = tgt.hp < tgt.max_hp
     res["swing recorded"] = len(run.swings) == 1 and run.swings[0][3:5] == [110, 95.0]
@@ -1296,6 +1300,94 @@ def melee(app):
         me.weapon.cool = 0
         me.weapon.try_fire(me, run, 0.0)
     res["try_fire adds no bullet"] = len(run.bullets) == b0 and me.weapon.mag_left == blade["mag"]
+    run, me = setup()
+    off = foe(run, 60, -110)
+    off.radius = 60
+    me.swing(run, 0.0, blade)
+    res["off-axis big body hit (asin slack)"] = off.hp < off.max_hp
+
+    # the homing lunge stops at walls
+    run, me = setup()
+    wall = pygame.Rect(620, 400, 30, 200)
+    run.room.obstacles, run.room.pits = [wall], []
+    behind_wall = foe(run, 150)
+    behind_wall.radius = 60
+    me.stats["homing"] = 1.0
+    me.swing(run, 0.0, blade)
+    gap = V(me.pos.x - max(wall.left, min(me.pos.x, wall.right)), me.pos.y - max(wall.top, min(me.pos.y, wall.bottom)))
+    res["lunge never ends inside a wall"] = gap.length() >= me.radius - 1e-6 and me.pos.x < wall.left
+
+    def dash_through(run, me, move=(1, 0)):
+        me.dash_charges = 1.0
+        me.update(1 / 60, run, {"pressed": ("dash",), "move": move, "aim": me.pos + V(100, 0)})
+        for _ in range(30):
+            me.update(1 / 60, run, {"move": (0, 0), "aim": me.pos + V(100, 0)})
+
+    run, me = setup()
+    dash_through(run, me)
+    ctrl = me.dash_charges
+    run, me = setup()
+    d1, d2 = foe(run, 80), foe(run, 160)
+    dash_through(run, me)
+    swing_dmg = 26 * me.damage_mult()
+    res["dash hits each foe once for 60%"] = all(abs((e.max_hp - e.hp) - 0.6 * swing_dmg) < 0.01 for e in (d1, d2))
+    res["dash refunds 0.25 per foe"] = abs(me.dash_charges - ctrl - 0.5) < 1e-6
+    run, me = setup()
+    me.stats["dash"] = 2
+    d1 = foe(run, 80)
+    me.dash_charges = 2.0
+    me.update(1 / 60, run, {"pressed": ("dash",), "move": (1, 0), "aim": me.pos + V(100, 0)})
+    for _ in range(30):
+        me.update(1 / 60, run, {"move": (0, 0), "aim": me.pos + V(100, 0)})
+    res["dash refund capped at max"] = me.dash_charges <= 2.0 + 1e-9
+    run, me = setup()
+
+    # Blink Strike
+    run, me = setup()
+    run.room.obstacles, run.room.pits = [pygame.Rect(800, 300, 60, 400)], []
+    mid = foe(run, 100)
+    me.use_special(run, V(1000, 500))
+    res["blink stops before the wall"] = (me.pos.x > 600 + 100 and me.pos.x < 800 - me.radius + 1e-6 and
+                                          abs(me.pos.y - 500) < 1e-6)
+    res["blink hits the foe on the path"] = abs((mid.max_hp - mid.hp) - 90 * me.special_mult()) < 0.01
+    res["blink invulnerable 0.3 s"] = me.inv >= 0.3
+    res["blink cooldown 6 s"] = me.special_cd == 6.0
+    res["blink path in zaps"] = len(run.zaps) == 1 and len(run.zaps[0][0]) >= 2 and run.zaps[0][1] > 0
+    run, me = setup()
+    run.room.obstacles, run.room.pits = [], []
+    me.scrap = 5
+    mid = foe(run, 100)
+    me.use_special(run, V(1500, 500))
+    res["blink max 380 px"] = abs(me.pos.x - 980) < 1e-6 and abs((mid.max_hp - mid.hp) - 90 * me.special_mult() * 1.4) < 0.01
+    run, me = setup()
+    run.room.obstacles, run.room.pits = [], [pygame.Rect(750, 300, 50, 400)]
+    me.use_special(run, V(1500, 500))
+    res["blink stops at a pit"] = me.pos.x < 750 - me.radius + 1e-6
+    run, me = setup()
+    run.room.obstacles, run.room.pits = [], []
+    me.pos = V(ROOM.left + 100, 500)
+    me.use_special(run, V(-3000, 500))
+    res["blink stays in the room"] = me.pos.x >= ROOM.left + me.radius - 1e-6
+    for flag in ("downed", "picker"):
+        run, me = setup()
+        run.room.obstacles, run.room.pits = [], []
+        foe(run, 80)
+        x0 = me.pos.x
+        if flag == "downed":
+            me.downed = True
+        else:
+            me.boon_choice = dict(kind="level", offers=[], left=1, opened=-99.0)
+        me.update(1 / 60, run, {"pressed": ("special",), "fire": True, "aim": V(900, 500)})
+        res[f"{flag}: no blink, no swing"] = me.pos.x == x0 and not run.swings and me.special_cd == 0
+
+    # Scrap Steel
+    run, me = setup()
+    run.give_weapon("pistol", me.pos, me)
+    res["gun becomes scrap"] = (me.scrap == 1 and [w.id for w in me.weapons] == ["blade"] and
+                                any("Scrap Steel" in str(t) for t in (me.item_toast or [])))
+    e = foe(run, 80)
+    me.swing(run, 0.0, blade)
+    res["scrap swing 1.08x"] = abs((e.max_hp - e.hp) - 26 * me.damage_mult() * 1.08) < 0.01
     for k, v in res.items():
         print(f"  {k:38s} {'OK' if v else 'FAIL'}")
     return all(res.values())
