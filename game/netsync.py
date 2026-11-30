@@ -38,7 +38,7 @@ def floor_msg(run):
 def _interactable(it):
     d = {"c": type(it).__name__, "x": int(it.pos.x), "y": int(it.pos.y)}
     for k in ("kind", "ident", "price", "tier", "cost_gold", "cost_key", "cost", "wins", "spin", "anger", "say",
-              "say_t", "flash", "god", "claimed", "charge", "done", "surv", "seq", "vt", "path", "phase", "pt"):
+              "say_t", "flash", "god", "claimed", "charge", "done", "surv", "seq", "vt", "path", "phase", "pt", "free"):
         if hasattr(it, k):
             v = getattr(it, k)
             if isinstance(v, float):

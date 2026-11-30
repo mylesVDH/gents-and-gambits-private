@@ -414,8 +414,8 @@ def quest_defs(app):
     from game.entities import random_item
     res = {}
     fields = ("name", "desc", "fail", "track", "target")
-    tracks = {"elites", "kills", "chests", "gold", "boss_clean", "no_down", "no_buy", "sweep", "speed", "survive"}
-    res["main entries"] = len(Q.MAIN) == 9 and all(
+    tracks = {"elites", "kills", "chests", "boss_clean", "no_down", "sweep", "speed", "survive"}
+    res["main entries"] = len(Q.MAIN) == 7 and all(
         all(f in d for f in fields) and d["track"] in tracks for d in Q.MAIN.values())
     res["greater entries"] = len(Q.GREATER) == 6 and all(
         all(f in d for f in fields) and d["track"] in tracks and d["handicap"] and d["mod"]
@@ -460,6 +460,42 @@ def quest_defs(app):
     run2.damage_enemy(e, 100, src=me2)
     plain = hp - e.hp
     res["trophy +20% vs elite"] = plain > 0 and abs(with_trophy / plain - 1.2) < 0.01
+    # Battle Standard: a room clear gives everyone +15% fire rate for 10 s
+    run3, me3, _e = fresh_fight(app, ("qstandard",))
+    def delay(p):
+        w = p.weapons[p.cur]
+        w.cool, w.reload_t, w.mag_left = 0, 0, 99
+        w.try_fire(p, run3, 0.0)
+        return w.cool
+
+    run3.enemies = []
+    d0 = delay(me3)
+    run3.clear_room()
+    res["standard on"] = abs(me3.standard_t - 10.0) < 0.01 and abs(d0 / delay(me3) - 1.15) < 0.01
+    me3.tick_timers(10.5, run3)
+    res["standard off"] = me3.standard_t == 0 and abs(delay(me3) - d0) < 1e-6
+    # Unbreakable: hit shield on room enter, spent by a hit
+    me3.god = False
+    me3.items["qunbreak"] = 1
+    me3.recalc()
+    me3.hit_shield = 0
+    run3.enter_room(run3.room, None)
+    res["unbreakable shield"] = me3.hit_shield >= 1
+    me3.inv = me3.sick_t = me3.dash_t = 0
+    hp = me3.hp
+    me3.hurt(20, run3)
+    res["unbreakable absorbs"] = me3.hit_shield == 0 and me3.hp == hp
+    # Golden Ledger: exactly one free item in a new shop
+    run4, me4, _e = fresh_fight(app, ("qledger",))
+    room = run4.rooms[(0, 0)]
+    room.kind, room.interactables = "shop", []
+    run4.populate(room)
+    peds = [i for i in room.interactables if getattr(i, "kind", "") == "item"]
+    res["ledger one free"] = sum(1 for i in peds if i.price == 0 and i.free) == 1
+    # Pathfinder's Map: the whole floor is known
+    from game import ui as _ui
+    run5, me5, _e = fresh_fight(app, ("qmap",))
+    res["map reveals floor"] = _ui._known(run5) == set(run5.rooms)
     for k, v in res.items():
         print(f"  {k:22s} {'OK' if v else 'FAIL'}")
     return all(res.values())

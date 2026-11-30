@@ -493,10 +493,14 @@ class Run(World):
                 goods.append(("item", random_item(r2, self), prices[r2]))
             k = len(goods)
             for i, (kind, ident, price) in enumerate(goods):
+                free = False
                 if free_item and kind == "item":
                     price, free_item = 0, False
+                    free = True
                 x = ROOM.centerx + (i - (k - 1) / 2) * 150
-                room.interactables.append(Pedestal(V(x, ROOM.centery + 90), kind, ident, price=price))
+                ped = Pedestal(V(x, ROOM.centery + 90), kind, ident, price=price)
+                ped.free = free
+                room.interactables.append(ped)
         elif room.kind == "shrine":
             room.interactables.append(Shrine(c))
         elif room.kind == "sacrifice":

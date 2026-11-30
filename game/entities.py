@@ -2,7 +2,7 @@
 import math
 import random
 import pygame
-from .settings import ROOM, GOLD, RARITY_COL, WHITE
+from .settings import ROOM, GOLD, GREEN, RARITY_COL, WHITE
 from .util import V, circle_rect_resolve, point_seg_dist, vec_from_angle, angle_to, draw_text, roll
 from . import content as C
 from . import runlog
@@ -592,6 +592,7 @@ class Pedestal(Interactable):
         self.kind = kind  # "item" | "active" | "weapon" | "heal" | "key" | "blank" | "ammo"
         self.ident = ident
         self.price = price
+        self.free = False  # a priced good the Golden Ledger made free: shows FREE
         self.group = group
 
     def name(self):
@@ -677,6 +678,8 @@ class Pedestal(Interactable):
                          (x, cy), assets)
         if self.price:
             draw_text(surf, assets.font(22, True), f"${shown_price(self.price)}", (x, y + 34), GOLD, anchor="midtop")
+        elif self.free:
+            draw_text(surf, assets.font(22, True), "FREE", (x, y + 34), GREEN, anchor="midtop")
 
 
 class Chest(Interactable):

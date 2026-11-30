@@ -148,12 +148,11 @@ class Player:
         self.meta = m
         self.gold = 15 + 10 * m.get("wallet", 0)
         self.keys = 1
-        self.blanks_per_floor = 2 + m.get("blanks", 0) // 2
-        self.blanks = self.blanks_per_floor
         self.essence = 0
         self.defiance = m.get("defiance", 0) // 2
         self.stats = dict(BASE_STATS)
-        self.recalc()
+        self.recalc()  # sets blanks_per_floor
+        self.blanks = self.blanks_per_floor
         self.hp = self.max_hp
         self.shield_hp = self.stats["shield"]
         self.barrier = 0.0

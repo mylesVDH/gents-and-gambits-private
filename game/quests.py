@@ -13,13 +13,10 @@ MAIN = {
                         fail="Fails if anyone is hit in the boss fight", track="boss_clean", target=0),
     "nobody": dict(name="Nobody Left Behind", desc="Finish the next floor with nobody going down",
                    fail="Fails if anyone goes down", track="no_down", target=0),
-    "window": dict(name="Window Shopper", desc="Finish the next floor without buying anything",
-                   fail="Fails if anyone buys in a shop", track="no_buy", target=0),
     "sweep": dict(name="Clean Sweep", desc="Clear every room of the next floor before its last boss dies",
                   fail="Fails if the last boss dies with a room uncleared", track="sweep", target=0),
     "speedrun": dict(name="Speedrunner", desc="Reach each boss room within {0} seconds of the subfloor starting",
                      fail="Fails when the time runs out", track="speed", target=150),
-    "saving": dict(name="Saving Up", desc="Have {0} gold between you at once", fail="", track="gold", target=400),
 }
 
 GREATER = {
