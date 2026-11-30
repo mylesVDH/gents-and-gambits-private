@@ -4,6 +4,16 @@ import pygame
 from .settings import SPRITE_DIR
 
 
+def missing_image(w, h=None):
+    """What shows if an image file is missing: a magenta disc (easy to spot)."""
+    h = h or w
+    surf = pygame.Surface((max(2, int(w)), max(2, int(h))), pygame.SRCALPHA)
+    r = max(1, min(surf.get_width(), surf.get_height()) // 2 - 2)
+    pygame.draw.circle(surf, (200, 60, 200), surf.get_rect().center, r)
+    pygame.draw.circle(surf, (20, 20, 20), surf.get_rect().center, r, 3)
+    return surf
+
+
 class Assets:
     def __init__(self):
         self._raw = {}
@@ -24,15 +34,10 @@ class Assets:
     def raw(self, key):
         if key not in self._raw:
             path = os.path.join(SPRITE_DIR, *key.split("/")) + ".png"
-            from . import standins
             try:
-                if standins.forced() and key.startswith(("Void/", "Celestial/")):
-                    raise FileNotFoundError(key)
                 surf = pygame.image.load(path).convert_alpha()
             except (FileNotFoundError, pygame.error):
                 surf = None
-                if key.startswith(("Void/", "Celestial/")):  # left out of the public build: drawn in code
-                    surf = standins.static(key)
                 if key.startswith("Ballroom/"):  # The Ball Room's enemies are drawn in code
                     from .ballroom_enemies import make_sprite
                     surf = make_sprite(key)

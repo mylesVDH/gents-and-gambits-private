@@ -1873,7 +1873,7 @@ class SettingsScene(MenuScene):
         from .updater import UPDATER, open_page, VERSION, EDITION
         st = self.app.meta.settings
         T.caps(surf, "UPDATES", (r.x, r.y), T.MUTED, 13)
-        T.text(surf, T.body(14), f"Version {VERSION}" + {"source": " (source)", "full": " (full)"}.get(EDITION, ""),
+        T.text(surf, T.body(14), f"Version {VERSION}" + {"source": " (source)"}.get(EDITION, ""),
                (r.right, r.y), T.FAINT, "topright")
         for i, ln in enumerate(T.wrap(T.body(14), UPDATER.status(), r.width)[:2]):
             T.text(surf, T.body(14), ln, (r.x, r.y + 26 + i * 20), T.TEXT_2)
@@ -1885,10 +1885,8 @@ class SettingsScene(MenuScene):
             self.ui.button(surf, b, "RESTART TO UPDATE", lambda: UPDATER.install(self.app), size=19, accent=T.GREEN,
                            color=T.GREEN)
         elif s == "available" and UPDATER.can_install():
-            from .updater import EDITION, PRIVATE_REPO
-            full = UPDATER.source == PRIVATE_REPO and EDITION != "full"
-            self.ui.button(surf, b, "GET THE FULL EDITION" if full else f"UPDATE TO {UPDATER.latest}",
-                           UPDATER.download, size=19, accent=T.GREEN, color=T.GREEN)
+            self.ui.button(surf, b, f"UPDATE TO {UPDATER.latest}", UPDATER.download, size=19, accent=T.GREEN,
+                           color=T.GREEN)
         else:
             self.ui.button(surf, b, "CHECK FOR UPDATES", lambda: UPDATER.check(), size=19,
                            enabled=s != "checking")

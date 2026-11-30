@@ -1,7 +1,7 @@
-"""Co-op across separate processes (like two real computers): a host and clients that can run a different edition.
+"""Co-op across separate processes (like real computers): a host and clients.
 
     python tools/netsplit.py host  <port> <boss> <players> <seconds>
-    python tools/netsplit.py client <port> <seconds> [public]     (public: the client uses the stand-ins)
+    python tools/netsplit.py client <port> <seconds>
 
 Each process prints a line when it ends; a client that crashes prints the traceback and "CLIENT CRASH".
 """
@@ -10,8 +10,6 @@ import sys
 import time
 import traceback
 
-if len(sys.argv) > 2 and sys.argv[1] == "client" and "public" in sys.argv[4:]:
-    os.environ["GG_PUBLIC"] = "1"
 os.environ.setdefault("GG_NO_UPNP", "1")
 os.environ.setdefault("GG_RAISE", "1")  # errors must fail tests
 os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
@@ -87,10 +85,10 @@ def client(port, seconds):
             time.sleep(1 / 200)
     except Exception:
         traceback.print_exc()
-        print("CLIENT CRASH", os.environ.get("GG_PUBLIC", ""))
+        print("CLIENT CRASH")
         return
     from game.settings import ROOM_OUTER
-    print(f"CLIENT ok ({'public' if os.environ.get('GG_PUBLIC') else 'full'}): scene={type(app.scene).__name__} "
+    print(f"CLIENT ok: scene={type(app.scene).__name__} "
           f"max room seen {max_room}")
 
 

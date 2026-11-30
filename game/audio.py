@@ -530,41 +530,23 @@ class Audio:
             if os.path.isdir(d):
                 names += [prefix + os.path.splitext(f)[0] for f in sorted(os.listdir(d))
                           if f.endswith((".ogg", ".wav")) and "Music" not in f and "Intro" not in f]
-        if not names:
-            from .standins import SOUND_NAMES
-            names = [n for n in SOUND_NAMES if n.startswith("cel/")]
         self.preload(names)
 
     def _load(self, name):
-        """Decode one sound into self.sounds (a stand-in when its file is left out)."""
+        """Decode one sound into self.sounds (nothing when its file is missing)."""
         self.sounds[name] = []
         path = os.path.join(ROOT, "assets", "sounds", name.replace("cel/", "celestial/") + ".ogg")
         if not os.path.exists(path) and os.path.exists(path[:-4] + ".wav"):
             path = path[:-4] + ".wav"
-        from . import standins
         try:
-            if standins.forced() and name.startswith(("cel/", "void/")):
-                raise FileNotFoundError(path)
-            if not os.path.exists(path) and name.startswith(("cel/", "void/")):
-                # left out of the public build: a synthesized stand-in named after what it is
-                layers, dur = standins.sound_layers(name)
-                snd = pygame.mixer.Sound(buffer=to_pcm(synth(layers, dur)))
-            else:
-                snd = pygame.mixer.Sound(path)
+            snd = pygame.mixer.Sound(path)
             if name.startswith("cel/"):
                 snd.set_volume(CEL_VOID_VOL)  # The Celestial's sounds sit well below the rest of the mix
             elif name.startswith("void/"):
                 snd.set_volume(CEL_VOID_VOL)  # so do the Void enemies' and events' sounds
             self.sounds[name] = [snd]
         except (pygame.error, FileNotFoundError):
-            if name.startswith(("cel/", "void/")):
-                try:
-                    layers, dur = standins.sound_layers(name)
-                    snd = pygame.mixer.Sound(buffer=to_pcm(synth(layers, dur)))
-                    snd.set_volume(CEL_VOID_VOL)
-                    self.sounds[name] = [snd]
-                except pygame.error:
-                    pass
+            pass
 
     def _play_loaded(self, name, min_gap, pos):
         if not self.sounds.get(name):
@@ -642,9 +624,6 @@ class Audio:
         except pygame.error:
             return
         w = self.wanted_track
-        if w and w not in self.music_ready:  # a left-out song: its composed stand-in
-            from .standins import MUSIC_STANDIN
-            w = MUSIC_STANDIN.get(w, w)
         if w == "silence" and self.current_track != "silence":
             pygame.mixer.music.fadeout(1200)
             self.current_track = "silence"

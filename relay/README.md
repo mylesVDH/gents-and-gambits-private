@@ -44,7 +44,7 @@ exactly as before (same Wi-Fi address, port forwarding, VPN).
 
        RELAY_URL = "wss://<your-relay-address>"
 
-3. Release as usual (`python tools/release.py`, then `--full`). Everyone on the new version gets join codes.
+3. Release as usual (`python tools/release.py`). Everyone on the new version gets join codes.
 
 `GG_RELAY=<url>` overrides the address for one run (testing a new relay without a rebuild).
 

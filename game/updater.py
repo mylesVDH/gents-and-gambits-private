@@ -1,12 +1,12 @@
-"""Updates from the game's GitHub page (github.com/mylesVDH/gents-and-gambits).
+"""Updates from the game's private GitHub repo (github.com/mylesVDH/gents-and-gambits-private).
 
     check()     asks GitHub for the latest release (in the background) and compares its tag (v0.10) with VERSION
     download()  fetches GentsAndGambits.exe from that release next to the running exe (as .new)
     install()   swaps it in (the running exe is renamed to .old, which is allowed on Windows) and restarts
 
-The repo is public, so no login is needed. A GitHub login on the computer (GH_TOKEN / GITHUB_TOKEN, or the GitHub
-CLI's `gh auth token`) is used when there is one (it would also reach a private repo); if GitHub can't be reached
-the game offers to open the download page in the browser.
+The repo is private: the updater uses the read-only key built into the exe (tools/build_exe.py, GG_UPDATE_TOKEN)
+or a GitHub login on the computer (GH_TOKEN / GITHUB_TOKEN, or the GitHub CLI's `gh auth token`); if GitHub can't be
+reached the game offers to open the release page in the browser.
 """
 import json
 import os
@@ -19,8 +19,7 @@ import urllib.request
 from .settings import FROZEN, ROOT
 from .changelog import UPDATES
 
-PUBLIC_REPO = "mylesVDH/gents-and-gambits"
-PRIVATE_REPO = "mylesVDH/gents-and-gambits-private"  # source + every file; the full edition's releases
+PRIVATE_REPO = "mylesVDH/gents-and-gambits-private"  # source + every file; the game's releases
 
 
 def _edition():
@@ -32,8 +31,8 @@ def _edition():
         return {}
 
 
-EDITION = _edition().get("edition", "public" if FROZEN else "source")
-REPO = _edition().get("repo", PUBLIC_REPO)
+EDITION = _edition().get("edition", "full" if FROZEN else "source")
+REPO = PRIVATE_REPO
 PAGE = f"https://github.com/{REPO}/releases/latest"
 API = f"https://api.github.com/repos/{REPO}/releases/latest"
 EXE_NAME = "GentsAndGambits.exe"
@@ -63,12 +62,8 @@ def _page(repo):
 
 
 def _sources(token):
-    """Where to look for updates, best first. The full edition (private repo) whenever this PC can see it, so a public
-    build on a PC with access becomes the full edition; a full build only ever looks there (it must never swap itself
-    for the public build, which has stand-ins instead of the private files); everyone else gets the public page."""
-    if EDITION == "full":
-        return [PRIVATE_REPO]
-    return ([PRIVATE_REPO] if token else []) + [PUBLIC_REPO]
+    """Where to look for updates: the private repo, the only place the game is released."""
+    return [PRIVATE_REPO]
 
 
 def _token():
@@ -156,9 +151,7 @@ class Updater:
             self.notes = data.get("body") or ""
             self.asset_url = next((a.get("url") for a in data.get("assets", [])
                                    if a.get("name", "").lower() == EXE_NAME.lower()), None)
-            # the full edition of the same version counts as an update for a public build (it has the real files)
-            to_full = self.source == PRIVATE_REPO and EDITION != "full" and vtuple(self.latest) >= vtuple(VERSION)
-            self.state = "available" if newer(self.latest) or to_full else "uptodate"
+            self.state = "available" if newer(self.latest) else "uptodate"
             if self.state == "available" and self.auto and self.can_install():
                 self.download()
         except urllib.error.HTTPError as e:
