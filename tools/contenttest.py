@@ -1075,6 +1075,27 @@ def medic(app):
             run.update(1 / 60, {})
             t += 1
         res[f"revive {want}s ({who})"] = abs(t / 60 - want) <= 2 / 60
+    # revive rate = 1 + 0.5*(n-1) + davids
+    def rate(chars, downed_david_near=False):
+        random.seed(3)
+        Session.solo(app)
+        roster = [dict(pid=i, name=f"P{i}", char=c, upgrades={}) for i, c in enumerate(chars)]
+        run = Run(app, roster, 1, {"start_floor": 1}, 0)
+        run.enemies.clear()
+        ps = run.players
+        for q in ps:
+            q.god = False
+            q.pos = V(600, 500)
+        ps[0].downed, ps[0].hp, ps[0].revive_t = True, 0, 0.0
+        if downed_david_near:
+            ps[1].downed, ps[1].hp = True, 0
+        run.update(1 / 60, {})
+        return ps[0].revive_t * 60
+    res["rate: 1 mika"] = abs(rate(["mika", "mika"]) - 1.0) < 1e-6
+    res["rate: 2 non-david = 1.5"] = abs(rate(["mika", "mika", "mika"]) - 1.5) < 1e-6
+    res["rate: david alone = 2"] = abs(rate(["mika", "david"]) - 2.0) < 1e-6
+    res["rate: david + other = 2.5"] = abs(rate(["mika", "david", "mika"]) - 2.5) < 1e-6
+    res["rate: downed david no help"] = abs(rate(["mika", "david", "mika"], True) - 1.0) < 1e-6
     # snapshot allies
     run, a, b = setup()
     from game.entities import Turret, Decoy
