@@ -174,7 +174,7 @@ class Enemy:
             self.shoot(ang - sp / 2 + sp * i / (n - 1), speed, **kw)
 
     def steer(self, desired_vel, dt, rate=8.0):
-        self.vel += (desired_vel - self.vel) * min(1.0, rate * dt)
+        self.vel += (desired_vel * self.run.quests.mod("enemy_speed") - self.vel) * min(1.0, rate * dt)
 
     def keep_range(self, near, far):
         d = self.tpos() - self.pos
@@ -658,6 +658,8 @@ class Boss(Enemy):
         base = max(bd["hp"], BOSS_MIN_HP.get(getattr(run, "floor_idx", 0), 0) * (0.5 if bd.get("partner") or
                                                                                bid == "davidmario" else 1.0))
         self.hp = self.max_hp = base * run.hp_mult() * late * (1 + 0.25 * run.loop) * run.coop_boss_scale() *             BOSS_EASE
+        if bid not in ("celestial", "ali_final"):
+            self.hp = self.max_hp = self.hp * run.quests.mod("boss_hp")
         self.dmg = bd.get("dmg", 14) * run.dmg_mult() * BOSS_EASE
         self.radius = bd["height"] * 0.32
         self.spawn_t = 1.2

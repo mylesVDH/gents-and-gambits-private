@@ -49,3 +49,102 @@ class QuestLog:
         self.run = run
         self.active = []
         self.offers = []
+
+    # ------------------------------------------------------------------ helpers
+    def _def(self, q):
+        return (GREATER if q["kind"] == "greater" else MAIN)[q["id"]]
+
+    def _live(self):
+        return [q for q in self.active if q["state"] == "active"]
+
+    def _target(self, d):
+        run = self.run
+        n = d["target"]
+        if d["track"] in ("elites", "kills"):
+            n *= run.coop()["count"]
+        if n and d["track"] in ("elites", "kills", "chests") and any(p.items.get("qmaster") for p in run.players):
+            n *= 0.75
+        return max(1, round(n)) if n else 0
+
+    def _recalc(self):
+        for p in self.run.players:
+            p.recalc()
+
+    def _done(self, q):
+        q["state"] = "done"
+        self.run.toast("QUEST COMPLETE · claim it at the board", (255, 215, 90))
+        if q["kind"] == "greater":
+            self._recalc()
+
+    def _fail(self, q, why):
+        q["state"], q["why"] = "failed", why
+        self.run.toast(f"QUEST FAILED · {why}", (255, 110, 110))
+        if q["kind"] == "greater":
+            self._recalc()
+
+    # ------------------------------------------------------------------ public
+    def take(self, qid):
+        """Accept an offered quest if its slot is free (2 main, 1 Greater). True when taken."""
+        offer = next((o for o in self.offers if o[0] == qid), None)
+        if offer is None:
+            return False
+        kind = offer[1]
+        if len([q for q in self._live() if q["kind"] == kind]) >= (1 if kind == "greater" else 2):
+            return False
+        d = (GREATER if kind == "greater" else MAIN)[qid]
+        self.offers.remove(offer)
+        self.active.append(dict(id=qid, kind=kind, p=0, n=self._target(d), state="active", why=""))
+        if kind == "greater":
+            self._recalc()
+        return True
+
+    def mod(self, name):
+        """The active Greater quest's handicap on this stat (1.0 when there is none)."""
+        m = 1.0
+        for q in self.active:
+            if q["kind"] == "greater" and q["state"] == "active":
+                m *= GREATER[q["id"]]["mod"].get(name, 1.0)
+        return m
+
+    def event(self, kind, **d):
+        live = self._live()
+        if not live:
+            return
+        run = self.run
+        for q in live:
+            df = self._def(q)
+            tr = df["track"]
+            if kind == "kill":
+                if tr == "kills" or (tr == "elites" and d.get("elite")):
+                    q["p"] += 1
+                    if q["p"] >= q["n"]:
+                        self._done(q)
+            elif kind == "chest" and tr == "chests":
+                q["p"] += 1
+                if q["p"] >= q["n"]:
+                    self._done(q)
+            elif kind == "hit" and tr == "boss_clean":
+                if run.final is not None or any(e.boss and not e.dead for e in run.enemies):
+                    self._fail(q, "someone was hit in the boss fight")
+            elif kind == "down" and tr == "no_down":
+                self._fail(q, "someone went down")
+            elif kind == "boss_kill":
+                if tr == "boss_clean":
+                    self._done(q)
+                elif q["id"] == "ironbosses":
+                    q["p"] += 1
+                    if q["p"] >= 3:
+                        self._done(q)
+            elif kind == "subfloor_end" and tr == "sweep" and not d.get("all_cleared", True):
+                self._fail(q, "a room was left uncleared")
+            elif kind == "boss_room" and tr == "speed" and d.get("sub_time", 0.0) > df["target"]:
+                self._fail(q, "too slow to the boss room")
+
+    def on_board(self):
+        """The next board: what only had to hold until now is done; a Greater still running ran out of time."""
+        for q in self._live():
+            if self._def(q)["track"] in ("no_down", "sweep", "speed", "survive"):
+                self._done(q)
+        for q in self._live():
+            if q["kind"] == "greater":
+                self._fail(q, "not finished in time")

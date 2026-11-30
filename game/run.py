@@ -13,6 +13,7 @@ from .fx import FX
 from .world import World
 from . import content as C
 from . import runlog
+from .quests import QuestLog
 from .runlog import RunLog
 
 EMPTY_INPUT = dict(move=(0, 0), aim=(640, 360), fire=False, pressed=())
@@ -50,6 +51,7 @@ class Run(World):
         self.app = app
         self.meta = app.meta
         self.options = dict(options or {})
+        self.quests = QuestLog(self)
         self.log = RunLog(self)  # damage by source, deaths, time per room -> runlog.jsonl
         self.mode = self.options.get("mode", "normal")  # normal | daily (one seed for everyone today)
         if self.options.get("seed") is not None:
@@ -143,7 +145,7 @@ class Run(World):
 
     def dmg_mult(self):
         return ((1 + (self.coef - 1) * 0.28) * self.floor_def.get("hard_dmg", 1.0) * self.harder("dmg") *
-                self.coop()["dmg"])
+                self.coop()["dmg"] * self.quests.mod("enemy_dmg"))
 
     def coop(self):
         return coop_scaling(len(self.players))
@@ -160,7 +162,7 @@ class Run(World):
     def enemy_bullet_speed(self):
         perma = max((p.boon("fr_perma") for p in self.players), default=0)
         recess = 0.5 if self.time < getattr(self, "recess_until", -1.0) else 1.0
-        return (1 - min(0.5, perma / 100)) * (1 + 0.04 * self.loop) * recess
+        return (1 - min(0.5, perma / 100)) * (1 + 0.04 * self.loop) * recess * self.quests.mod("enemy_speed")
 
     def target_player(self, pos=None):
         alive = self.alive_players()
@@ -200,6 +202,7 @@ class Run(World):
 
     # ================================================================ floors
     def start_floor(self):
+        self.subfloor_started = self.time
         # bigger floors: about 1.6x the rooms they used to have
         n_rooms = max(9, self.floor_def["rooms"]) + self.sub + self.loop + max(0, len(self.players) - 2) // 2
         from .settings import room_size_for, boss_room_size_for, BASE_ROOM
@@ -294,6 +297,7 @@ class Run(World):
         return self.floor_idx * C.SUBFLOORS + self.sub
 
     def next_floor(self):
+        self.quest_event("subfloor_end", all_cleared=all(r.cleared for r in self.rooms.values()))
         if self.is_final_floor() and self.sub >= C.SUBFLOORS - 1:
             if not self.final_beaten and not self.options.get("skip_final"):
                 self.start_final()
@@ -311,6 +315,12 @@ class Run(World):
         self.sound.play("portal")
         self.fade = 0.6
         self.start_floor()
+
+    def quest_event(self, kind, **d):
+        """A quest event (host only; ignored without a quest log)."""
+        q = getattr(self, "quests", None)
+        if q is not None:
+            q.event(kind, **d)
 
     def continue_loop(self):
         self.over = None
@@ -563,6 +573,7 @@ class Run(World):
                            self.coop()["elite"])
         if room.kind == "challenge":
             elite_chance = min(0.8, elite_chance + 0.35)
+        elite_chance = min(0.8, elite_chance * self.quests.mod("elite"))
         n = 0
         cap = cap if cap is not None else 10 + 2 * (len(self.players) - 1)
         alive_of = {}
@@ -604,6 +615,7 @@ class Run(World):
         return order[self.sub % len(order)]
 
     def start_boss(self):
+        self.quest_event("boss_room", sub_time=self.time - getattr(self, "subfloor_started", self.time))
         bid = self.forced_boss or self.stage_boss()
         self.forced_boss = None
         self.last_boss = bid
@@ -947,6 +959,7 @@ class Run(World):
         return True
 
     def on_chest_open(self, pos, p):
+        self.quest_event("chest")
         n = p.items.get("fireworks", 0)
         for i in range(6 * n):
             a = random.uniform(0, math.tau)
@@ -1302,6 +1315,7 @@ class Run(World):
         killer.kills += 1
         self.stats["kills"] += 1
         self.emit("kill", killer, key=e.key, elite=bool(e.elite))
+        self.quest_event("kill", elite=bool(e.elite))
         if not e.boss:
             self.give_xp(self.kill_xp(e))
         self.fx.burst(e.pos, (255, 255, 255), 10, 200)
@@ -1321,6 +1335,7 @@ class Run(World):
                         m.dead = True
                         self.fx.burst(m.pos, (255, 255, 255), 8, 160)
                 bid = e.bid if e.bid != "davidmario" else "mario"
+                self.quest_event("boss_kill", bid=bid)
                 for q in self.players:
                     self.emit("boss_kill", q, bid=bid, hits=q.hits_taken - self.boss_hits_start.get(q.pid, 0))
             for _ in range(8 + self.floor_idx * 3):
@@ -1391,6 +1406,7 @@ class Run(World):
         if self.over:
             return
         self.time += dt
+        self.quest_event("tick", dt=dt)
         self.fade = max(0.0, self.fade - dt)
         timers, self.timers = self.timers, []
         for t in timers:

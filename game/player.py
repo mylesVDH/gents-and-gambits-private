@@ -232,6 +232,9 @@ class Player:
             s["shot_speed"] += b("ch_theory") / 100
         if self.slots.get("attack") == "bw_attack":
             s["pierce"] += 1
+        qs = getattr(self.run, "quests", None)
+        if qs is not None:
+            s["max_hp"] *= qs.mod("max_hp")
         s["armor"] = min(ARMOR_CAP, s["armor"])  # was 0.75, then 0.5
         for k, cap in STAT_CAPS.items():
             s[k] = min(cap, s[k])
@@ -722,6 +725,9 @@ class Player:
         if amount <= 0 or self.dead or self.downed:
             return
         amount *= 1 + self.boon("gr_halo") / 100
+        qs = getattr(run, "quests", None)
+        if qs is not None:
+            amount *= qs.mod("heal")
         before = self.hp
         self.hp = min(self.max_hp, self.hp + amount)
         if not quiet and self.hp - before >= 1:
@@ -773,6 +779,7 @@ class Player:
             self.inv = 0.9
             self.flash = 0.15
             self.hits_taken += 1
+            run.quest_event("hit")
             run.fx.add_shake(7)
             run.sound.play("hurt", pos=self.pos)
             run.flash_screen((255, 40, 40), 0.25, self)
@@ -790,6 +797,7 @@ class Player:
         return True
 
     def on_lethal(self, run):
+        run.quest_event("down")
         floor_key = (run.floor_idx, getattr(run, "loop", 0))
         if self.items.get("timeout") and getattr(self, "timeout_used", None) != floor_key:
             self.timeout_used = floor_key

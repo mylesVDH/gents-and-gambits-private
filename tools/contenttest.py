@@ -501,12 +501,85 @@ def quest_defs(app):
     return all(res.values())
 
 
+def quest_progress(app):
+    """Quests: slots, counting, failing, and the Greater handicaps (applied while active, undone after)."""
+    from game.enemies import Boss
+    res = {}
+    run, me, e = fresh_fight(app)
+    Q = run.quests
+    Q.offers = [["elites", "main"], ["untouchable", "main"], ["exterminator", "main"], ["bloodmoon", "greater"]]
+    res["take two mains"] = Q.take("elites") and Q.take("untouchable")
+    res["third main refused"] = not Q.take("exterminator") and ["exterminator", "main"] in Q.offers
+    el = Q.active[0]
+    res["target solo"] = el["n"] == 12 and ["elites", "main"] not in Q.offers
+    from game.enemies import Enemy
+    def kill(elite):
+        x = Enemy(run, "default", me.pos + V(100, 0), "blazing" if elite else None)
+        x.hp = x.max_hp = 1
+        run.enemies.append(x)
+        run.kill_enemy(x, src=me)
+    kill(False)
+    res["non-elite not counted"] = el["p"] == 0
+    for _ in range(12):
+        kill(True)
+    res["12 elites done"] = el["state"] == "done"
+    ut = Q.active[1]
+    b = Boss(run, "mario", me.pos + V(300, 0))
+    run.enemies.append(b)
+    me.inv = 0
+    me.hurt(1, run)
+    res["hit in boss fight fails"] = ut["state"] == "failed" and bool(ut["why"])
+    base = run.dmg_mult()
+    res["take greater"] = Q.take("bloodmoon") and abs(run.dmg_mult() - base * 1.25) < 1e-9
+    Q.on_board()
+    bm = Q.active[-1]
+    res["bloodmoon done, undone"] = bm["state"] == "done" and abs(run.dmg_mult() - base) < 1e-9
+    # glass bones
+    mx = me.max_hp
+    Q.offers = [["glass", "greater"], ["famine", "greater"], ["nobody", "main"], ["ironbosses", "greater"]]
+    Q.take("glass")
+    res["glass -30% hp"] = me.max_hp == int(mx * 0.7) or abs(me.max_hp - mx * 0.7) <= 1
+    Q.on_board()
+    res["glass restored"] = me.max_hp == mx and me.stats["max_hp"] >= mx
+    Q.take("famine")
+    me.hp = 1
+    me.heal(100, run, quiet=True)
+    res["famine halves heals"] = abs(me.hp - 51) < 1e-6
+    Q.on_board()
+    me.hp = me.max_hp
+    # nobody left behind: a Time-Out save still counts as going down
+    run.give_item("timeout", me, quiet=True)
+    me.god = False
+    me.hp = me.max_hp
+    Q.take("nobody")
+    nb = Q.active[-1]
+    me.inv = 0
+    me.hurt(10 ** 6, run)
+    res["timeout save fails nobody"] = nb["state"] == "failed" and me.hp > 0
+    # iron bosses: +40% HP except the Celestial
+    from game import content as C
+    C.BOSSES.setdefault("celestial", dict(C.BOSSES["mario"]))
+    hp0 = {bid: Boss(run, bid, me.pos).max_hp for bid in ("celestial", "mario")}
+    Q.take("ironbosses")
+    hp1 = {bid: Boss(run, bid, me.pos).max_hp for bid in ("celestial", "mario")}
+    res["ironbosses boss hp"] = abs(hp1["celestial"] - hp0["celestial"]) < 1e-6 and         abs(hp1["mario"] - hp0["mario"] * 1.4) < 1e-6
+    Q.on_board()
+    res["handicap gone after"] = Q.mod("boss_hp") == 1.0
+    # a run without a quest log ignores events
+    run.quests = None
+    run.quest_event("kill", elite=True)
+    res["no log: no-op"] = True
+    for k, v in res.items():
+        print(f"  {k:22s} {'OK' if v else 'FAIL'}")
+    return all(res.values())
+
+
 def main():
     app = A.fresh_app("content")
     good = True
     for name, fn in (("actives", actives), ("synergies", synergies), ("daily", daily),
                      ("new content", new_content), ("levels", levels),
-                     ("item sources", sources), ("picker safety", picker_safe), ("quest defs", quest_defs)):
+                     ("item sources", sources), ("picker safety", picker_safe), ("quest defs", quest_defs), ("quest progress", quest_progress)):
         print(name.upper())
         try:
             r = fn(app)
