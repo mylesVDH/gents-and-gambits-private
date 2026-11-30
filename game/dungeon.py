@@ -240,9 +240,10 @@ class DistanceField:
         return d.normalize() if d.length_squared() > 1e-6 else None
 
 
-def layout_ok(obs, offs=None):
+def layout_ok(obs, offs=None, sides="NSWE"):
     """Every door is reachable from every other and there is no walled-off pocket enemies could spawn in.
-    offs: where the doors sit along their walls (like Room.door_off); None = centred."""
+    offs: where the doors sit along their walls (like Room.door_off); None = centred.
+    sides: the sides that really have a door (a side without one needs no start cell)."""
     step, pad = 20, 22
     cols, rows = ROOM.width // step, ROOM.height // step
 
@@ -262,15 +263,12 @@ def layout_ok(obs, offs=None):
         return g
     grid = free_grid(pad)
     total = sum(map(sum, grid))
-    if offs:
-        def cell(d, n):
-            f = offs.get(d, 0.5)
-            return n // 2 if f == 0.5 else min(n - 1, max(0, int(f * n)))
-        cx_n, cx_s, cy_w, cy_e = cell("N", cols), cell("S", cols), cell("W", rows), cell("E", rows)
-    else:
-        cx_n = cx_s = cols // 2
-        cy_w = cy_e = rows // 2
-    starts = [(cx_n, 2), (cx_s, rows - 3), (2, cy_w), (cols - 3, cy_e)]
+    def cell(d, n):
+        f = (offs or {}).get(d, 0.5)
+        return n // 2 if f == 0.5 else min(n - 1, max(0, int(f * n)))
+    at = {"N": (cell("N", cols), 2), "S": (cell("S", cols), rows - 3), "W": (2, cell("W", rows)),
+          "E": (cols - 3, cell("E", rows))}
+    starts = [at[d] for d in "NSWE" if d in sides] or [at["N"]]
     if not all(grid[cy][cx] for cx, cy in starts):
         return False
     seen = {starts[0]}
@@ -290,13 +288,13 @@ def layout_ok(obs, offs=None):
     return all((x, y) in seen for y in range(m, rows - m) for x in range(m, cols - m) if spawn[y][x])
 
 
-def random_layout(offs=None):
+def random_layout(offs=None, sides="NSWE"):
     for _ in range(12):
         obs = make_obstacles(random.choice(LAYOUTS))
-        if layout_ok(obs, offs):
+        if layout_ok(obs, offs, sides):
             return obs
     obs = make_obstacles(1)
-    return obs if layout_ok(obs, offs) else []
+    return obs if layout_ok(obs, offs, sides) else []
 
 
 # --------------------------------------------------------------- room shapes (walls fill part of the room)
@@ -505,11 +503,12 @@ def _new_shape(shape, dx):
     return [w for w in walls if w.w > 0 and w.h > 0]
 
 
-def roll_door_offs():
-    """A fraction along each wall for every door of a combat room: uniform in [0.25, 0.75], kept so the door's
-    corridor stays at least 40 px inside the room's corners (uses the current ROOM size)."""
+def roll_door_offs(sides="NSWE"):
+    """A fraction along the wall for every door of a combat room (one per side in sides; a side without a door
+    stays centred and is left out): uniform in [0.25, 0.75], kept so the door's corridor stays at least 40 px
+    inside the room's corners (uses the current ROOM size)."""
     offs = {}
-    for d in "NSWE":
+    for d in sides:
         n = ROOM.width if d in "NS" else ROOM.height
         lo = max(0.25, math.ceil((_CW + 40) / n * 100) / 100)
         hi = min(0.75, math.floor((1 - (_CW + 40) / n) * 100) / 100)
@@ -517,42 +516,77 @@ def roll_door_offs():
     return offs
 
 
-def shape_walls(shape, offs=None):
+def shape_walls(shape, offs=None, sides="NSWE"):
     """The walls of a room shape; every door corridor is cut at the door's position (offs like Room.door_off).
-    None when a new shape cannot be built round those doors."""
+    sides: the sides that really have a door. An old shape slides a door that would sit in or behind its walls
+    (offs is updated in place; None = centred doors stay put); None when a shape cannot be built round the doors."""
     L, T, R, B = ROOM.left, ROOM.top, ROOM.right, ROOM.bottom
     cx, cy = ROOM.centerx, ROOM.centery
     dx = {d: _door_c(d, (offs or {}).get(d, 0.5)) for d in "NSWE"}  # N / S: x of the door, W / E: y of the door
     if shape in NEW_SHAPES:
         return _new_shape(shape, dx)
-    walls = _old_shape(shape, dx, offs)
-    if walls and any(w.colliderect(c) for w in walls for c in _corridors(dx)):
-        return None  # a moved door would sit in or behind a wall
+    before = dict(dx)
+    walls = _old_shape(shape, dx, sides if offs is not None else "")
+    if offs is not None:
+        for d in sides:  # a slid door is stored as a fraction again (rounded, so re-read where it ended up)
+            if dx[d] != before[d]:
+                n, start = (ROOM.width, ROOM.left) if d in "NS" else (ROOM.height, ROOM.top)
+                offs[d] = min(0.95, max(0.05, round((dx[d] - start) / n, 2)))
+                dx[d] = _door_c(d, offs[d])
+    if walls and any(w.colliderect(c) for d, c in zip("NSWE", _corridors(dx)) if d in sides for w in walls):
+        return None  # a door still sits in or behind a wall
     return walls
 
 
-def _old_shape(shape, dx, offs):
+_SLIP = 12  # extra room when a door is slid off a wall: the fraction it is stored as is rounded to 0.01
+
+
+def _old_shape(shape, dx, move):
+    """The walls of an old shape. Doors on the sides in move are slid (dx is changed) so they keep clear of them."""
     L, T, R, B = ROOM.left, ROOM.top, ROOM.right, ROOM.bottom
     cx, cy = ROOM.centerx, ROOM.centery
+
+    def fit(d, lo, hi):  # keep door d's position inside [lo, hi] (nothing to do when there is no such room)
+        if d in move and lo <= hi:
+            dx[d] = min(hi, max(lo, dx[d]))
+
+    def away(d, lo, hi):  # keep door d's position out of (lo, hi), on the side it is already on
+        if d in move and lo < dx[d] < hi:
+            dx[d] = lo if dx[d] - lo < hi - dx[d] else hi
+    g = _CW + _SLIP  # a door's corridor, with slack
     if shape == "small":  # a smaller room in the middle
         inner = ROOM.inflate(-random.choice([300, 380, 440]), -random.choice([150, 190]))
+        for d in "NS":
+            fit(d, inner.left + g, inner.right - g)
+        for d in "WE":
+            fit(d, inner.top + g, inner.bottom - g)
         return (_band_h(T, inner.top, dx["N"]) + _band_h(inner.bottom, B, dx["S"])
                 + _band_v(L, inner.left, inner.top, inner.bottom, dx["W"])
                 + _band_v(inner.right, R, inner.top, inner.bottom, dx["E"]))
     if shape == "hall":  # a long, low hall
         half = random.choice([130, 150])
+        for d in "WE":
+            fit(d, cy - half + g, cy + half - g)
         return _band_h(T, cy - half, dx["N"]) + _band_h(cy + half, B, dx["S"])
     if shape == "tall":  # a narrow, tall hall
         half = random.choice([260, 320])
+        for d in "NS":
+            fit(d, cx - half + g, cx + half - g)
         return _band_v(L, cx - half, y=dx["W"]) + _band_v(cx + half, R, y=dx["E"])
     if shape == "plus":  # the corners are walled off
         w, h = int(ROOM.width * 0.3), int(ROOM.height * 0.3)
+        for d in "NS":
+            fit(d, L + w + g, R - w - g)
+        for d in "WE":
+            fit(d, T + h + g, B - h - g)
         return [pygame.Rect(L, T, w, h), pygame.Rect(R - w, T, w, h), pygame.Rect(L, B - h, w, h),
                 pygame.Rect(R - w, B - h, w, h)]
     if shape == "lcorner":  # one corner walled off: an L-shaped room
         w, h = int(ROOM.width * 0.42), int(ROOM.height * 0.37)
         x = L if random.random() < 0.5 else R - w
         y = T if random.random() < 0.5 else B - h
+        away("N" if y == T else "S", x - g, x + w + g)  # the block's two outer sides carry a door each
+        away("W" if x == L else "E", y - g, y + h + g)
         return [pygame.Rect(x, y, w, h)]
     if shape == "pillar":  # a big pillar in the middle
         r = pygame.Rect(0, 0, random.choice([340, 400]), random.choice([180, 220]))
@@ -596,24 +630,29 @@ def random_pits():
 
 def build_room(r, shaped=True, pits=True, offs=None):
     """A combat room's geometry: a shape (walls), furniture and maybe pits - all doors (at offs, like
-    Room.door_off; None = centred) stay connected. False when no shape worked and the plain fallback was used."""
+    Room.door_off; None = centred) stay connected - offs is updated where an old shape slid a door. False when no
+    shape worked and the plain fallback was used."""
+    sides = list(r.doors) or "NSWE"  # only a side with a door needs a corridor and a start cell
     for _ in range(16):
         pool = SHAPES if r.kind == "combat" else SHAPES_BASE
         walls = None
-        for _roll in range(12):  # a new shape that can't be built round these doors is rolled again
+        for _roll in range(12):  # a shape that can't be built round these doors is rolled again
             shape = random.choice(pool) if shaped else "normal"
-            walls = shape_walls(shape, offs)
+            cur = None if offs is None else dict(offs)  # an old shape may slide doors clear of its walls
+            walls = shape_walls(shape, cur, sides)
             if walls is not None:
                 break
         if walls is None:
             continue
-        furn = [o for o in random_layout(offs) if not any(o.inflate(50, 50).colliderect(w) for w in walls)]
+        furn = [o for o in random_layout(cur, sides) if not any(o.inflate(50, 50).colliderect(w) for w in walls)]
         holes = random_pits() if (pits and random.random() < 0.45) else []
         holes = [p for p in holes if not any(p.inflate(40, 40).colliderect(x) for x in walls + furn)]
-        if layout_ok(walls + furn + holes, offs):
+        if layout_ok(walls + furn + holes, cur, sides):
             r.shape, r.walls, r.obstacles, r.pits = shape, walls, walls + furn, holes
+            if offs is not None:
+                offs.update(cur)  # where the doors ended up
             return True
-    r.shape, r.walls, r.obstacles, r.pits = "normal", [], random_layout(offs), []
+    r.shape, r.walls, r.obstacles, r.pits = "normal", [], random_layout(offs, sides), []
     return False
 
 
@@ -623,7 +662,7 @@ def build_combat_room(r, door_offsets=True):
     r.door_off = {}
     if door_offsets:
         for _try in range(3):
-            offs = roll_door_offs()
+            offs = roll_door_offs(list(r.doors) or "NSWE")
             if build_room(r, offs=offs):
                 r.door_off = offs
                 return True

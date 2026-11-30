@@ -253,7 +253,7 @@ class ClientWorld(World):
             if len(row) > 11 and isinstance(row[11], dict):  # where the doors sit (older hosts don't send it)
                 for d, f in row[11].items():  # a bad value from the host can't put a door off its wall
                     try:
-                        if d in "NSWE":
+                        if d in ("N", "S", "W", "E"):
                             r.door_off[d] = min(1, max(0, float(f)))
                     except (TypeError, ValueError):
                         pass

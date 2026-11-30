@@ -42,6 +42,8 @@ def looks_like_text(s):
         return False
     if FMT.match(t):
         return False
+    if re.fullmatch(r"[NSWE]+", t):  # door sides ("NSWE")
+        return False
     if t.endswith("~"):  # shot trail ids ("boomerang~")
         return False
     if t.startswith(("#", "rgba", "http", "%", "SDL_", "pygame")):

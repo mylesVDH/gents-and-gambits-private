@@ -1868,7 +1868,7 @@ def doors(app):
                     n_off += abs(f - 0.5) >= 0.05
             else:
                 centred &= all(D.door_frac(r, d) == 0.5 for d in r.doors)
-            connected &= D.layout_ok(r.obstacles + r.pits, r.door_off)
+            connected &= D.layout_ok(r.obstacles + r.pits, r.door_off, list(r.doors))
     S.set_room_size(None)
     res["40 floors: combat doors in [0.25, 0.75]"] = in_range and n_combat > 0
     res[f"  off-centre doors >= 30% ({n_off}/{n_combat})"] = n_off >= 0.3 * n_combat
@@ -1981,6 +1981,22 @@ def doors(app):
     res["netsync: floor message keeps door_off"] = same
     res["netsync: a row without door_off rebuilds centred"] = legacy
 
+    # 6b. a door-side key off the wire that is only a substring of "NSWE" is not a side ("NS" used to pass)
+    msg = json.loads(json.dumps(floor_msg(run)))
+    msg["rooms"][0][11] = {"NS": 0.9, "N": 0.4}
+    cw.apply_floor(msg)
+    row0 = cw.rooms[(msg["rooms"][0][0], msg["rooms"][0][1])]
+    res["netsync: only N / S / W / E count as door sides"] = "NS" not in row0.door_off and row0.door_off.get("N") == 0.4
+
+    # 6c. Maikel's Blink Strike tail and its lobby line read Chinese in the zh lobby
+    from game import i18n
+    i18n.load("zh")
+    tail = i18n.tr("zip toward the cursor, cutting everything on the way.")
+    line = i18n.tr("Blink Strike · 6s · zip toward the cursor, cutting everything on the way.")
+    i18n.load("en")
+    res["zh lobby: Blink Strike tail and line are translated"] = (
+        any("\u4e00" <= ch <= "\u9fff" for ch in tail) and "zip" not in tail and "zip" not in line and "6" in line)
+
     # 7. ten new room shapes: subrooms, hallways and odd walls that respect the sliding doors
     NEW = ["four", "twin", "chamber", "zigzag", "crossroads", "ring", "diagonal", "ubay", "fingers", "alcoves"]
     res["SHAPES has the ten new ids, each once"] = all(D.SHAPES.count(n) == 1 for n in NEW)
@@ -2018,6 +2034,38 @@ def doors(app):
         other.add(rr.shape)
     S.set_room_size(None)
     res["  other room kinds never get the new shapes"] = not (other & set(NEW))
+
+    # 7a. old shapes keep their share when doors slide: door offsets are clamped to what a shape allows, not rejected
+    def shape_shares(sliding, n=900):
+        cnt = {}
+        ok_all = True
+        for seed in range(n):
+            random.seed(5000 + seed)
+            S.set_room_size(S.room_size_for(1 + seed % 6))
+            rr_ = D.Room(0, 0, "combat")
+            for dd in random.sample("NSWE", random.choice([2, 3, 3, 4, 4])):  # a real room has doors on some sides
+                rr_.doors[dd] = (1, 1)
+            D.build_combat_room(rr_, sliding)
+            cnt[rr_.shape] = cnt.get(rr_.shape, 0) + 1
+            if sliding:
+                ok_all &= D.layout_ok(rr_.obstacles + rr_.pits, rr_.door_off, list(rr_.doors))
+                L, T, R_, B = S.ROOM.left, S.ROOM.top, S.ROOM.right, S.ROOM.bottom
+                c = {dd: D._door_c(dd, D.door_frac(rr_, dd)) for dd in rr_.doors}
+                dd_ = 3 * D._CW // 2
+                cr = {"N": pygame.Rect(c.get("N", 0) - D._CW, T, 2 * D._CW, dd_), "S": pygame.Rect(c.get("S", 0) - D._CW, B - dd_, 2 * D._CW, dd_),
+                      "W": pygame.Rect(L, c.get("W", 0) - D._CW, dd_, 2 * D._CW), "E": pygame.Rect(R_ - dd_, c.get("E", 0) - D._CW, dd_, 2 * D._CW)}
+                ok_all &= not any(w.colliderect(cr[dd]) for w in rr_.walls for dd in rr_.doors)
+        S.set_room_size(None)
+        return cnt, ok_all
+    base_cnt, _ = shape_shares(False)
+    slide_cnt, slide_ok = shape_shares(True)
+    OLD = ["normal", "small", "hall", "tall", "plus", "lcorner", "pillar"]
+    print("  shape share over 900 combat rooms (centred -> sliding):",
+          {k: f"{base_cnt.get(k, 0) / 9:.1f}% -> {slide_cnt.get(k, 0) / 9:.1f}%" for k in OLD + NEW})
+    res["900 rooms: each old shape keeps >= 70% of its centred share"] = all(
+        slide_cnt.get(k, 0) >= 0.7 * base_cnt.get(k, 0) for k in OLD)
+    res["  each new shape still appears with sliding doors"] = all(slide_cnt.get(k, 0) >= 5 for k in NEW)
+    res["  doors, spawn points and corridors hold (only door sides checked)"] = slide_ok
 
     # 7b. enemies never spawn walled off: every point random_room_point can return is reachable from the doors
     stuck = 0
