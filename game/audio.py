@@ -165,6 +165,7 @@ SFX = {
                                                                     delay=0.08)],
 }
 CEL_VOID_VOL = 0.35  # The Celestial's and the Void's sounds (was 0.6, 1.0 before that)
+VOID_VOL = 0.18  # the Void enemies' and events' sounds, quieter still (was 0.35)
 SFX_DUR = {"item": 0.6, "boss": 1.4, "explode": 0.6, "downed": 0.9, "revive": 0.7, "achievement": 0.9,
            "portal": 1.0, "blank": 0.6, "slots": 0.4, "br_organ": 0.9, "br_ding": 0.9, "br_chime": 0.7,
            "br_creak": 0.8, "hurt": 0.3, "kill": 0.25, "door": 0.35, "br_crash": 0.8, "br_trumpet": 0.5,
@@ -543,7 +544,7 @@ class Audio:
             if name.startswith("cel/"):
                 snd.set_volume(CEL_VOID_VOL)  # The Celestial's sounds sit well below the rest of the mix
             elif name.startswith("void/"):
-                snd.set_volume(CEL_VOID_VOL)  # so do the Void enemies' and events' sounds
+                snd.set_volume(VOID_VOL)  # the Void enemies' and events' sounds sit lower still
             self.sounds[name] = [snd]
         except (pygame.error, FileNotFoundError):
             pass
