@@ -426,8 +426,8 @@ class Run(World):
         for e in self.enemies:  # a room enemy that chased the team in is put back home; anything else goes
             if e.boss or not zone.rect.inflate(80, 80).collidepoint(e.pos):
                 continue
-            if e.home is not None:
-                e.pos = self.level.free_point(e.home.rect.inflate(-80, -80), 30)
+            if e.nest is not None:
+                e.pos = self.level.free_point(e.nest.rect.inflate(-80, -80), 30)
                 e.mode, e.vel = "patrol", V()
             else:
                 e.dead = True
@@ -597,7 +597,7 @@ class Run(World):
         for eid, elite, cost in picks:
             pos = lv.free_point(zone.rect.inflate(-80, -80), 34)
             e = Enemy(self, eid, pos, elite)
-            e.home, e.mode, e.woken = zone, "patrol", False
+            e.nest, e.mode, e.woken = zone, "patrol", False
             e.spawn_t, e.active = 0, True
             e.cost = cost
             e.pay = pay
@@ -1716,10 +1716,10 @@ class Run(World):
         prev, runlog.SOURCE = runlog.SOURCE, e  # a death burst is put down to the enemy that burst
         e.on_death(self)
         runlog.SOURCE = prev
-        home = getattr(e, "home", None)
+        home = getattr(e, "nest", None)
         if home is not None:
             self.drop_carried(e)
-            if not home.cleared and not any(o.home is home and not o.dead for o in self.enemies):
+            if not home.cleared and not any(o.nest is home and not o.dead for o in self.enemies):
                 self.zone_cleared(home, V(e.pos))
 
     # =============================================================== update
@@ -1819,7 +1819,7 @@ class Run(World):
         arena = self.arena
         for e in self.enemies:
             if not e.dead:
-                if e.home is not None:  # a room enemy: asleep far from everyone, frozen outside a locked fight
+                if e.nest is not None:  # a room enemy: asleep far from everyone, frozen outside a locked fight
                     if arena is not None and not ROOM.collidepoint(e.pos):
                         continue
                     if not any(e.pos.distance_squared_to(q) < awake2 for q in eyes):

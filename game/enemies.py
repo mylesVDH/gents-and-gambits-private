@@ -142,8 +142,8 @@ class Enemy:
         self.elite_t = 0.0
         self.lock_ang = 0.0
         self.minions = []
-        # the floor map: an enemy placed with its room patrols it until it spots someone (home None: always fighting)
-        self.home = None
+        # the floor map: an enemy placed with its room patrols it until it spots someone (nest None: always fighting)
+        self.nest = None
         self.mode = "alert"     # patrol | alert | return
         self.carry = None       # (kind, ident) of the room's single reward it drops (a weapon, a key, a blank)
         self.drop_share = []    # [(pickup kind, value)]: its share of the room's reward
@@ -174,15 +174,15 @@ class Enemy:
         if self.mode == "return":
             return
         self.mode = "alert"
-        if self.home is None:
+        if self.nest is None:
             return
         for e in run.enemies:
-            if e is not self and not e.dead and e.home is self.home and e.mode == "patrol" and e.woken:
+            if e is not self and not e.dead and e.nest is self.nest and e.mode == "patrol" and e.woken:
                 e.mode = "alert"
 
     def check_leash(self, run):
         """Chased too far from its room: give up and walk home."""
-        h = self.home.rect
+        h = self.nest.rect
         if not h.inflate(2 * self.d.get("leash", LEASH), 2 * self.d.get("leash", LEASH)).collidepoint(self.pos):
             self.mode = "return"
             self.stuck_t = 0.0
@@ -191,15 +191,15 @@ class Enemy:
         """Patrol its room (and watch for players), or walk home after a chase."""
         lv = getattr(run, "level", None)
         if self.mode == "return":
-            if self.home.rect.inflate(-30, -30).collidepoint(self.pos):
+            if self.nest.rect.inflate(-30, -30).collidepoint(self.pos):
                 self.mode = "patrol"
                 self.target = V(self.pos)
                 return
-            d = lv.home_flow(self.home).dir(self.pos) if lv is not None else None
+            d = lv.home_flow(self.nest).dir(self.pos) if lv is not None else None
             if d is None:
                 self.stuck_t += dt
                 if self.stuck_t > 1.0 and lv is not None:  # no way back: it slips home
-                    self.pos = lv.free_point(self.home.rect.inflate(-60, -60), 30)
+                    self.pos = lv.free_point(self.nest.rect.inflate(-60, -60), 30)
                     self.mode = "patrol"
                 self.vel *= 0.8
                 return
@@ -216,11 +216,11 @@ class Enemy:
             self.vel *= 0.8
             return
         to = self.target - self.pos
-        if to.length() < 24 or self.stuck_t > 1.5 or not self.home.rect.collidepoint(self.target):
+        if to.length() < 24 or self.stuck_t > 1.5 or not self.nest.rect.collidepoint(self.target):
             self.stuck_t = 0.0
             self.patrol_pause = random.uniform(0.5, 2.0)
             if lv is not None:
-                self.target = lv.free_point(self.home.rect.inflate(-80, -80), max(20, int(self.radius)))
+                self.target = lv.free_point(self.nest.rect.inflate(-80, -80), max(20, int(self.radius)))
             self.vel = V()
             return
         last = getattr(self, "_last_pos", None)
@@ -323,11 +323,11 @@ class Enemy:
             tempo = run.coop_tempo() if hasattr(run, "coop_tempo") and self.key not in TEMPO_EXEMPT else 1.0
             if self.elite == "swift":
                 tempo *= 1.3
-            if self.mode == "alert" or self.home is None:
+            if self.mode == "alert" or self.nest is None:
                 self.think(dt * slow * tempo, run)
                 self.elite_update(dt, run)
                 self.route_around(run)
-                if self.home is not None:
+                if self.nest is not None:
                     self.check_leash(run)
             else:
                 self.calm_move(dt * slow, run)
@@ -369,7 +369,7 @@ class Enemy:
 
     def area(self, run):
         """Where this enemy is allowed to pick spots: the locked arena, else its home room."""
-        home = getattr(self, "home", None)
+        home = getattr(self, "nest", None)
         if getattr(run, "arena", None) is None and home is not None:
             return home.rect
         return ROOM

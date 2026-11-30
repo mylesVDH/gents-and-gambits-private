@@ -282,7 +282,7 @@ IDLE = {0: dict(move=(0, 0), aim=(0, 0), fire=False, pressed=())}
 
 
 def _zone_enemies(run, z):
-    return [e for e in run.enemies if not e.dead and getattr(e, "home", None) is z]
+    return [e for e in run.enemies if not e.dead and getattr(e, "nest", None) is z]
 
 
 def _spot_near(lv, center, lo, hi, cond=lambda p: True):
@@ -438,7 +438,7 @@ def carry_drops_on_floor():
     from game.entities import Pedestal
     run = new_run()
     lv = run.level
-    e = next(e for e in run.enemies if getattr(e, "home", None) is not None)
+    e = next(e for e in run.enemies if getattr(e, "nest", None) is not None)
     tx, ty = int(e.pos.x) // T.TILE, int(e.pos.y) // T.TILE
     lv.set(tx, ty, T.PIT)
     e.carry = ("weapon", "shotgun")
