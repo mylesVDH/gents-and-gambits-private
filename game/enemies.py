@@ -947,8 +947,8 @@ class Boss(Enemy):
     def atk_frost_rings(self, run):
         """Maikel-Blaas: alternating fast/slow rings of chilling bullets."""
         self.vel = V()
-        for i in range(self.n(6)):
-            n = self.n(16)
+        for i in range(self.n(7)):
+            n = self.n(18)
             for k in range(n):
                 b = self.shoot(math.tau * k / n + i * 0.2, 150 if i % 2 else 250, size=9, color=(120, 200, 255))
                 b.chill = 1
@@ -966,7 +966,7 @@ class Boss(Enemy):
                                   telegraph=1.0, rot=rot, follow=self, color=(120, 200, 255)))
         yield 1.4
         for _ in range(4):
-            self.fan(5, 40, 260, color=(120, 200, 255))
+            self.fan(6, 40, 280, color=(120, 200, 255))
             yield 0.45
 
     def atk_cards(self, run):

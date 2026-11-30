@@ -505,15 +505,15 @@ BOSSES = {
                        attacks=["shell_kick", "pipe_warp", "ground_pound"], move="hop", item="mustache", speed=120),
     "ginkel": dict(name="David van Ginkel", sprite="DPack1/David van Ginkel", hp=1700, height=140,
                    attacks=["clone_army", "spiral_arms", "swap_dash", "david_wall"], move="orbit", subtitle="the twin master", item="essheart", speed=120),
-    "shalileh": dict(name="Ali Shalileh", sprite="Everyoen/Ali Shalileh", hp=1600, height=150,
-                     attacks=["briefcase", "stock_crash", "contract", "tie_whip"], move="kite", subtitle="the businessman", item="suit", speed=100),
+    "shalileh": dict(name="Ali Shalileh", sprite="Everyoen/Ali Shalileh", hp=1950, height=150,
+                     attacks=["briefcase", "stock_crash", "contract", "tie_whip"], move="kite", subtitle="the businessman", item="suit", speed=110),
     "maikel": dict(name="Maikel J. Braas", sprite="Everyoen/Maikel J. Braas", hp=2300, height=135,
                    attacks=["chalk_board", "pop_quiz", "chalk_spray", "summon_students"], move="stalk", subtitle="the lecturer", item="bluepaint", speed=100,
                    phase2=dict(name="Maikel-Blaas", sprite="Random shit/Maikel-Blaas",
                                attacks=["frost_rings", "cross_lasers", "pop_quiz", "chalk_board"])),
-    "blaas": dict(name="Maikel-Blaas", sprite="Random shit/Maikel-Blaas", hp=1650, height=135,
+    "blaas": dict(name="Maikel-Blaas", sprite="Random shit/Maikel-Blaas", hp=2000, height=135,
                   attacks=["frost_rings", "cross_lasers", "icicle_rain", "freeze_field"], move="drift", subtitle="cold as ice",
-                  item="bluepaint", speed=105),
+                  item="bluepaint", speed=115),
     "arnoud": dict(name="Arnoud van Breukelen", sprite="Everyoen/Arnoud van Breukelen", hp=2500, height=150,
                    attacks=["board_meeting", "memo_storm", "executive_order", "hire"], move="hover", subtitle="the director", item="goldtooth",
                    speed=95),
@@ -601,6 +601,7 @@ DIFF_LABELS = [(1.0, "CHILL", (120, 220, 140)), (1.6, "WARM", (190, 220, 100)), 
 XP_BASE, XP_GROWTH = 55, 1.22
 XP_GAIN = 1.1  # every XP gain (kills, bosses, pickups) x this
 XP_SOLO = 1.25  # ... and x this more when playing alone
+GOLD_GAIN = 0.7  # every coin picked up is worth this much (gold came too easily); fractions carry over
 GUN_ONLY_ITEMS = ("clip",)  # useless to a blade-only player: left out of their level-up offers
 LEVEL_CHOICES = 3
 XP_ELITE, XP_MINION = 2.5, 0.25

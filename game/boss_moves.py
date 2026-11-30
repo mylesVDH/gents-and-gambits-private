@@ -438,25 +438,25 @@ def david_wall(self, run):
 
 # ======================================================================= ALI SHALILEH (floor 2) - the businessman
 def briefcase(self, run):
-    for i in range(self.n(3)):
+    for i in range(self.n(4)):
         p = random.choice(targets(run))
         self.lob_at(p.pos + p.vel * 0.7, 1.0, 14, split=10, color=(70, 160, 80))
         yield 0.4
 
 
 def stock_crash(self, run):
-    for w in range(2):
-        xs = random.sample(range(ROOM.left + 40, ROOM.right - 40, 60), 6)
+    for w in range(3):
+        xs = random.sample(range(ROOM.left + 40, ROOM.right - 40, 60), 7)
         for p in targets(run)[:2]:
             xs.append(int(p.pos.x))
         for x in xs:
             beam(run, (x, ROOM.top), math.pi / 2, ROOM.h, 34, self.dmg, 0.3, 0.85, (90, 220, 110))
         run.sound.play("zap", pos=self.pos)
-        yield 1.4
+        yield 1.2
 
 
 def contract(self, run):
-    for _ in range(2):
+    for _ in range(3):
         a = self.aim()
         for d in (-0.18, 0.0, 0.18):
             beam(run, self.pos, a + d, 1400, 20, self.dmg, 0.35, 0.8, (230, 230, 240), follow=self)

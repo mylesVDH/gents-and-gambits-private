@@ -219,7 +219,7 @@ def new_content(app):
     g0 = me.gold
     pk = run.make_pickup(me.pos, "coin", 5)
     run.collect(pk, me)
-    res["md_lucky"] = me.gold - g0 == 10
+    res["md_lucky"] = me.gold - g0 == int(10 * C.GOLD_GAIN)  # a doubled coin of 5, x GOLD_GAIN
     # Second Wind: one extra life at exactly the HP on its card (it used to add 40% on top)
     run, me, e = fresh_fight(app)
     run.apply_boon(me, "gr_defy", 0)

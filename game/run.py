@@ -975,7 +975,9 @@ class Run(World):
         if k == "coin":
             lucky = any(random.random() < q.boon("md_lucky") / 100 for q in self.players)
             for q in self.players:  # gold is shared: everyone gets the coin (RoR2 style)
-                gain = max(1, int(round(pk.value * q.stats["gold"] * (2 if lucky else 1))))
+                q.gold_frac = getattr(q, "gold_frac", 0.0) + pk.value * q.stats["gold"] * (2 if lucky else 1) * C.GOLD_GAIN
+                gain = int(q.gold_frac)
+                q.gold_frac -= gain
                 q.gold += gain
             self.stats["gold_earned"] += pk.value
             self.sound.play("coin", 0.04, pk.pos)
