@@ -4,7 +4,7 @@ import random
 import pygame
 from .settings import ROOM
 from .util import V, vec_from_angle, angle_to, keep_in_room, circle_rect_resolve, draw_text
-from .entities import Bullet, Hazard, Beam, Turret, Decoy
+from .entities import Bullet, Hazard, Beam, Turret, Decoy, MedStation
 from . import content as C
 from . import runlog
 
@@ -560,6 +560,9 @@ class Player:
         elif sp == "turret":
             run.allies.append(Turret(self.pos + vec_from_angle(self.aim, 40), 9.0, 11 * m, src=self))
             run.sound.play("reload", pos=self.pos)
+        elif sp == "medstation":
+            run.allies.append(MedStation(self.pos + vec_from_angle(self.aim, 40), src=self))
+            run.sound.play("pickup", pos=self.pos)
         elif sp == "beam":
             run.beams.append(Beam(self.pos, self.aim, 1500, 30, 110 * m, 0.25, "player", telegraph=0.0,
                                   color=(255, 255, 200), src=self))

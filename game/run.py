@@ -1576,7 +1576,8 @@ class Run(World):
                 continue
             helpers = [q for q in self.alive_players() if q.pos.distance_to(p.pos) < 80]
             if helpers:
-                p.revive_t += dt * (1 + 0.5 * (len(helpers) - 1))
+                weight = sum(2 if q.char["id"] == "david" else 1 for q in helpers)  # the Medic revives twice as fast
+                p.revive_t += dt * weight * (1 + 0.5 * (len(helpers) - 1))
                 if p.revive_t >= REVIVE_TIME:
                     p.downed = False
                     p.revive_t = 0

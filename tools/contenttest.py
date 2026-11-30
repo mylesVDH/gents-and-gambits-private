@@ -1039,6 +1039,49 @@ def medic(app):
     run, a, b = setup()
     shoot(run, a, 1, gun=1)
     res["field pistol hurts"] = run.bullets and run.bullets[0].owner == "player" and run.bullets[0].dmg > 0
+    # Med Station
+    run, a, b = setup()
+    res["special def"] = C.SPECIALS["medstation"] == dict(name="Med Station", cd=14.0)
+    a.use_special(run, a.pos + V(100, 0))
+    from game.entities import MedStation
+    ms = [x for x in run.allies if isinstance(x, MedStation)]
+    res["station dropped"] = len(ms) == 1 and not ms[0].decoy and ms[0].life == 8.0
+    if ms:
+        b.pos = ms[0].pos + V(100, 0)
+        a.hp = a.max_hp * 0.5
+        b.hp = b.max_hp * 0.5
+        h_b, h_a = b.hp, a.hp
+        for _ in range(int(8.5 * 60)):
+            run.update(1 / 60, {})
+        res["inside healed 16 pulses"] = abs((b.hp - h_b) / b.max_hp - 0.32) < 0.011 and a.hp > h_a
+        res["station gone after 8 s"] = not any(isinstance(x, MedStation) for x in run.allies)
+        run, a, b = setup()
+        a.use_special(run, a.pos)
+        ms = [x for x in run.allies if isinstance(x, MedStation)][0]
+        b.pos = ms.pos + V(400, 0)
+        b.hp = b.max_hp * 0.5
+        h_b = b.hp
+        for _ in range(240):
+            run.update(1 / 60, {})
+        res["outside gets nothing"] = b.hp == h_b
+    # revive speed
+    for who, want in (("a", 1.25), ("b", 2.5)):
+        run, a, b = setup()
+        helper, down = (a, b) if who == "a" else (b, a)
+        down.downed, down.hp, down.revive_t = True, 0, 0.0
+        helper.pos = down.pos + V(30, 0)
+        t = 0
+        while down.downed and t < 400:
+            run.update(1 / 60, {})
+            t += 1
+        res[f"revive {want}s ({who})"] = abs(t / 60 - want) <= 2 / 60
+    # snapshot allies
+    run, a, b = setup()
+    from game.entities import Turret, Decoy
+    run.allies = [Turret(V(1, 2), 5.0, 1), Decoy(V(3, 4), 1, "x"), MedStation(V(5, 6))]
+    from game import netsync
+    snap = netsync.common_snapshot(run, [])
+    res["allies snapshot types"] = snap is not None and [x[0] for x in snap["al"]] == [0, 1, 2]
     for k, v in res.items():
         print(f"  {k:38s} {'OK' if v else 'FAIL'}")
     return all(res.values())

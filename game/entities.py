@@ -504,6 +504,48 @@ class Turret:
         pygame.draw.arc(surf, (255, 255, 255), (x - 20, y - 20, 40, 40), 0, math.tau * max(0, self.life) / 9.0, 2)
 
 
+class MedStation:
+    """David's Med Station: pulses a little healing to everyone standing in its ring."""
+    decoy = False
+    radius = 170
+    heal_frac = 0.02
+    every = 0.5
+    cool = 0.0
+
+    def __init__(self, pos, life=8.0, radius=170, heal_frac=0.02, every=0.5, src=None):
+        self.src = src
+        self.pos = V(pos)
+        self.life = life
+        self.radius = radius
+        self.heal_frac = heal_frac
+        self.every = every
+        self.cool = 0.0
+        self.alive = True
+
+    def update(self, dt, run):
+        self.life -= dt
+        if self.life <= 0:
+            self.alive = False
+            run.fx.burst(self.pos, (120, 255, 150), 12, 160)
+            return
+        self.cool -= dt
+        if self.cool <= 0:
+            self.cool += self.every
+            for p in run.alive_players():
+                if p.pos.distance_to(self.pos) <= self.radius:
+                    p.heal(p.max_hp * self.heal_frac, run, quiet=True)
+            run.fx.ring(self.pos, self.radius, (120, 255, 150), 0.3)
+
+    def draw(self, surf, off, assets):
+        x, y = int(self.pos.x + off[0]), int(self.pos.y + off[1])
+        pygame.draw.circle(surf, (120, 255, 150), (x, y), int(self.radius), 2)
+        pygame.draw.circle(surf, (30, 60, 40), (x, y), 16)
+        pygame.draw.circle(surf, (120, 255, 150), (x, y), 16, 3)
+        pygame.draw.rect(surf, (120, 255, 150), (x - 3, y - 10, 6, 20))
+        pygame.draw.rect(surf, (120, 255, 150), (x - 10, y - 3, 20, 6))
+        pygame.draw.arc(surf, (255, 255, 255), (x - 20, y - 20, 40, 40), 0, math.tau * max(0, self.life) / 8.0, 2)
+
+
 class Decoy:
     decoy = True
 
