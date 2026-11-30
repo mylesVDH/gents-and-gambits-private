@@ -367,6 +367,8 @@ ROOM_LABEL = {"start": "START", "combat": "FIGHT", "boss": "BOSS", "treasure": "
 
 def _known(run):
     known = set()
+    if any(p.items.get("qmap") for p in run.players):  # Pathfinder's Map: the whole floor, boss room included
+        return set(run.rooms)
     for c, r in run.rooms.items():
         if r.visited:
             known.add(c)

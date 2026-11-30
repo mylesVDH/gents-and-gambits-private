@@ -409,12 +409,68 @@ def picker_safe(app):
     return all(res.values())
 
 
+def quest_defs(app):
+    from game import quests as Q
+    from game.entities import random_item
+    res = {}
+    fields = ("name", "desc", "fail", "track", "target")
+    tracks = {"elites", "kills", "chests", "gold", "boss_clean", "no_down", "no_buy", "sweep", "speed", "survive"}
+    res["main entries"] = len(Q.MAIN) == 9 and all(
+        all(f in d for f in fields) and d["track"] in tracks for d in Q.MAIN.values())
+    res["greater entries"] = len(Q.GREATER) == 6 and all(
+        all(f in d for f in fields) and d["track"] in tracks and d["handicap"] and d["mod"]
+        for d in Q.GREATER.values())
+    res["quest items defined"] = all(i in C.ITEMS and C.ITEMS[i]["rarity"] == "quest" for i in Q.QUEST_ITEMS)
+    res["not in pools"] = not any(i in pool for pool in C.ITEM_POOLS.values() for i in Q.QUEST_ITEMS)
+    run, sc = new_run(app, {"start_floor": 1, "god": True})
+    me = run.player
+    qi = set(Q.QUEST_ITEMS)
+    drawn = {random_item(r, run) for r in ("common", "uncommon", "legendary") for _ in range(2000)}
+    res["random_item clean"] = not (drawn & qi)
+    seen = set()
+    for _ in range(300):
+        run.open_level_choice(me)
+        seen |= {o[0] for o in me.boon_choice["offers"]}
+        me.boon_choice = None
+    res["level picks clean"] = not (seen & qi)
+    shop = set()
+    for _ in range(50):
+        room = run.rooms[(0, 0)]
+        room.kind, room.interactables = "shop", []
+        run.populate(room)
+        shop |= {getattr(it, "ident", None) for it in room.interactables}
+    res["shop clean"] = not (shop & qi)
+    res["no raw +40% dmg"] = all(C.ITEMS[i].get("stats", {}).get("dmg", 0) < 0.4 for i in qi)
+    res["quest giver art"] = run.assets.get("NPC/Quest Giver", 120).get_height() > 100
+    log = Q.QuestLog(run)
+    res["QuestLog skeleton"] = log.active == [] and log.offers == []
+    # item effects
+    run2, me2, e = fresh_fight(app, ("qmedal", "qovertime", "qboots", "qtrophy"))
+    res["medal blank"] = me2.blanks_per_floor == 2 + me2.meta.get("blanks", 0) // 2 + 1
+    res["overtime dash"] = me2.stats["dash"] >= 2
+    me2.chill_t = 2.0
+    me2.update(1 / 60, run2, {})
+    res["boots no chill"] = me2.chill_t == 0
+    e.elite, e.resist = "swift", 0
+    hp = e.hp
+    run2.damage_enemy(e, 100, src=me2)
+    with_trophy = hp - e.hp
+    e.hp = hp
+    me2.items.pop("qtrophy")
+    run2.damage_enemy(e, 100, src=me2)
+    plain = hp - e.hp
+    res["trophy +20% vs elite"] = plain > 0 and abs(with_trophy / plain - 1.2) < 0.01
+    for k, v in res.items():
+        print(f"  {k:22s} {'OK' if v else 'FAIL'}")
+    return all(res.values())
+
+
 def main():
     app = A.fresh_app("content")
     good = True
     for name, fn in (("actives", actives), ("synergies", synergies), ("daily", daily),
                      ("new content", new_content), ("levels", levels),
-                     ("item sources", sources), ("picker safety", picker_safe)):
+                     ("item sources", sources), ("picker safety", picker_safe), ("quest defs", quest_defs)):
         print(name.upper())
         try:
             r = fn(app)

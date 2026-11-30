@@ -82,7 +82,8 @@ class Weapon:
             return False
         d = self.d
         rate = p.stats["firerate"] * (2.0 if p.overclock_t > 0 else 1.0) * (1 + 0.07 * p.caffeine_stacks) * \
-            (1.5 if getattr(p, "espresso_t", 0) > 0 else 1.0) * p.metronome_mult()
+            (1.5 if getattr(p, "espresso_t", 0) > 0 else 1.0) * p.metronome_mult() * \
+            (1.15 if getattr(p, "standard_t", 0) > 0 else 1.0)
         self.cool = d["delay"] / rate
         if not p.free_ammo_t > 0:
             self.mag_left -= 1
@@ -165,6 +166,7 @@ class Player:
         self.special_cd = 0.0
         self.overclock_t = 0.0
         self.espresso_t = 0.0  # Double Espresso: faster shots and feet
+        self.standard_t = 0.0  # Battle Standard: +15% fire rate after a room is cleared
         self.synergies = []
         self.sick_t = 0.0
         self.bubble_t = 0.0
@@ -196,6 +198,7 @@ class Player:
     # ------------------------------------------------------------------ stats
     def recalc(self):
         s = dict(BASE_STATS)
+        self.blanks_per_floor = 2 + self.meta.get("blanks", 0) // 2 + (1 if self.items.get("qmedal") else 0)
         for k, v in self.char.get("stats", {}).items():
             s[k] += v
         m = self.meta
@@ -328,7 +331,7 @@ class Player:
         self.inv = max(0.0, self.inv - dt)
         self.flash -= dt
         self.since_hit += dt
-        for attr in ("overclock_t", "sick_t", "bubble_t", "free_ammo_t", "chill_t", "espresso_t"):
+        for attr in ("overclock_t", "sick_t", "bubble_t", "free_ammo_t", "chill_t", "espresso_t", "standard_t"):
             setattr(self, attr, max(0.0, getattr(self, attr) - dt))
         self.special_cd = max(0.0, self.special_cd - dt)
         self.active_cd = max(0.0, self.active_cd - dt)
@@ -353,13 +356,15 @@ class Player:
             self.vel = V()
             self.chill_t = 0.0
             return
+        if self.items.get("qboots"):  # Veteran's Boots: can't be chilled
+            self.chill_t = 0.0
         if self.caffeine_t > 0:
             self.caffeine_t -= dt
             if self.caffeine_t <= 0:
                 self.caffeine_stacks = 0
         maxd = self.stats["dash"]
         if self.dash_charges < maxd:
-            self.dash_charges = min(maxd, self.dash_charges + dt / 0.75)
+            self.dash_charges = min(maxd, self.dash_charges + dt / 0.75 * (1.2 if self.items.get("qovertime") else 1.0))
 
         if self.stats["regen"] > 0:
             self.heal(self.stats["regen"] * dt, run, quiet=True)

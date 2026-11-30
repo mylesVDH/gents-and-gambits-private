@@ -436,6 +436,8 @@ class Run(World):
         for p in self.players:
             if p.items.get("umbrella"):  # the Umbrella opens again in every room
                 p.umbrella = 2 if p.has_syn("rainy_day") else 1
+            if p.items.get("qunbreak"):  # Unbreakable: a hit shield again in every room
+                p.hit_shield = max(p.hit_shield, 1)
             if first and p.items.get("thermos") and p.alive:
                 p.heal((6 if p.has_syn("packed_lunch") else 3) * p.stacks["thermos"], self)
         if came_from is not None:
@@ -480,6 +482,7 @@ class Run(World):
             k = 1 + 0.4 * self.floor_idx
             prices = {"common": int(65 * k), "uncommon": int(130 * k), "legendary": int(260 * k)}
             goods.append(("item", random_item(rar, self), prices[rar]))  # one item for sale (was two)
+            free_item = any(p.items.get("qledger") for p in self.players)  # Golden Ledger: the first item is free
             goods.append(("heal", None, 40))
             goods.append(random.choice([("key", None, 35), ("blank", None, 35)]))
             goods.append(random.choice([("weapon", C.roll_found_weapon(), 85),
@@ -490,6 +493,8 @@ class Run(World):
                 goods.append(("item", random_item(r2, self), prices[r2]))
             k = len(goods)
             for i, (kind, ident, price) in enumerate(goods):
+                if free_item and kind == "item":
+                    price, free_item = 0, False
                 x = ROOM.centerx + (i - (k - 1) / 2) * 150
                 room.interactables.append(Pedestal(V(x, ROOM.centery + 90), kind, ident, price=price))
         elif room.kind == "shrine":
@@ -688,6 +693,9 @@ class Run(World):
         c = self.free_spot(V(ROOM.center))  # rewards never land inside a wall
         for p in self.players:
             p.essence += 1
+            if p.items.get("qstandard"):  # Battle Standard: the whole team fires faster for a while
+                for q in self.players:
+                    q.standard_t = 10.0
             if p.alive:
                 if p.boon("gr_mercy"):
                     p.heal(p.max_hp * p.boon("gr_mercy") / 100, self)
@@ -1112,6 +1120,8 @@ class Run(World):
             e.last_src = p
             if p.items.get("ruler") and e.hp >= e.max_hp * 0.9:
                 dmg *= 1 + 0.3 * p.stacks["ruler"] * (0.5 if e.boss else 1.0)
+            if p.items.get("qtrophy") and (e.boss or e.elite):  # Hunter's Trophy
+                dmg *= 1.2
             if e.chill_t > 0 and p.slots["attack"] == "fr_attack":
                 dmg *= 1 + p.boon("fr_attack") / 100
             if e.chill_t > 0 and p.has_syn("deep_freeze"):

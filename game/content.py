@@ -206,6 +206,25 @@ ITEMS = {
                     stats=dict(dash=1), icon="Celestial/Portrait"),
     "deck": dict(name="Dealer's Deck", rarity="boss", desc="+10% crit. Crits chain to a nearby foe",
                  stats=dict(crit=0.10)),
+    # quest upgrades: only from Greater quests (game/quests.py), never in a draw, shop or chest
+    "qshirt": dict(name="Quest Giver's Shirt", rarity="quest", desc="+12% damage, +12% fire rate, +20 max HP",
+                   stats=dict(dmg=0.12, firerate=0.12, max_hp=20)),
+    "qstandard": dict(name="Battle Standard", rarity="quest",
+                      desc="After a room is cleared, everyone gets +15% fire rate for 10 s"),
+    "qbarrels": dict(name="Twin Barrels", rarity="quest", desc="+1 projectile", stats=dict(proj=1)),
+    "qunbreak": dict(name="Unbreakable", rarity="quest", desc="Take 15% less damage, +1 hit shield each room",
+                     stats=dict(armor=0.15)),
+    "qledger": dict(name="Golden Ledger", rarity="quest", desc="One item in each shop is free"),
+    "qmaster": dict(name="Quest Master", rarity="quest", desc="Later quests need 25% less and pay 25% more"),
+    "qtrophy": dict(name="Hunter's Trophy", rarity="quest", desc="+20% damage to elites and bosses"),
+    "qmedal": dict(name="Medal of Valor", rarity="quest", desc="+1 blank per floor, +20 max HP",
+                   stats=dict(max_hp=20)),
+    "qboots": dict(name="Veteran's Boots", rarity="quest", desc="+12% speed, can't be chilled",
+                   stats=dict(speed=0.12)),
+    "qovertime": dict(name="Overtime", rarity="quest", desc="+1 dash, dashes recharge 20% faster",
+                      stats=dict(dash=1)),
+    "qmap": dict(name="Pathfinder's Map", rarity="quest", desc="Each new floor's map is revealed, +10% speed",
+                 stats=dict(speed=0.10)),
 }
 
 ACTIVES = {
