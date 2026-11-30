@@ -1014,7 +1014,7 @@ class Boss(Enemy):
             self.sprite = p2["sprite"]
             self.attacks = list(p2["attacks"])
             # its weak stage follows the new attack list (a phase-2 entry may name its own trigger)
-            w = p2.get("weak") or self.bd.get("weak") or {}
+            w = self.own_weak()
             self.weak_trigger = w.get("trigger") if w.get("trigger") in self.attacks else None
             self.since_weak = 0
         if ph == 2:
@@ -1060,6 +1060,22 @@ class Boss(Enemy):
     def v(self, base):
         """A count that does not grow with the phase (a ring's spokes, a spiral's arms): just BOSS_VOLUME."""
         return int(base * self.BOSS_VOLUME + 0.5)
+
+    def n_moves(self, base):
+        """How many times it does something itself (Bulldoze's charges): the phase's curve, no BOSS_VOLUME."""
+        curve = self.PHASE_COUNTS.get(getattr(self, "bid", ""))
+        return int(base * (curve[min(len(curve), self.phase) - 1] if curve else 1 + 0.35 * (self.phase - 1)))
+
+    def own_weak(self):
+        """This boss's weak stage right now: the phase-2 entry's own, if it has one, else the boss's."""
+        p2 = self.bd.get("phase2") if self.phase >= 2 else None
+        return (p2 or {}).get("weak") or self.bd.get("weak") or {}
+
+    def go_weak_own(self, run):
+        """End its trigger attack in its own weak stage (word and length from content.BOSSES)."""
+        w = self.own_weak()
+        if w:
+            self.go_weak(run, w["secs"], w["word"])
 
     def stack_p3(self):
         """Phase 3: the chance a second attack runs alongside the first."""

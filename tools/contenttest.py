@@ -2729,20 +2729,32 @@ def boss_weak_triggers(app):
         if play(b, other) and b.weak_t > 0:
             bad.append(f"{bid}: {other} must not make it weak")
     # Marcel: Bulldoze goes on until a wall; weak only after hitting one
-    n_weak, in_open = 0, 0
-    for i in range(50):
-        random.seed(100 + i)
-        b = fresh("marcel")
-        st["run"].player.pos = V(random.uniform(ROOM.left + 80, ROOM.right - 80), random.uniform(ROOM.top + 80, ROOM.bottom - 80))
-        b.pos = V(random.uniform(ROOM.left + 200, ROOM.right - 200), random.uniform(ROOM.top + 200, ROOM.bottom - 200))
-        if not play(b, "bulldoze"):
-            bad.append("marcel: bulldoze never ended")
-            continue
-        if b.weak_t > 0:
-            n_weak += 1
-            if b.weak_word != "DAZED!" or not 3.8 <= b.weak_t <= 4.0:
-                in_open += 1
-    res[f"marcel: bulldoze ends at a wall and then weak ({n_weak}/50 >= 35)"] = n_weak >= 35
+    # in every phase (rage makes attack time run faster: the last charge is limited by distance, not time), and
+    # the whole attack takes at most 1.3x the time it took before weak stages (6.0 / 6.8 / 7.1 s in phases 1-3)
+    in_open = 0
+    for ph, base_t in ((1, 6.0), (2, 6.8), (3, 7.1)):
+        n_weak, total = 0, 0.0
+        for i in range(50):
+            random.seed(100 + i)
+            b = fresh("marcel")
+            b.phase, b.rage = ph, b.RAGE[ph]
+            st["run"].player.pos = V(random.uniform(ROOM.left + 80, ROOM.right - 80), random.uniform(ROOM.top + 80, ROOM.bottom - 80))
+            b.pos = V(random.uniform(ROOM.left + 200, ROOM.right - 200), random.uniform(ROOM.top + 200, ROOM.bottom - 200))
+            b.gen, b.gen_wait, b.weak_t = b.atk_bulldoze(st["run"]), 0.0, 0.0
+            steps = 0
+            while b.gen is not None and steps < 4000:
+                b.update(0.02, st["run"])
+                steps += 1
+            if b.gen is not None:
+                bad.append(f"marcel: bulldoze never ended (phase {ph})")
+                continue
+            total += steps * 0.02
+            if b.weak_t > 0:
+                n_weak += 1
+                if b.weak_word != "DAZED!" or not 3.8 <= b.weak_t <= 4.0:
+                    in_open += 1
+        res[f"marcel phase {ph}: bulldoze ends at a wall and then weak ({n_weak}/50 >= 35)"] = n_weak >= 35
+        res[f"marcel phase {ph}: bulldoze takes {total / 50:.1f} s (<= 1.3 x {base_t})"] = total / 50 <= 1.3 * base_t
     res["marcel: weak only as DAZED! for 4 s"] = in_open == 0
     # ... and a charge that runs out in the open (a huge room, nothing in the way) leaves him guarded
     from game.settings import set_room_rect

@@ -189,7 +189,7 @@ def _boss_bar(surf, run, bosses):
         from .enemies import resistance, draw_res_shield
         if weak:  # its weak stage: a gold edge and a tag, hit it now
             T.text(surf, T.body(14, True), "WEAK", (r.x, r.y - 4), T.GOLD, "bottomleft")
-        elif b.key != "boss:celestial":  # guarded: it takes only a third of what you deal
+        elif b.key != "boss:celestial":  # guarded: it takes only GUARD_MULT (60%) of what you deal
             draw_res_shield(surf, r.x - 12, r.centery, 6, T.TEXT_2)
         res = resistance(b, run)
         if res:
