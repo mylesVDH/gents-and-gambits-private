@@ -549,7 +549,9 @@ FLOORS = [
          bosses=["maikel", "arnoud", "mikamaid"]),
     # Floor 4: Vault guards end subs 1-2 (VAULT_GUARDS), Golden Arnoud ends sub 3.
     # cost_mult: it borrows Streur Storm's tankiest enemies (Trash Streur, Lighthouse), so a room buys a few less
-    dict(name="The Golden Vault", style="vault", cost_mult=1.25, music="floor3", rooms=15, floor=(70, 60, 36), floor2=(78, 67, 40), wall=(150, 120, 50),
+    # ... made a harder floor: fuller rooms (cost_mult was 1.25), hits x1.25, HP x1.1 and more elites on top of depth
+    dict(name="The Golden Vault", style="vault", cost_mult=1.05, hard_hp=1.1, hard_dmg=1.25, elite_bonus=0.08,
+         music="floor3", rooms=15, floor=(70, 60, 36), floor2=(78, 67, 40), wall=(150, 120, 50),
          enemies=["trash", "lighthouse", "esvandavid", "catboy", "zwarte", "elven", "bluestreur", "backpack",
                   "sonion", "triplet", "yuhaned", "jason", "ripped", "whitestreur", "gentleman", "skibidi"],
          bosses=["golden"]),
