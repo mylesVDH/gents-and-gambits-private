@@ -2468,13 +2468,59 @@ def discord(app):
     return all(res.values())
 
 
+def join_hints(app):
+    """A failed join explains what fits the address typed (not "another house" for a LAN, VPN or local address)."""
+    from game.lobby import join_hint, join_failure
+    from game import i18n
+    res = {}
+    t = "Could not connect: timed out"
+    lan, vpn = join_hint("192.168.1.20", t), join_hint("100.101.5.7", t)
+    pub, me = join_hint("84.20.11.3", t), join_hint("127.0.0.1", t)
+    res["LAN: firewall, not another house"] = "Firewall" in lan and "another house" not in lan
+    res["VPN: same VPN network"] = "VPN" in vpn and "router" not in vpn
+    res["internet address: router port"] = "router" in pub and "local address" in pub
+    res["this PC: no game hosted here"] = "this PC" in me
+    res["host name: check the address"] = "address" in join_hint("my-pc.local", t)
+    res["Windows timeout wording counts"] = "Firewall" in join_hint(
+        "192.168.1.20", "Could not connect: A connection attempt failed because the connected party did not properly "
+                        "respond after a period of time, or established connection failed because connected host has "
+                        "failed to respond")
+    res["refused: no game hosted there"] = "no game is hosted" in join_hint(
+        "192.168.1.20", "Could not connect: No connection could be made because the target machine actively refused it")
+    res["unknown name: typo"] = "typo" in join_hint("nope.invalid", "Could not connect: [Errno 11001] getaddrinfo failed")
+    res["other errors: no hint"] = join_hint("192.168.1.20", "Version mismatch") == ""
+    res["join codes: no address advice"] = join_hint("ABCDE", "Could not connect: timed out") == "" or         "router" not in join_hint("ABCDE", "Could not connect: timed out")
+    from game.lobby import JoinScene
+    st = app.meta.settings
+    saved = st.get("last_host")
+    st.pop("last_host", None)
+    res["join box starts empty"] = JoinScene(app).addr.text == ""
+    st["last_host"] = "127.0.0.1"  # an old save still holds the old default
+    res["old 127.0.0.1 default not shown"] = JoinScene(app).addr.text == ""
+    st["last_host"] = "192.168.1.20"
+    res["last joined address kept"] = JoinScene(app).addr.text == "192.168.1.20"
+    if saved is None:
+        st.pop("last_host", None)
+    else:
+        st["last_host"] = saved
+    i18n.load("zh")
+    try:
+        zh = [join_failure(h, t) for h in ("192.168.1.20", "100.101.5.7", "84.20.11.3", "127.0.0.1")]
+        res["every hint has Chinese"] = all(i18n.has_cjk(z) and "Firewall" not in z and "router" not in z for z in zh)
+    finally:
+        i18n.load("en")
+    for k, v in res.items():
+        print(f"  {k:55s} {'OK' if v else 'FAIL'}")
+    return all(res.values())
+
+
 def main():
     app = A.fresh_app("content")
     good = True
     for name, fn in (("actives", actives), ("synergies", synergies), ("daily", daily),
                      ("new content", new_content), ("levels", levels), ("blessing levels", blessing_levels),
                      ("item sources", sources), ("picker safety", picker_safe), ("medic", medic), ("melee", melee), ("shots", shots), ("rocket", rocket), ("quest defs", quest_defs), ("quest progress", quest_progress),
-                     ("quest board", quest_board), ("doors", doors), ("discord", discord)):
+                     ("quest board", quest_board), ("doors", doors), ("discord", discord), ("join hints", join_hints)):
         print(name.upper())
         try:
             r = fn(app)

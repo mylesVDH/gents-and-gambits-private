@@ -516,11 +516,55 @@ class MainMenu(MenuScene):
 
 
 # =============================================================================== join
+JOIN_VPNS = ("100.64.0.0/10", "26.0.0.0/8", "25.0.0.0/8")  # Tailscale / ZeroTier-style, Radmin VPN, Hamachi
+
+
+def join_hint(host, error):
+    """What to try after a failed join, for the address that was typed (appended to the error, or "")."""
+    import ipaddress
+    e = error.lower()
+    if "refused" in e or "10061" in e:
+        return (". There is a PC at that address, but no game is hosted on it. Is the host still in their lobby, and do "
+                "you both use the same network port (Settings > Game)?")
+    if "getaddrinfo" in e or "11001" in e or "name or service" in e or "nodename" in e:
+        return ". That address doesn't exist: check it for typos."
+    if not ("timed out" in e or "10060" in e or "did not properly respond" in e):
+        return ""
+    from .wsrelay import is_code
+    if is_code(host):
+        return ". The host didn't answer through the join code. Check it's the code in their lobby right now."
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return ". No answer. Check the address in the host's lobby, and that the host is still in it."
+    if ip.is_loopback:
+        return ". No game is hosted on this PC right now."
+    if ip.version == 4 and any(ip in ipaddress.ip_network(n) for n in JOIN_VPNS):
+        return (". No answer over the VPN. Check that you and the host are connected to the same VPN network, and "
+                "that the host is in their lobby.")
+    if ip.is_private:
+        return (". No answer from the host's PC. Check that they are in their lobby and that this is the address it "
+                "shows (it can change). Windows Firewall on the host's PC may be blocking the game: allow Gents & "
+                "Gambits there.")
+    return (". No answer. If this is the host's INTERNET address, their router must forward the game's TCP port to "
+            "their PC (the game tries this itself, but not every router allows it). On the same Wi-Fi, use their "
+            "local address (192.168...) instead.")
+
+
+def join_failure(host, error):
+    """The join screen's message for a failed join: the error plus what to try, each translated on its own."""
+    from . import i18n
+    return i18n.tr(error) + i18n.tr(join_hint(host, error))
+
+
 class JoinScene(MenuScene):
     def __init__(self, app):
         super().__init__(app)
         st = app.meta.settings
-        self.addr = TextInput(f"{st.get('last_host', '127.0.0.1')}", 60, allowed="0123456789.:abcdefghijklmnopqrstuvwxyz-ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+        last = st.get("last_host", "")
+        if last in ("127.0.0.1", "localhost"):  # the old default (still in older saves): start empty instead
+            last = ""
+        self.addr = TextInput(last, 60, allowed="0123456789.:abcdefghijklmnopqrstuvwxyz-ABCDEFGHIJKLMNOPQRSTUVWXYZ")
         self.addr.active = True
         self.name = TextInput(st.get("name", "Player"), 16)
         self.session = None
@@ -594,10 +638,7 @@ class JoinScene(MenuScene):
             return
         for kind, pid, m in s.poll():
             if kind == "closed":
-                self.status = s.error or "Could not connect"
-                if "timed out" in self.status:  # almost always: another house, and the address/port can't be reached
-                    self.status += (". From another house use the INTERNET address in the host's lobby (their "
-                                    "router must open the port; the game tries this itself).")
+                self.status = join_failure(s.client.host if s.client else "", s.error or "Could not connect")
                 s.close()
                 self.session = None
                 return
