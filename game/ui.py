@@ -883,7 +883,7 @@ def draw_quest_panel(surf, rect, view):
 
 
 def draw_level_choice(surf, run, mouse, sel=None):
-    """LEVEL UP: three item cards to pick one from (same layout and input as the upgrade cards)."""
+    """LEVEL UP: three cards (items, plus a god's blessing after the first level) to pick one from; same layout and input as the upgrade cards."""
     a = run.assets
     p = run.player
     bc = p.boon_choice

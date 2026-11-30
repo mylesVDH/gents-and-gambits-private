@@ -53,6 +53,8 @@ class Bot:
 
     def __init__(self, quests=None):
         self.goal_door = None
+        self._lvl_key = None  # the open level picker, counted once
+        self._lvl_n = 0
         self.waypoint_hit = False
         self.last_pos = V()
         self.stuck = 0.0
@@ -76,7 +78,7 @@ class Bot:
         else (the quest-reward pick): the first card."""
         if bc.get("kind") == "level" and "boon" in (bc.get("types") or ()):
             types = list(bc["types"])
-            key = (id(bc), bc.get("opened"))
+            key = (bc.get("level"), bc.get("left"), bc.get("opened"))
             if getattr(self, "_lvl_key", None) != key:  # a new picker: count it once, however often it is asked
                 self._lvl_key = key
                 self._lvl_n = getattr(self, "_lvl_n", 0) + 1

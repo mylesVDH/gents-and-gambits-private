@@ -17,12 +17,15 @@ def _others_down(w, me):
     return [p for p in w.visible_players() if p is not me and getattr(p, "downed", False) and not p.dead]
 
 
+def _mixed(me):
+    t = me.boon_choice.get("types") or ()
+    return "item" in t and "boon" in t
+
+
 def _level_hint(me):
-    first = "item" not in (me.boon_choice.get("types") or ["item"])
-    if first:
+    if "item" not in (me.boon_choice.get("types") or ["item"]):
         return "Level up! Kills fill the blue bar under your HP. Your first level lets you pick a god's blessing."
-    return ("Level up! Kills fill the blue bar under your HP, and every level you pick one card: "
-            "two items and a god's blessing.")
+    return "Level up! Kills fill the blue bar under your HP, and every level you pick one item."
 
 
 def _interactable(w, cls_name):
@@ -37,10 +40,16 @@ HINTS = [
                             "to shoot." if pad else
                             f"Move with {c.move_label(pad)}, aim with the mouse and hold {c.label('fire', pad)} "
                             "to shoot.")),
-    ("level", lambda w, me: bool(me.boon_choice) and me.boon_choice.get("kind") == "level",
+    ("level", lambda w, me: bool(me.boon_choice) and me.boon_choice.get("kind") == "level" and not _mixed(me),
      lambda c, pad, w, me: (_level_hint(me) + " Point at it with the left stick and press A." if pad else
                             _level_hint(me) + " Click it twice, or press 1, 2 or 3.")),
-    ("boon", lambda w, me: bool(me.boon_choice) and me.boon_choice.get("kind") != "level",
+    # the first level picker is blessings only; from the second on, every card set is two items and a blessing
+    ("level_cards", lambda w, me: bool(me.boon_choice) and me.boon_choice.get("kind") == "level" and _mixed(me),
+     lambda c, pad, w, me: ("Level up! Kills fill the blue bar under your HP, and every level you pick one card: "
+                            "two items and a god's blessing." +
+                            (" Point at it with the left stick and press A." if pad else
+                             " Click it twice, or press 1, 2 or 3."))),
+    ("boon", lambda w, me: bool(me.boon_choice) and me.boon_choice.get("kind") not in ("level", "quests"),
      lambda c, pad, w, me: ("Pick one upgrade: point at it with the left stick and press A." if pad else
                             "Pick one upgrade: click it twice, or press 1, 2 or 3.")),
     ("downed", lambda w, me: getattr(me, "downed", False),
