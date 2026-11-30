@@ -32,6 +32,8 @@ class Bullet:
     guided = False     # Rocket Launcher: steers toward its owner's cursor until it gets there
     guide_done = False  # reached the cursor: flies straight from then on (no orbiting)
     look = None    # player shots: which gun's look to draw (game/shots.py); None = the plain round shot
+    cluster = 0    # Grenade, Cluster card: bomblets thrown where it blows
+    sticky = 0.0   # Grenade, Sticky card: seconds of chill field left where it blows
 
     def __init__(self, pos, vel, dmg, owner, color, size=6, rng=800, pierce=0, bounce=0, homing=0.0,
                  explode=0, crit=False, burn=0, chill=0, chain=0, proc=1.0, streak=False, fade=False,
@@ -193,6 +195,9 @@ class Bullet:
                 run.explode(self.pos, self.explode, self.dmg * getattr(self, "explode_mult", 0.8), "player",
                             (255, 150, 60), crit=self.crit,
                             src=self.src)
+                if self.src is not None and (self.cluster or self.sticky):
+                    self.src.grenade_after(run, self.pos, self.explode, self.dmg * getattr(self, "explode_mult", 0.8),
+                                           self.cluster, self.sticky)
             else:
                 run.explode(self.pos, self.explode, self.dmg, "enemy", (255, 80, 120))
         else:
@@ -441,7 +446,8 @@ class Hazard:
             else:
                 for e in run.enemies:
                     if e.active and e.pos.distance_to(self.pos) < self.radius + e.radius * 0.6:
-                        run.damage_enemy(e, dmg, color=self.color, proc=0.0, quiet=True, src=self.src)
+                        if dmg > 0:  # a pure chill field (the Grenade's Sticky card) deals nothing
+                            run.damage_enemy(e, dmg, color=self.color, proc=0.0, quiet=True, src=self.src)
                         if self.kind == "frost":
                             e.chill_t = max(e.chill_t, 1.5)
 
@@ -469,8 +475,10 @@ class Beam:
     """Rotating or static line attack. Telegraph phase deals no damage."""
 
     def __init__(self, origin, angle, length, width, dmg, life, side, telegraph=0.7, rot=0.0, follow=None,
-                 color=(255, 60, 90), once=False, src=None):
+                 color=(255, 60, 90), once=False, src=None, mark=0.0, proc=1.0):
         self.src = src
+        self.mark = mark  # Marked card: enemies it hits take this x damage from everything for a few seconds
+        self.proc = proc
         self.by = runlog.label(runlog.SOURCE) if side == "enemy" else None
         self.origin = V(origin)
         self.angle = angle
@@ -513,7 +521,12 @@ class Beam:
             for e in run.enemies:
                 if e.active and id(e) not in self.hit and point_seg_dist(e.pos, a, b) < self.width / 2 + e.radius:
                     self.hit.add(id(e))
-                    run.damage_enemy(e, self.dmg, crit=False, color=self.color, proc=1.0, src=self.src)
+                    if self.mark:
+                        if e.marked_t <= 0:
+                            run.fx.ring(e.pos, e.radius * 1.6, (255, 90, 90), 0.3)
+                        e.marked_mult = max(self.mark, e.marked_mult if e.marked_t > 0 else 1.0)
+                        e.marked_t = 4.0
+                    run.damage_enemy(e, self.dmg, crit=False, color=self.color, proc=self.proc, src=self.src)
 
     def draw(self, surf, off):
         a = self.origin + off
@@ -570,10 +583,11 @@ class MedStation:
     every = 0.5
     cool = 0.0
 
-    def __init__(self, pos, life=8.0, radius=170, heal_frac=0.01, every=0.5, src=None):
+    def __init__(self, pos, life=8.0, radius=170, heal_frac=0.01, every=0.5, defib=0.0, src=None):
         self.src = src
         self.pos = V(pos)
-        self.life = life
+        self.life = self.max_life = life
+        self.defib = defib  # Defibrillator card: a downed player in the ring revives alone at this share of normal speed
         self.radius = radius
         self.heal_frac = heal_frac
         self.every = every
@@ -586,6 +600,13 @@ class MedStation:
             self.alive = False
             run.fx.burst(self.pos, (120, 255, 150), 12, 160)
             return
+        if self.defib:
+            from .player import REVIVE_TIME
+            for p in run.players:
+                if p.downed and not p.dead and run.here(p) and p.pos.distance_to(self.pos) <= self.radius:
+                    p.revive_t += dt * self.defib
+                    if p.revive_t >= REVIVE_TIME:
+                        run.finish_revive(p, [self.src] if self.src is not None else [p])
         self.cool -= dt
         if self.cool <= 0:
             self.cool += self.every
@@ -601,7 +622,7 @@ class MedStation:
         pygame.draw.circle(surf, (120, 255, 150), (x, y), 16, 3)
         pygame.draw.rect(surf, (120, 255, 150), (x - 3, y - 10, 6, 20))
         pygame.draw.rect(surf, (120, 255, 150), (x - 10, y - 3, 20, 6))
-        pygame.draw.arc(surf, (255, 255, 255), (x - 20, y - 20, 40, 40), 0, math.tau * max(0, self.life) / 8.0, 2)
+        pygame.draw.arc(surf, (255, 255, 255), (x - 20, y - 20, 40, 40), 0, math.tau * max(0, self.life) / self.max_life, 2)
 
 
 class Decoy:

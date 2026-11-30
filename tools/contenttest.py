@@ -2965,11 +2965,291 @@ def abilities_a(app):
     return all(res.values())
 
 
+def _ab_pair(app, special="medstation"):
+    """A two-player run (A holds `special`, B is Mika) with one plain enemy standing still, in a sealed room."""
+    from game.enemies import Enemy
+    random.seed(3)
+    Session.solo(app)
+    roster = [dict(pid=0, name="A", char="david", upgrades={}), dict(pid=1, name="B", char="mika", upgrades={})]
+    run = Run(app, roster, 1, {"start_floor": 1}, 0)
+    a, b = run.players
+    a.god = b.god = True
+    a.special, a.special_cd, a.abil = special, 0.0, {}
+    run.room.interactables, run.room.obstacles, run.room.pits = [], [], []
+    run.room.cleared, run.room.waves_left, run.room.trickle = False, 0, 0
+    run.enemies, run.bullets, run.timers = [], [], []
+    a.pos, b.pos = V(600, 500), V(1000, 500)
+    e = Enemy(run, "default", V(800, 700), None)
+    e.spawn_t, e.active, e.resist = 0, True, 0
+    e.hp = e.max_hp = 10 ** 6
+    run.enemies.append(e)
+    return run, a, b, e
+
+
+def abilities_b(app):
+    """Ability cards of Med Station, Piercing Beam, Sunbathe, Grenade and Blink Strike (and the Marked debuff): each
+    card's effect at Lv 3 against none, queued effects that must not outlive their owner, and nothing chaining."""
+    from game.entities import MedStation, Beam
+    from game.settings import ROOM
+    res = {}
+
+    def top(*ids):
+        return {a: 3 for a in ids}
+
+    # --- Med Station
+    def med(abil):
+        run, me, e = _ab_fight(app, "medstation", abil)
+        me.max_hp = 200
+        me.use_special(run, me.pos + V(100, 0))
+        return run, me, [a for a in run.allies if isinstance(a, MedStation)][0]
+    run, me, st = med({})
+    res["med: 170 px, 8 s, 1% a pulse, cooldown 14 s"] = (st.radius, st.life, st.heal_frac) == (170, 8.0, 0.01) and \
+        abs(me.special_cd - 14.0) < 1e-6
+    run, me, st = med(top("med_big", "med_strong", "med_long"))
+    res["med: Bigger Station radius x1.6, Long Shift lasts 17 s"] = abs(st.radius - 272) < 1e-6 and \
+        abs(st.life - 17.0) < 1e-6
+    pulse = []
+    for abil in ({}, top("med_strong")):
+        run, me, st = med(abil)
+        me.pos = V(st.pos)
+        me.hp = 100
+        st.update(0.01, run)
+        pulse.append(me.hp - 100)
+    res["med: Stronger Meds heal x2.5 a pulse"] = abs(pulse[0] - 2.0) < 1e-6 and abs(pulse[1] - 5.0) < 1e-6
+    run, me, st = med(top("med_big"))
+    me.pos = V(st.pos) + V(250, 0)  # outside 170, inside 272
+    me.hp = 100
+    st.update(0.01, run)
+    res["med: a bigger ring reaches a player 250 px out"] = me.hp > 100
+
+    def defib(abil, gap, secs=1.0):
+        run, a, b, e = _ab_pair(app)
+        a.abil = dict(abil)
+        a.use_special(run, a.pos + V(100, 0))
+        st = [x for x in run.allies if isinstance(x, MedStation)][0]
+        b.downed, b.revive_t, b.hp = True, 0.0, 1
+        b.pos = V(st.pos) + V(gap, 0)
+        a.pos = V(st.pos) + V(0, 120)  # in the ring but more than 80 px from B: no ordinary revive
+        for _ in range(int(secs * 60)):
+            run.update(1 / 60, {})
+        return run, a, b
+    run, a, b = defib({}, 100)
+    res["med: no revive without Defibrillator"] = b.downed and b.revive_t == 0
+    run, a, b = defib(top("med_defib"), 100)
+    res["med: Defibrillator revives at 75% speed (1 s = 0.75 s of the bar)"] = b.downed and \
+        abs(b.revive_t - 0.75) < 0.03
+    run, a, b = defib({"med_defib": 1}, 100)
+    res["med: Defibrillator Lv 1 is 25% speed"] = abs(b.revive_t - 0.25) < 0.02
+    run, a, b = defib(top("med_defib"), 100, 3.5)
+    res["med: Defibrillator brings a downed teammate up on their own"] = not b.downed and b.hp > 1
+    run, a, b = defib(top("med_defib"), 400)
+    res["med: Defibrillator does nothing outside the ring"] = b.downed and b.revive_t == 0
+
+    # --- Piercing Beam
+    def beam(abil):
+        run, me, e = _ab_fight(app, "beam", abil, 250)
+        me.aim = 0.0
+        me.use_special(run, me.pos + V(300, 0))
+        return run, me, e
+    run, me, e = beam({})
+    m = me.special_mult()
+    res["beam: 30 px wide, 110 x special_mult, one beam, cooldown 7 s"] = len(run.beams) == 1 and \
+        run.beams[0].width == 30 and abs(run.beams[0].dmg - 110 * m) < 1e-6 and abs(me.special_cd - 7.0) < 1e-6
+    run, me, e = beam(top("beam_wide", "beam_over"))
+    res["beam: Wide Beam x2.2, Overcharge x1.75"] = abs(run.beams[0].width - 66) < 1e-6 and \
+        abs(run.beams[0].dmg - 110 * m * 1.75) < 1e-6
+    run, me, e = beam(top("beam_split"))
+    sides = run.beams[1:]
+    res["beam: Split Beam, two side beams at +-15 deg and 80%"] = len(run.beams) == 3 and sorted(
+        round(math.degrees(bm.angle - me.aim)) for bm in sides) == [-15, 15] and all(
+        abs(bm.dmg - 110 * m * 0.8) < 1e-6 and bm.width == 30 for bm in sides)
+    _ab_step(run, 1.0, (e, e.pos))
+    res["beam: the side beams are bounded (gone after the shot)"] = not run.beams
+
+    def marked_fight(rank=3):
+        from game.enemies import Boss
+        run, a, b, e = _ab_pair(app, "beam")
+        bo = Boss(run, "mario", V(0, 0))
+        bo.spawn_t, bo.active, bo.resist = 0, True, 0
+        run.enemies.append(bo)
+        for x in (e, bo):
+            x.hp = x.max_hp = 10 ** 7
+        a.abil = {"beam_mark": rank}
+        a.aim = 0.0
+        b.pos = V(a.pos) + V(0, 400)
+        a.use_special(run, a.pos + V(300, 0))
+        run.beams[0].dmg = 0.0001  # the beam only tags; the damage is measured with other hits
+        return run, a, b, e, bo
+
+    def step(run, a, e, bo, secs):
+        for _ in range(int(round(secs * 60))):
+            e.pos, bo.pos, e.knock, bo.knock = V(a.pos) + V(300, 0), V(a.pos) + V(500, 0), V(), V()
+            run.update(1 / 60, {})
+
+    def hit(run, who, x):
+        hp = x.hp
+        run.damage_enemy(x, 100, src=who, proc=0.0)
+        return hp - x.hp
+    run, a, b, e, bo = marked_fight()
+    step(run, a, e, bo, 0.2)
+    res["beam: Marked tags every enemy it hits, a boss too (+20%, 4 s)"] = all(
+        3.5 < x.marked_t <= 4.0 and abs(x.marked_mult - 1.2) < 1e-6 for x in (e, bo))
+    d_marked = (hit(run, b, e), hit(run, b, bo))
+    step(run, a, e, bo, 3.5)
+    still = e.marked_t > 0 and bo.marked_t > 0
+    step(run, a, e, bo, 0.7)
+    d_after = (hit(run, b, e), hit(run, b, bo))
+    res["beam: another player's hit takes x1.20 while marked, x1.00 after 4.1 s, bosses too"] = still and \
+        e.marked_t == 0 and bo.marked_t == 0 and abs(d_marked[0] / d_after[0] - 1.2) < 1e-3 and \
+        abs(d_marked[1] / d_after[1] - 1.2) < 1e-3
+    run, a, b, e, bo = marked_fight()
+    step(run, a, e, bo, 0.2)
+    boom = []
+    for marked in (True, False):
+        e.marked_t = 2.0 if marked else 0.0
+        hp = e.hp
+        run.explode(e.pos, 50, 100, "player", (255, 0, 0), src=b)
+        boom.append(hp - e.hp)
+    burn = []
+    for marked in (True, False):
+        e.marked_t, e.burn_t, e.burn_dps, e.burn_tick = 2.0 if marked else 0.0, 1.0, 30.0, 0.0
+        hp = e.hp
+        e.update(0.01, run)
+        burn.append(hp - e.hp)
+    res["marked: explosions and burn ticks read it too"] = abs(boom[0] / boom[1] - 1.2) < 1e-3 and \
+        abs(burn[0] / burn[1] - 1.2) < 1e-3
+    run, a, b, e, bo = marked_fight(1)
+    e.marked_t, e.marked_mult = 1.0, 1.2
+    run.beams.append(Beam(a.pos, 0.0, 1500, 30, 0.0001, 0.25, "player", telegraph=0.0, src=a))
+    step(run, a, e, bo, 0.1)
+    res["marked: a second hit refreshes it, a weaker one never lowers it, nothing stacks"] = \
+        3.5 < e.marked_t <= 4.0 and abs(e.marked_mult - 1.2) < 1e-6
+    run, me, e = _ab_fight(app, "beam", {}, 250)
+    me.aim = 0.0
+    me.use_special(run, me.pos + V(300, 0))
+    _ab_step(run, 0.3, (e, e.pos))
+    res["marked: no card, no mark"] = e.marked_t == 0 and e.marked_mult == 1
+
+    # --- Sunbathe
+    def sun(abil, dist=300):
+        run, a, b, e = _ab_pair(app, "sunbathe")
+        a.abil = dict(abil)
+        a.max_hp = b.max_hp = 100
+        a.hp, b.hp = 1, 1
+        b.pos = V(a.pos) + V(150, 0)
+        e.pos = V(a.pos) + V(dist, 0)
+        a.use_special(run, a.pos)
+        return run, a, b, e
+    run, a, b, e = sun({}, 200)
+    res["sun: heals 15%, teammates 8%, cooldown 16 s, burn 15 x special_mult"] = abs(a.hp - 16) < 1e-6 and \
+        abs(b.hp - 9) < 1e-6 and abs(a.special_cd - 16.0) < 1e-6 and e.burn_t > 0 and \
+        abs(e.burn_dps - 15 * a.special_mult()) < 1e-6
+    res["sun: no shield without the card"] = a.shield_hp == 0
+    run, a, b, e = sun(top("sun_tan", "sun_heat", "sun_siesta", "sun_spf"))
+    res["sun: Deep Tan heals 30% (teammate 17%)"] = abs(a.hp - 31) < 1e-6 and abs(b.hp - 18) < 1e-6
+    res["sun: Siesta cooldown x0.70, SPF 50 +35 shield"] = abs(a.special_cd - 11.2) < 1e-6 and \
+        abs(a.shield_hp - 35) < 1e-6
+    res["sun: Heatwave burn dps x2.2, fire pools x2.2"] = abs(e.burn_dps - 15 * a.special_mult() * 2.2) < 1e-6 and \
+        len(run.hazards) == 8 and all(abs(h.dps - 25 * a.special_mult() * 2.2) < 1e-6 for h in run.hazards)
+    run, a, b, e = sun({}, 330)
+    run3, a3, b3, e3 = sun(top("sun_heat"), 330)
+    res["sun: Heatwave burn radius x1.75 (a foe 330 px out burns only with it)"] = e.burn_t == 0 and e3.burn_t > 0
+    run3, a3, b3, e3 = sun(top("sun_heat"), 220 * 1.75 + 20)
+    res["sun: ...and not beyond 385 px"] = e3.burn_t == 0
+
+    # --- Grenade
+    def gren(abil, dist=250):
+        run, me, e = _ab_fight(app, "grenade", abil, dist)
+        me.aim = 0.0
+        booms, real = [], run.explode
+        run.explode = lambda *a, **k: (booms.append((V(a[0]), a[1], a[2])), real(*a, **k))[1]
+        me.use_special(run, me.pos + V(dist, 0))
+        return run, me, e, booms
+    run, me, e, booms = gren({})
+    gb = [b for b in run.bullets if b.owner == "player"][0]
+    m = me.special_mult()
+    res["grenade: 130 blast, 90 x special_mult, cooldown 5 s"] = gb.explode == 130 and \
+        abs(gb.dmg - 90 * m) < 1e-6 and abs(me.special_cd - 5.0) < 1e-6
+    _ab_step(run, 1.5, (e, e.pos))
+    res["grenade: no bomblets and no field without the cards"] = len(booms) == 1 and not run.hazards
+    run, me, e, booms = gren(top("gren_boom", "gren_pin"))
+    gb = [b for b in run.bullets if b.owner == "player"][0]
+    res["grenade: Big Boom radius x1.5, damage x1.45, Quick Pin x0.70"] = gb.explode == 195 and \
+        abs(gb.dmg - 90 * m * 1.45) < 1e-6 and abs(me.special_cd - 3.5) < 1e-6
+    run, me, e, booms = gren(top("gren_cluster"))
+    _ab_step(run, 2.5, (e, e.pos))
+    main = booms[0][2]
+    res["grenade: Cluster = 4 bomblets of 60 px at 35%, nothing chains"] = len(booms) == 5 and booms[0][1] == 130 \
+        and all(b[1] == 60 and abs(b[2] - main * 0.35) < 1e-6 for b in booms[1:])
+    run, me, e, booms = gren(top("gren_cluster"))
+    _ab_step(run, 0.5, (e, e.pos))
+    me.downed = True
+    _ab_step(run, 2.0, (e, e.pos))
+    res["grenade: a downed owner's bomblets do not pop"] = len(booms) == 1
+    run, me, e, booms = gren(top("gren_sticky"))
+    _ab_step(run, 0.6, (e, e.pos))
+    fz = [h for h in run.hazards if h.kind == "frost"]
+    res["grenade: Sticky leaves a chill field for 2.5 s"] = len(fz) == 1 and fz[0].side == "player" and \
+        fz[0].dps == 0 and 1.8 < fz[0].life <= 2.5 and e.chill_t > 0
+    hp = e.hp
+    _ab_step(run, 3.0, (e, e.pos))
+    res["grenade: the field ends on time and deals no damage"] = not run.hazards and e.hp == hp
+
+    # --- Blink Strike
+    def blink(abil, off=0, wait=0.0):
+        run, me, e = _ab_fight(app, "blink", abil, 100)
+        me.pos = V(ROOM.left + 150, ROOM.centery)
+        me.aim = 0.0
+        e.pos = me.pos + V(100, off)
+        start = V(me.pos)
+        cuts = _ab_count(run, "damage_enemy")
+        me.use_special(run, me.pos + V(1000, 0))
+        _ab_step(run, wait, (e, e.pos))
+        return run, me, e, start, cuts
+    run, me, e, start, cuts = blink({})
+    base = cuts[0][0][1]
+    res["blink: 380 px, 90 x special_mult x blade, cooldown 6 s"] = abs(me.pos.distance_to(start) - 380) < 9 and \
+        abs(base - 90 * me.special_mult() * me.melee_mult()) < 1e-6 and abs(me.special_cd - 6.0) < 1e-6
+    run, me, e, start, cuts = blink(top("blink_long"))
+    res["blink: Long Blink distance x1.75 (665 px)"] = abs(me.pos.distance_to(start) - 665) < 9
+    run, me, e, start, cuts = blink({}, 40 + 20 + 25)
+    res["blink: a foe 25 px outside the cut is missed"] = len(cuts) == 0
+    run, me, e, start, cuts = blink(top("blink_razor"), 40 + 20 + 25)
+    res["blink: Razor Line is 45 px wider and cuts x1.75"] = len(cuts) == 1 and abs(cuts[0][0][1] / base - 1.75) < 1e-6
+    run, me, e, start, cuts = blink(top("blink_after"), 0, 0.3)
+    res["blink: no second cut before 0.4 s"] = len(cuts) == 1
+    run, me, e, start, cuts = blink(top("blink_after"), 0, 0.5)
+    res["blink: Afterimage cuts the path again at 80%"] = len(cuts) == 2 and abs(cuts[1][0][1] / base - 0.8) < 1e-6
+    run, me, e, start, cuts = blink(top("blink_after"))
+    me.downed = True
+    _ab_step(run, 1.0, (e, e.pos))
+    res["blink: a downed owner's Afterimage does not fire"] = len(cuts) == 1
+    run, me, e, start, cuts = blink(top("blink_echo"))
+    cd = me.special_cd
+    me.use_special(run, e.pos - V(80, 0))
+    res["blink: Echo Blink, a second blink at 100% costs no cooldown"] = len(cuts) == 2 and \
+        abs(cuts[1][0][1] / base - 1.0) < 1e-6 and abs(me.special_cd - cd) < 1e-6
+    here = V(me.pos)
+    me.use_special(run, me.pos + V(300, 0))
+    res["blink: a third blink does not"] = len(cuts) == 2 and me.pos == here
+    run, me, e, start, cuts = blink(top("blink_echo"))
+    me.tick_timers(1.6, run)
+    here = V(me.pos)
+    me.use_special(run, e.pos - V(80, 0))
+    res["blink: the echo window closes after 1.5 s"] = len(cuts) == 1 and me.pos == here
+    run, me, e, start, cuts = blink({})
+    me.use_special(run, e.pos - V(80, 0))
+    res["blink: no echo without the card"] = len(cuts) == 1
+    for k, v in res.items():
+        print(f"  {k:70s} {'OK' if v else 'FAIL'}")
+    return all(res.values())
+
+
 def main():
     app = A.fresh_app("content")
     good = True
     sections = (("actives", actives), ("synergies", synergies), ("daily", daily),
-                     ("new content", new_content), ("levels", no_ability_cards(levels)), ("blessing levels", no_ability_cards(blessing_levels)), ("abilities", abilities), ("ability cards a", abilities_a),
+                     ("new content", new_content), ("levels", no_ability_cards(levels)), ("blessing levels", no_ability_cards(blessing_levels)), ("abilities", abilities), ("ability cards a", abilities_a), ("ability cards b", abilities_b),
                      ("item sources", sources), ("picker safety", picker_safe), ("medic", medic), ("melee", melee), ("shots", shots), ("rocket", rocket), ("quest defs", quest_defs), ("quest progress", quest_progress),
                      ("quest board", quest_board), ("doors", doors), ("discord", discord))
     unknown = [n for n in ONLY if n not in dict(sections)]

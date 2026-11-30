@@ -121,6 +121,8 @@ class Enemy:
         self.burn_dps = 0.0
         self.burn_tick = 0.0
         self.chill_t = 0.0
+        self.marked_t = 0.0  # Marked (Ali's Piercing Beam card): takes marked_mult x damage while this runs
+        self.marked_mult = 1.0
         self.stun_t = 0.0
         self.state = "idle"
         self.st = 0.0  # state timer
@@ -213,6 +215,10 @@ class Enemy:
             if self.dead:
                 return
         self.chill_t = max(0.0, self.chill_t - dt)
+        if self.marked_t > 0:
+            self.marked_t -= dt
+            if self.marked_t <= 0:
+                self.marked_t, self.marked_mult = 0.0, 1.0
         if self.elite_shield < self.max_elite_shield and self.since_hit > 3:
             self.elite_shield = min(self.max_elite_shield, self.elite_shield + self.max_elite_shield * 0.3 * dt)
         slow = 0.55 if self.chill_t > 0 else 1.0

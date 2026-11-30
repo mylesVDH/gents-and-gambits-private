@@ -1312,6 +1312,8 @@ class Run(World):
                              (0.12 if study else 0.08) * min(1.5, p.stacks["highlighter"]))
         if self.time < getattr(e, "mark_until", -1.0):
             dmg *= 1 + getattr(e, "mark", 0.0)
+        if getattr(e, "marked_t", 0) > 0:  # Marked (Piercing Beam card): every source, burns and blasts too
+            dmg *= e.marked_mult
         from .enemies import resistance, hit_cap, HIT_OVERFLOW
         res = resistance(e, self)
         if res:  # RES blocks a share of every hit

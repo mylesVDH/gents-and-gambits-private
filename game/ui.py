@@ -39,12 +39,12 @@ def _hp_block(surf, run, p):
     r = pygame.Rect(inner.x, inner.y, int(hp_w * max(0, p.hp) / p.max_hp), inner.h)
     pygame.draw.rect(surf, T.HP_RED, r)
     if p.stats["shield"] > 0:
-        sw = int((inner.width - hp_w) * p.shield_hp / p.stats["shield"])
+        sw = int((inner.width - hp_w) * min(1.0, p.shield_hp / p.stats["shield"]))
         pygame.draw.rect(surf, (90, 160, 255), (inner.x + hp_w, inner.y, sw, inner.h))
     if p.barrier > 0:
         pygame.draw.rect(surf, T.GOLD, (inner.x, inner.y, int(inner.width * min(1, p.barrier / total)), 4))
     pygame.draw.rect(surf, T.LINE_HI, hp, 2)
-    txt = f"{int(max(0, p.hp))} / {p.max_hp}" + (f"  +{int(p.shield_hp)}" if p.stats["shield"] else "")
+    txt = f"{int(max(0, p.hp))} / {p.max_hp}" + (f"  +{int(p.shield_hp)}" if p.stats["shield"] or p.shield_hp >= 1 else "")
     T.text(surf, T.body(14, True), txt, hp.center, T.TEXT, "center")
     for i in range(getattr(p, "hit_shield", 0)):
         cx, cy = hp.right + 14 + i * 22, hp.centery

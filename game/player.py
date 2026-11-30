@@ -184,6 +184,7 @@ class Player:
         self.bubble_eaten = 0  # bullets the bubble has eaten (Pop! reads it)
         self.bubble_coins = 0  # coins Lucky Foam has dropped this cast (at most 5)
         self.armor_t = 0.0  # Paperwork Armor: damage taken is cut while this runs
+        self.blink_echo_t = 0.0  # Echo Blink: a free second blink is allowed while this runs
         self.free_ammo_t = 0.0
         self.still_t = 0.0
         self.caffeine_stacks = 0
@@ -481,7 +482,7 @@ class Player:
         self.since_hit += dt
         was_oc, was_bubble = self.overclock_t > 0, self.bubble_t > 0
         for attr in ("overclock_t", "sick_t", "bubble_t", "free_ammo_t", "chill_t", "espresso_t", "standard_t",
-                     "armor_t"):
+                     "armor_t", "blink_echo_t"):
             setattr(self, attr, max(0.0, getattr(self, attr) - dt))
         if was_oc and self.overclock_t <= 0:
             self.end_overclock(run)
@@ -741,11 +742,36 @@ class Player:
         run.schedule(delay, land)
         run.markers.append([V(pos), rad, delay, (255, 90, 140)])
 
+    def blink_cut(self, run, a, b, dmg, width, burn=0, proc=1.0):
+        """One Blink Strike cut along the path a -> b."""
+        for e in run.enemies:
+            if (e.active and not e.dead and not getattr(e, "invuln", False) and e.state != "air" and e.alpha >= 90
+                    and point_seg_dist(e.pos, a, b) < width + e.radius):
+                run.damage_enemy(e, dmg, color=(255, 120, 220), burn=burn, src=self, proc=proc)
+
+    def grenade_after(self, run, pos, rad, dmg, n, sticky):
+        """What a Grenade leaves where it blew: Sticky's chill field and Cluster's bomblets (each a plain blast that
+        rolls no on-hit effects and throws nothing further)."""
+        if sticky:
+            run.hazards.append(Hazard(pos, rad, 0, sticky, "player", "frost", (150, 220, 255), src=self))
+        for i in range(n):
+            spot = V(pos) + vec_from_angle(random.uniform(0, math.tau), random.uniform(70, 140))
+            spot.x = max(ROOM.left + 20, min(ROOM.right - 20, spot.x))
+            spot.y = max(ROOM.top + 20, min(ROOM.bottom - 20, spot.y))
+            delay = 0.2 + 0.12 * i
+            run.schedule(delay, lambda spot=spot: self.alive and run.explode(spot, 60, dmg * 0.35, "player",
+                                                                           (120, 200, 90), src=self))
+            run.markers.append([V(spot), 60, delay, (120, 200, 90)])
+
     def use_special(self, run, aim):
-        if self.special_cd > 0:
-            return
         sp = self.special
-        self.special_cd = self.special_cd_for(sp)
+        echo = sp == "blink" and self.blink_echo_t > 0 and self.special_cd > 0  # Echo Blink: the free second blink
+        if self.special_cd > 0 and not echo:
+            return
+        if echo:
+            self.blink_echo_t = 0.0
+        else:
+            self.special_cd = self.special_cd_for(sp)
         m = self.special_mult()
         burn = 12 if self.slots["special"] == "inf_special" else 0
         aim = V(aim)
@@ -783,42 +809,63 @@ class Player:
             run.allies.append(Turret(self.pos + vec_from_angle(self.aim, 40), 9.0, 11 * m, src=self))
             run.sound.play("reload", pos=self.pos)
         elif sp == "medstation":
-            run.allies.append(MedStation(self.pos + vec_from_angle(self.aim, 40), src=self))
+            run.allies.append(MedStation(self.pos + vec_from_angle(self.aim, 40), life=8.0 + AB.val(self, "med_long"),
+                                         radius=170 * (1 + AB.val(self, "med_big") / 100),
+                                         heal_frac=0.01 * (1 + AB.val(self, "med_strong") / 100),
+                                         defib=AB.val(self, "med_defib") / 100, src=self))
             run.sound.play("pickup", pos=self.pos)
         elif sp == "beam":
-            run.beams.append(Beam(self.pos, self.aim, 1500, 30, 110 * m, 0.25, "player", telegraph=0.0,
-                                  color=(255, 255, 200), src=self))
+            width = 30 * (1 + AB.val(self, "beam_wide") / 100)
+            dmg = 110 * m * (1 + AB.val(self, "beam_over") / 100)
+            mark = 1 + AB.val(self, "beam_mark") / 100 if AB.val(self, "beam_mark") else 0.0
+            run.beams.append(Beam(self.pos, self.aim, 1500, width, dmg, 0.25, "player", telegraph=0.0,
+                                  color=(255, 255, 200), src=self, mark=mark))
+            split = AB.val(self, "beam_split")
+            for side in ((-1, 1) if split else ()):  # side beams roll no on-hit effects
+                run.beams.append(Beam(self.pos, self.aim + side * math.radians(15), 1500, width, dmg * split / 100,
+                                      0.25, "player", telegraph=0.0, color=(255, 255, 200), src=self, mark=mark,
+                                      proc=0.0))
             run.fx.add_shake(8)
             run.sound.play("shoot_heavy", pos=self.pos)
         elif sp == "sunbathe":
-            self.heal(self.max_hp * 0.15, run)
+            heat_dps = 1 + AB.val2(self, "sun_heat") / 100
+            self.heal(self.max_hp * (0.15 + AB.val(self, "sun_tan") / 100), run)
             for i in range(8):
                 p = self.pos + vec_from_angle(math.tau * i / 8, 110)
-                run.hazards.append(Hazard(p, 46, 25 * m, 3.0, "player", "fire", (255, 170, 40), src=self))
+                run.hazards.append(Hazard(p, 46, 25 * m * heat_dps, 3.0, "player", "fire", (255, 170, 40), src=self))
             for e in run.enemies:
-                if e.active and e.pos.distance_to(self.pos) < 220:
-                    e.burn_t, e.burn_dps = 4.0, max(e.burn_dps, 15 * m)
+                if e.active and e.pos.distance_to(self.pos) < 220 * (1 + AB.val(self, "sun_heat") / 100):
+                    e.burn_t, e.burn_dps = 4.0, max(e.burn_dps, 15 * m * heat_dps)
             # warm the whole team a little
             for q in run.alive_players():
                 if q is not self and q.pos.distance_to(self.pos) < 220:
-                    q.heal(q.max_hp * 0.08, run)
+                    q.heal(q.max_hp * (0.08 + AB.val2(self, "sun_tan") / 100), run)
+            self.shield_hp += AB.val(self, "sun_spf")  # SPF 50
             run.sound.play("pickup", pos=self.pos)
         elif sp == "blink":
             to = aim - self.pos
             a, b = self.travel(run, to.normalize() if to.length_squared() > 1 else vec_from_angle(self.aim),
-                               min(380.0, max(120.0, to.length())))
-            for e in run.enemies:
-                if (e.active and not e.dead and not getattr(e, "invuln", False) and e.state != "air" and e.alpha >= 90
-                        and point_seg_dist(e.pos, a, b) < 40 + e.radius):
-                    run.damage_enemy(e, 90 * m * self.melee_mult(), color=(255, 120, 220), burn=burn, src=self)
+                               min(380.0 * (1 + AB.val(self, "blink_long") / 100), max(120.0, to.length())))
+            width = 40 + AB.val2(self, "blink_razor")
+            dmg = 90 * m * self.melee_mult() * (1 + AB.val(self, "blink_razor") / 100)
+            if echo:
+                dmg *= AB.val(self, "blink_echo") / 100
+            self.blink_cut(run, a, b, dmg, width, burn)
+            after = AB.val(self, "blink_after")
+            if after:  # the path cuts again a beat later (rolls no on-hit effects)
+                run.schedule(0.4, lambda: self.alive and self.blink_cut(run, a, b, dmg * after / 100, width, burn, 0.0))
+            if not echo and AB.val(self, "blink_echo"):
+                self.blink_echo_t = 1.5
             self.inv = max(self.inv, 0.3)
             run.zaps.append([[a, b], 0.18, (255, 120, 220)])
             run.fx.ring(b, 50, (255, 120, 220), 0.3)
             run.sound.play("dash", pos=b)
         elif sp == "grenade":
             dist = max(60, min(700, self.pos.distance_to(aim)))
-            run.bullets.append(self.bullet(self.pos, self.aim, 700, 90 * m, (120, 200, 90), 10, dist, explode=130,
-                                           burn=burn))
+            gb = self.bullet(self.pos, self.aim, 700, 90 * m * (1 + AB.val2(self, "gren_boom") / 100),
+                             (120, 200, 90), 10, dist, explode=130 * (1 + AB.val(self, "gren_boom") / 100), burn=burn)
+            gb.cluster, gb.sticky = int(AB.val(self, "gren_cluster")), AB.val(self, "gren_sticky")
+            run.bullets.append(gb)
             run.sound.play("shoot", pos=self.pos)
 
     # ---------------------------------------------------------------- active
