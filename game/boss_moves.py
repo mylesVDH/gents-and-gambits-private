@@ -708,11 +708,11 @@ SOAP = (170, 225, 255)
 
 def tea_service(self, run):
     """Teacups lobbed at you; each one shatters into a ring of hot tea where it lands."""
-    for i in range(self.n(5)):
+    for i in range(self.n(7)):
         p = random.choice(targets(run))
-        self.lob_at(p.pos + p.vel * 0.5, 0.8, 12, split=self.n(8), color=CHINA)
+        self.lob_at(p.pos + p.vel * 0.5, 0.8, 12, split=self.n(10), color=CHINA)
         run.sound.play("shoot_heavy", 0.1, self.pos)
-        yield 0.38
+        yield 0.3
     yield 0.4
 
 
@@ -720,8 +720,8 @@ def feather_duster(self, run):
     """She twirls her feather duster: two sets of dust arms wind out, turning opposite ways."""
     self.vel = V()
     t, base = 0.0, random.uniform(0, TAU)
-    arms = 3 if self.phase < 3 else 4
-    while t < 3.0:
+    arms = 4 if self.phase < 3 else 5
+    while t < 3.6:
         for k in range(arms):
             self.shoot(base + t * 2.0 + TAU * k / arms, 200, size=7, color=(235, 225, 255))
             self.shoot(base - t * 1.5 + TAU * (k + 0.5) / arms, 150, size=6, color=MAID_PINK)
@@ -737,8 +737,10 @@ def mop_sweep(self, run):
     rot = random.choice([-1, 1]) * 1.2
     beam(run, self.pos, base - rot * 0.8, 1500, 30, self.dmg * 1.2, 1.4, 0.8, SOAP, rot=rot, follow=self)
     yield 1.2
+    beam(run, self.pos, self.aim() + rot * 0.8, 1500, 30, self.dmg * 1.2, 1.2, 0.6, SOAP, rot=-rot, follow=self)
+    yield 1.0  # and back the other way
     for p in targets(run):
-        for _ in range(self.n(2)):
+        for _ in range(self.n(3)):
             pos = p.pos + vec_from_angle(random.uniform(0, TAU), random.uniform(60, 220))
             run.hazards.append(Hazard(pos, 64, self.dmg * 0.4, 4.0, "enemy", "frost", SOAP))
     yield 1.2
@@ -751,10 +753,10 @@ def nya_pounce(self, run):
 
 def serving_trays(self, run):
     """Silver trays thrown out in a fan like boomerangs: they fly out, turn, and come back past her."""
-    for w in range(self.n(2)):
+    for w in range(self.n(3)):
         a = self.aim(0.3, 360)
-        for i in range(5):
-            b = self.shoot(a + (i - 2) * 0.3, 360, size=12, color=(215, 220, 232))
+        for i in range(7):
+            b = self.shoot(a + (i - 3) * 0.26, 380, size=12, color=(215, 220, 232))
             b.rev = 0.95
         run.sound.play("enemy_shot", pos=self.pos)
         yield 0.85
