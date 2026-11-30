@@ -511,7 +511,7 @@ BOSSES = {
                    attacks=["chalk_board", "pop_quiz", "chalk_spray", "summon_students"], move="stalk", subtitle="the lecturer", item="bluepaint", speed=100,
                    phase2=dict(name="Maikel-Blaas", sprite="Random shit/Maikel-Blaas",
                                attacks=["frost_rings", "cross_lasers", "pop_quiz", "chalk_board"])),
-    "blaas": dict(name="Maikel-Blaas", sprite="Random shit/Maikel-Blaas", hp=2000, height=135,
+    "blaas": dict(name="Maikel-Blaas", sprite="Random shit/Maikel-Blaas", hp=2500, height=135,
                   attacks=["frost_rings", "cross_lasers", "icicle_rain", "freeze_field"], move="drift", subtitle="cold as ice",
                   item="bluepaint", speed=115),
     "arnoud": dict(name="Arnoud van Breukelen", sprite="Everyoen/Arnoud van Breukelen", hp=2500, height=150,

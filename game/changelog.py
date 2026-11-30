@@ -21,7 +21,7 @@ UPDATES = [
                 "Rocket Launcher: 75 damage, bigger blast, rockets follow your cursor",
                 "More room shapes: subrooms, hallways and odd walls",
                 "Doors can sit anywhere along a wall",
-                "Maikel-Blaas is tougher: more HP, faster, and denser ice rings and bullet fans",
+                "Maikel-Blaas is much tougher: more HP, faster, and denser ice rings, icicle rain and frost fields",
                 "Gold comes slower: every coin is worth 30% less",
                 "Ali Shalileh is tougher: more HP, faster, and more briefcases, stock crashes and contracts"]),
     dict(version="0.16", date="2026-11-30", title="Full Edition",

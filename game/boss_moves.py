@@ -529,20 +529,28 @@ def summon_students(self, run):
 # ======================================================================= MAIKEL-BLAAS - ice
 def icicle_rain(self, run):
     spots = [V(random.uniform(ROOM.left + 40, ROOM.right - 40), random.uniform(ROOM.top + 40, ROOM.bottom - 40))
-             for _ in range(self.n(10))] + [V(p.pos) for p in targets(run)]
+             for _ in range(self.n(16))] + [V(p.pos) for p in targets(run)]
     for s in spots:
-        run.hazards.append(Hazard(s, 46, 0, 0, "enemy", "bomb", (150, 210, 255), fuse=random.uniform(0.9, 1.5),
+        run.hazards.append(Hazard(s, 52, 0, 0, "enemy", "bomb", (150, 210, 255), fuse=random.uniform(0.9, 1.5),
                                   burst=self.dmg))
-    yield 1.8
+    yield 0.9
+    for p in targets(run):  # a second volley where the players ran to
+        for _ in range(3):
+            s = p.pos + p.vel * 0.5 + vec_from_angle(random.uniform(0, TAU), random.uniform(0, 70))
+            run.hazards.append(Hazard(s, 52, 0, 0, "enemy", "bomb", (150, 210, 255), fuse=random.uniform(0.8, 1.1),
+                                      burst=self.dmg))
+    yield 1.2
 
 
 def freeze_field(self, run):
     for p in targets(run):
-        for i in range(5):
-            pos = p.pos + vec_from_angle(TAU * i / 5 + random.uniform(-0.3, 0.3), random.uniform(60, 160))
-            run.hazards.append(Hazard(pos, 48, 8 * run.dmg_mult(), 4.0, "enemy", "frost", (150, 210, 255)))
-    self.ring(self.n(14), 150, 0, color=(150, 210, 255))
-    yield 1.2
+        for i in range(7):
+            pos = p.pos + vec_from_angle(TAU * i / 7 + random.uniform(-0.3, 0.3), random.uniform(60, 170))
+            run.hazards.append(Hazard(pos, 52, 10 * run.dmg_mult(), 4.5, "enemy", "frost", (150, 210, 255)))
+    self.ring(self.n(20), 150, 0, color=(150, 210, 255))
+    yield 0.5
+    self.ring(self.n(20), 210, math.pi / self.n(20), color=(150, 210, 255))
+    yield 1.0
 
 
 # ======================================================================= ARNOUD VAN BREUKELEN - the director
