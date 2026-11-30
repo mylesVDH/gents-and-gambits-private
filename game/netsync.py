@@ -119,7 +119,7 @@ def me_snapshot(p):
         "id": p.pid, "gold": p.gold, "keys": p.keys, "blanks": p.blanks, "ess": p.essence, "def": p.defiance,
         "items": p.items, "order": p.item_order, "active": p.active, "acd": round(p.active_cd, 2),
         "special": p.special, "scd": round(p.special_cd, 2), "dashc": round(p.dash_charges, 2),
-        "stats": p.stats, "boons": p.boons, "slots": p.slots, "shield": round(p.shield_hp, 1),
+        "stats": p.stats, "boons": p.boons, "slots": p.slots, "abil": p.abil, "shield": round(p.shield_hp, 1),
         "barrier": round(p.barrier, 1), "cur": p.cur, "kills": p.kills,
         "weapons": [[w.id, w.mag_left, w.mag_size(p), w.ammo, round(max(0, w.reload_t), 2), w.starter]
                     for w in p.weapons],
@@ -157,6 +157,7 @@ class PlayerView(Player):
         self.pos, self.vel, self.target = V(ROOM.center), V(), V(ROOM.center)
         self.radius, self.height = 17, 70
         self.items, self.item_order, self.boons = {}, [], {}
+        self.abil = {}
         self.slots = {"attack": None, "dash": None, "special": None}
         self.weapons = [WeaponView("pistol")]
         self.cur = 0
@@ -423,6 +424,7 @@ class ClientWorld(World):
         v.items, v.item_order, v.active, v.active_cd = me["items"], me["order"], me["active"], me["acd"]
         v.special, v.special_cd, v.dash_charges = me["special"], me["scd"], me["dashc"]
         v.stats, v.boons, v.slots = me["stats"], me["boons"], me["slots"]
+        v.abil = me.get("abil", {})
         v.shield_hp, v.barrier, v.kills = me["shield"], me["barrier"], me["kills"]
         ws = []
         for wid, mag, size, ammo, rel, starter in me["weapons"]:

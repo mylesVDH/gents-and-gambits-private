@@ -17,6 +17,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.argv = ["autoplay.py", "solo"]
 import autoplay as A  # noqa: E402
 from game import content as C  # noqa: E402
+from game import abilities as AB  # noqa: E402
 from game.session import Session  # noqa: E402
 from game.run import Run  # noqa: E402
 from game.scenes import GameScene  # noqa: E402
@@ -2468,11 +2469,202 @@ def discord(app):
     return all(res.values())
 
 
+def no_ability_cards(fn):
+    """Run a section with ability cards switched off in level-ups (it counts items and blessings in its pickers)."""
+    def run_it(app):
+        chance, pity = AB.CHANCE, AB.PITY
+        AB.CHANCE, AB.PITY = 0.0, 10 ** 9
+        try:
+            return fn(app)
+        finally:
+            AB.CHANCE, AB.PITY = chance, pity
+    return run_it
+
+
+def abilities(app):
+    """Ability cards in level-ups: the offer rules, picking, co-op, the card table and its Chinese."""
+    import json
+    from game import i18n as I
+    from game import netsync as ns
+    res = {}
+
+    def mk(cid, extra=()):
+        roster = [dict(pid=0, name="A", char=cid, upgrades={})] + [
+            dict(pid=i + 1, name="B", char=c, upgrades={}) for i, c in enumerate(extra)]
+        random.seed(5)
+        run = Run(app, roster, 1, {"start_floor": 1}, 0)
+        for q in run.players:
+            q.god = False
+            q.first_level_done = True
+        return run, run.players[0]
+
+    def open_level(run, p):
+        p.level_bank = max(1, p.level_bank)
+        p.boon_choice = None
+        run.open_level_choice(p)
+        return p.boon_choice
+
+    def seen(run, p, rolls=600):
+        out = set()
+        for _ in range(rolls):
+            p.abil_dry = 3
+            bc = open_level(run, p)
+            out |= {o[0] for o, t in zip(bc["offers"], bc["types"]) if t == "ability"}
+        return out
+
+    run, me = mk("mika")
+    n, ok = 0, True
+    for _ in range(2000):
+        me.abil_dry = 0
+        bc = open_level(run, me)
+        if "ability" in bc["types"]:
+            n += 1
+            ok &= bc["types"] == ["item", "ability", "boon"] and bc["offers"][1][0].startswith("slam_") \
+                and bc["offers"][1][1] == 1
+    res["ability card share 30-40%"] = 0.30 <= n / 2000 <= 0.40
+    res["a picker with one: item, ability, blessing; a slam card at Lv 1"] = ok and n > 0
+    ok = True
+    for _ in range(100):
+        me.abil_dry = AB.PITY
+        ok &= "ability" in open_level(run, me)["types"]
+    res["pity: 3 dry level-ups -> the next has one"] = ok
+    chance, AB.CHANCE = AB.CHANCE, 0.0
+    me.abil_dry = 0
+    for _ in range(3):
+        open_level(run, me)
+    dry = me.abil_dry
+    bc = open_level(run, me)
+    AB.CHANCE = chance
+    res["dry counter counts up, then the pity card comes and resets it"] = dry == 3 and \
+        "ability" in bc["types"] and me.abil_dry == 0
+    run, me = mk("mika")
+    me.first_level_done = False
+    me.abil_dry = 3
+    bc = open_level(run, me)
+    res["the first level picker never has one"] = bc["types"] == ["boon"] * 3 and me.abil_dry == 3
+
+    run, me = mk("david")
+    s = seen(run, me)
+    res["david solo: no coop cards, no Rapid Doses before Antidote"] = bool(s) and not any(
+        AB.ABILITIES[a]["coop"] for a in s) and "heal_rapid" not in s and "heal_antidote" in s
+    me.abil["heal_antidote"] = 1
+    res["david solo: Rapid Doses after Antidote"] = "heal_rapid" in seen(run, me)
+    run, me = mk("david", ["mika"])
+    res["david in co-op: coop cards and Rapid Doses"] = {"heal_triage", "heal_overdose", "heal_medic", "med_defib",
+                                                         "heal_rapid"} <= seen(run, me)
+    run, me = mk("maikel")
+    res["maikel: blink and blade cards"] = {AB.ABILITIES[a]["owner"] for a in seen(run, me)} == {"blink", "blade"}
+    run, me = mk("ham")
+    res["ham: only fan cards"] = {a.split("_")[0] for a in seen(run, me)} == {"fan"}
+
+    # Lv 3 is never offered; nothing left -> a normal item card
+    run, me = mk("mika")
+    me.abil["slam_big"] = 3
+    res["a Lv 3 card is never offered"] = "slam_big" not in seen(run, me)
+    for a, c in AB.ABILITIES.items():
+        if c["owner"] == "slam":
+            me.abil[a] = 3
+    me.abil_dry = 3
+    bc = open_level(run, me)
+    res["all cards at Lv 3: the second card is an item"] = bc["types"] == ["item", "item", "boon"] and \
+        AB.roll(run, me) is None
+
+    # picking: +1 rank, one banked level, the next picker rolls afresh
+    run, me = mk("mika")
+    me.abil_dry = 3
+    me.level_bank = 2
+    bc = open_level(run, me)
+    aid = bc["offers"][1][0]
+    pick(run, me, 1)
+    res["picking raises the rank and consumes a level"] = me.abil == {aid: 1} and me.level_bank == 1 and \
+        not me.boon_choice and me.inv >= 1.0
+    me.abil_dry = 3
+    bc = open_level(run, me)
+    res["the next picker rolls afresh"] = bc["types"][1] == "ability" and bc["left"] == 1
+    me.abil = {aid: 2}
+    me.boon_choice = dict(kind="level", level=3, offers=[["x", 1], [aid, 3], ["y", 1]],
+                          types=["item", "ability", "boon"], opened=-99.0, left=1)
+    me.level_bank = 1
+    pick(run, me, 1)
+    res["a Lv 2 card picked goes to Lv 3"] = me.abil[aid] == 3
+    me.boon_choice = dict(kind="level", level=3, offers=[["x", 1], [aid, 4], ["y", 1]],
+                          types=["item", "ability", "boon"], opened=-99.0, left=1)
+    me.level_bank = 1
+    pick(run, me, 1)
+    res["a rank never goes past Lv 3"] = me.abil[aid] == 3
+
+    # co-op: player 2 picks, only their cards change; a client sees the same
+    run, a = mk("mika", ["maikel"])
+    b = run.players[1]
+    b.abil_dry = 3
+    b.level_bank = 1
+    bc = open_level(run, b)
+    aid = bc["offers"][1][0]
+    pick(run, b, 1)
+    res["co-op: player 2's card is theirs"] = b.abil == {aid: 1} and not a.abil
+    try:
+        snap = ns.common_snapshot(run, [])
+        snap["me"] = json.loads(json.dumps(ns.me_snapshot(b)))
+        cw = ns.ClientWorld(app, 1)
+        cw.floor_sig = snap.get("fs")
+        cw.apply_snap(json.loads(json.dumps(snap)))
+        res["co-op: the client's abil equals the host's"] = cw.pviews[1].abil == b.abil
+    except Exception:
+        traceback.print_exc()
+        res["co-op: the client's abil equals the host's"] = False
+
+    # old pickers and players without `abil` still work
+    run, me = mk("mika")
+    iid = next(i for i, d in C.ITEMS.items() if d["rarity"] != "boss")
+    me.level_bank = 1
+    me.boon_choice = dict(kind="level", level=2, offers=[[iid, "common"]], opened=-99.0, left=1)
+    try:
+        run.choose_boon(me, 0)
+        ok = me.items.get(iid) == 1 and not me.boon_choice
+    except Exception:
+        traceback.print_exc()
+        ok = False
+    res["an old picker (no types) still takes the item"] = ok
+    bare = type("Bare", (), {})()
+    res["val/rank/cd_cut on a player without abil"] = AB.val(bare, "slam_big") == 0 and AB.rank(bare, "slam_big") == 0 \
+        and AB.cd_cut(bare) == 0 and AB.val2(bare, "fan_hot") == 0 and AB.pool(bare, True) == []
+    me.abil = {"fan_quick": 3, "oc_coolant": 3, "bub_soap": 3}
+    res["cd_cut is capped at 35%"] = AB.cd_cut(me) == AB.CD_CAP
+    me.abil = {"fan_hot": 2}
+    res["val and val2 read the rank"] = AB.val(me, "fan_hot") == 40 and AB.val2(me, "fan_hot") == 1
+
+    # the table: 50 cards, 3 values, a name, text with {v}; every English text has Chinese
+    per = {}
+    for c in AB.ABILITIES.values():
+        per[c["owner"]] = per.get(c["owner"], 0) + 1
+    res["50 cards: 4 per special, 5 heal gun, 5 blade"] = len(AB.ABILITIES) == 50 and per.pop("healgun") == 5 and \
+        per.pop("blade") == 5 and set(per) == set(AB.OWNER_NAMES) - {"healgun", "blade"} and \
+        all(v == 4 for v in per.values())
+    prefixes = ("fan", "slam", "oc", "orb", "bub", "med", "beam", "sun", "gren", "blink", "heal", "blade")
+    res["every card: 3 vals, a name, {v} in the text, an owner prefix"] = all(
+        len(c["vals"]) == 3 and c["name"] and "{v}" in c["desc"] and a.split("_")[0] in prefixes and
+        (not c["needs"] or c["needs"] in AB.ABILITIES) and ("{w}" in c["desc"]) == bool(c["extra"])
+        for a, c in AB.ABILITIES.items())
+    I.load("zh")
+    try:
+        texts = [c["name"] for c in AB.ABILITIES.values()] + list(AB.OWNER_NAMES.values()) + \
+            [AB.text(a, r) for a in AB.ABILITIES for r in (1, 2, 3)]
+        missing = [t for t in texts if I.tr(t) == t]
+    finally:
+        I.load("en")
+    if missing:
+        print("   no Chinese for:", missing[:6])
+    res["every name and text has Chinese"] = not missing
+    for k, v in res.items():
+        print(f"  {k:28s} {'OK' if v else 'FAIL'}")
+    return all(res.values())
+
+
 def main():
     app = A.fresh_app("content")
     good = True
     for name, fn in (("actives", actives), ("synergies", synergies), ("daily", daily),
-                     ("new content", new_content), ("levels", levels), ("blessing levels", blessing_levels),
+                     ("new content", new_content), ("levels", levels), ("blessing levels", no_ability_cards(blessing_levels)), ("abilities", abilities),
                      ("item sources", sources), ("picker safety", picker_safe), ("medic", medic), ("melee", melee), ("shots", shots), ("rocket", rocket), ("quest defs", quest_defs), ("quest progress", quest_progress),
                      ("quest board", quest_board), ("doors", doors), ("discord", discord)):
         print(name.upper())

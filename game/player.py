@@ -196,6 +196,8 @@ class Player:
         self.walk_t = 0.0
         self.kills = 0
         self.hits_taken = 0
+        self.abil = {}  # ability cards held: card id -> rank 1..3 (game/abilities.py)
+        self.abil_dry = 0  # level-ups in a row without an ability card (the pity counter)
         self.first_level_done = False  # the first level-up of a run offers 3 blessings from 3 gods
         self.boon_choice = None  # an open picker: god upgrades (kind absent), a level-up item (kind="level") or a quest picker (kind="quests"/"quest_reward")
         self.level, self.xp, self.level_bank = 1, 0.0, 0  # level_bank: level-ups still to pick an item for

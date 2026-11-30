@@ -12,6 +12,7 @@ from .dungeon import generate_floor, OPP, door_pos, door_rect
 from .fx import FX
 from .world import World
 from . import content as C
+from . import abilities
 from . import runlog
 from .quests import QuestLog
 from .runlog import RunLog
@@ -1095,7 +1096,8 @@ class Run(World):
     def open_level_choice(self, p):
         """A level-up's cards: LEVEL_CHOICES - 1 different items (never boss items, better odds when higher) and one
         god blessing (last). A player's first level-up of the run is 3 blessings from 3 different gods. `types` says
-        which card is which ("item" / "boon"); a picker without it (old state) is all items."""
+        which card is which ("item" / "ability" / "boon"); a picker without it (old state) is all items. On a normal
+        level-up the second item may be an ability card (see game/abilities.py)."""
         bias = min(0.25, 0.015 * (p.level - 1))
         boons, gods = [], []
         for _ in range(C.LEVEL_CHOICES if not getattr(p, "first_level_done", False) else 1):
@@ -1113,9 +1115,18 @@ class Run(World):
                     break
             seen.add(iid)
             items.append((iid, rar))
-        p.boon_choice = dict(kind="level", level=p.level - p.level_bank + 1, offers=items + boons,
-                             types=["item"] * len(items) + ["boon"] * len(boons), left=p.level_bank,
-                             opened=self.time)
+        types = ["item"] * len(items) + ["boon"] * len(boons)
+        if len(items) == 2 and len(boons) == 1:  # a normal level-up (not the first): the second item may be an ability card
+            aid = None
+            if getattr(p, "abil_dry", 0) >= abilities.PITY or random.random() < abilities.CHANCE:
+                aid = abilities.roll(self, p)
+            if aid:
+                items[1], types[1] = (aid, abilities.rank(p, aid) + 1), "ability"
+                p.abil_dry = 0
+            else:
+                p.abil_dry = getattr(p, "abil_dry", 0) + 1
+        p.boon_choice = dict(kind="level", level=p.level - p.level_bank + 1, offers=items + boons, types=types,
+                             left=p.level_bank, opened=self.time)
         self.sound.play("item", pos=p.pos)
 
     def open_quest_reward(self, p):
@@ -1155,6 +1166,17 @@ class Run(World):
         p.inv = max(p.inv, 1.0)
         self.give_item(iid, p)
 
+    def choose_level_ability(self, p, aid):
+        """A level-up's ability card: one banked level, then the card goes up a rank (Lv 3 at most)."""
+        p.boon_choice = None
+        p.level_bank = max(0, p.level_bank - 1)
+        p.first_level_done = True
+        p.inv = max(p.inv, 1.0)
+        p.abil[aid] = min(abilities.MAX_RANK, p.abil.get(aid, 0) + 1)
+        c = abilities.ABILITIES[aid]
+        p.item_toast = [c["name"], abilities.text(aid, p.abil[aid]), abilities.COLOR, 3.0]
+        self.sound.play("item", pos=p.pos)
+
     def choose_level_blessing(self, p, bid, ri):
         """A level-up's blessing card: one banked level, then the blessing as the orb gave it."""
         p.level_bank = max(0, p.level_bank - 1)
@@ -1183,6 +1205,8 @@ class Run(World):
             types = bc.get("types")
             if types and types[index] == "boon":
                 self.choose_level_blessing(player, *bc["offers"][index])
+            elif types and types[index] == "ability":
+                self.choose_level_ability(player, bc["offers"][index][0])
             else:
                 self.choose_level_item(player, bc["offers"][index][0])
             return

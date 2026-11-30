@@ -5,6 +5,7 @@ from .settings import W, H, ROOM, ROOM_OUTER, BOON_RARITY, RARITY_COL, VIEW_INNE
 from .util import draw_text
 from .entities import draw_item_icon
 from . import content as C
+from . import abilities as AB
 from . import theme as T
 
 BAND_H = ROOM_OUTER.top - 2  # the strip above the room
@@ -882,6 +883,29 @@ def draw_quest_panel(surf, rect, view):
             y += 6
 
 
+def draw_ability_card(surf, p, r, aid, rk, on, idx):
+    """An ability card in a level-up: the same rect as an item card, teal, with the rank it would give."""
+    c = AB.ABILITIES[aid]
+    col = AB.COLOR
+    T.box(surf, r, T.SURF, T.GOLD if on else col, 3)
+    head = pygame.Rect(r.x + 3, r.y + 3, r.width - 6, 48)
+    pygame.draw.rect(surf, tuple(v // 5 for v in col), head)
+    T.caps(surf, f"ABILITY · {AB.OWNER_NAMES[c['owner']]}", (head.x + 16, head.centery), col, 13, 0.12, "midleft")
+    held = AB.rank(p, aid)
+    if held:
+        T.caps(surf, f"YOU HAVE Lv {held}", (head.right - 16, head.centery), T.TEXT, 12, 0.12, "midright")
+    for k in range(AB.MAX_RANK):  # three rank pips, filled up to the rank this pick gives
+        cx, cy = r.x + 40 + k * 44, head.bottom + 64
+        pygame.draw.circle(surf, col if k < rk else T.LINE_HI, (cx, cy), 15, 0 if k < rk else 3)
+    T.text(surf, T.display(22), f"Lv {rk} / {AB.MAX_RANK}", (r.right - 18, head.bottom + 64), col, "midright")
+    T.text(surf, T.display(26), T.fit(T.display(26), c["name"], r.width - 36), (r.x + 18, head.bottom + 122), T.TEXT)
+    for j, ln in enumerate(T.wrap(T.body(16), AB.text(aid, rk), r.width - 36)[:5]):
+        T.text(surf, T.body(16), ln, (r.x + 18, head.bottom + 162 + j * 21), T.TEXT_2)
+    pygame.draw.line(surf, T.LINE, (r.x + 3, r.bottom - 44), (r.right - 4, r.bottom - 44))
+    T.text(surf, T.body(14, True), "Ability", (r.x + 18, r.bottom - 22), col, "midleft")
+    T.text(surf, T.body(14), f"Press {idx + 1}", (r.right - 18, r.bottom - 22), T.MUTED, "midright")
+
+
 def draw_level_choice(surf, run, mouse, sel=None):
     """LEVEL UP: three cards (items, plus a god's blessing after the first level) to pick one from; same layout and input as the upgrade cards."""
     a = run.assets
@@ -915,6 +939,9 @@ def draw_level_choice(surf, run, mouse, sel=None):
         if types[i] == "boon":
             draw_blessing_card(surf, run, cards[i].move(0, -8 if i == active else 0), iid, _rar, i == active, i)
             continue
+        if types[i] == "ability":
+            draw_ability_card(surf, p, cards[i].move(0, -8 if i == active else 0), iid, _rar, i == active, i)
+            continue
         d = C.ITEMS[iid]
         col = RARITY_COL.get(d["rarity"], T.LINE_HI)
         r = cards[i].move(0, -8 if i == active else 0)
@@ -940,7 +967,8 @@ def draw_level_choice(surf, run, mouse, sel=None):
     T.box(surf, accept, (tuple(min(255, c + 18) for c in T.GOLD) if accept.collidepoint(mouse) else T.GOLD)
           if can else T.SURF, T.GOLD if can else T.LINE_HI, 2)
     if can:
-        nm = (C.BOONS if types[active] == "boon" else C.ITEMS)[offers[active][0]]["name"]
+        nm = (C.BOONS if types[active] == "boon" else AB.ABILITIES if types[active] == "ability" else C.ITEMS)[
+            offers[active][0]]["name"]
     label = f"TAKE {nm.upper()}" if can else ("PICK A BLESSING" if "item" not in types else
                                                "PICK A CARD" if "boon" in types else "PICK AN ITEM")
     f = T.display(18)
@@ -1065,6 +1093,17 @@ def draw_pause(surf, run, mouse):
         T.text(surf, T.body(15, True), f"{d['name']} Lv{lvl}", (x, y), col)
         if pygame.Rect(x, y, 220, 22).collidepoint(mouse):
             hover_txt = (d["name"], d["desc"].format(v=f"{val:g}"), col)
+    held = [(aid, rk) for aid, rk in p.abil.items() if aid in AB.ABILITIES]
+    if held:
+        ar = pygame.Rect(930, 610, 310, 100)
+        T.box(surf, ar)
+        T.caps(surf, "ABILITIES", (ar.x + 16, ar.y + 10), T.MUTED, 13)
+        for i, (aid, rk) in enumerate(held[:10]):
+            x, y = ar.x + 16 + (i % 2) * 148, ar.y + 32 + (i // 2) * 13
+            T.text(surf, T.body(12, True), T.fit(T.body(12, True), f"{AB.ABILITIES[aid]['name']} Lv{rk}", 140),
+                   (x, y), AB.COLOR)
+            if pygame.Rect(x, y, 140, 13).collidepoint(mouse):
+                hover_txt = (AB.ABILITIES[aid]["name"], AB.text(aid, rk), AB.COLOR)
     if hover_txt:
         hr = pygame.Rect(420, 650, 480, 56)
         T.box(surf, hr, T.BG, hover_txt[2], 2)

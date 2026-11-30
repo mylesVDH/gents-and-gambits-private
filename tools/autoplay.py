@@ -75,7 +75,7 @@ class Bot:
     def pick(self, w, bc):
         """The card to take in an open picker. The quest board: a Greater quest whose slot is free, then main
         quests, else leave (-1). A level-up: the first picker (3 blessings) takes a blessing; after that the
-        blessing card on every 3rd level-up (so runs exercise them) and the first item card otherwise; anything
+        blessing card on every 3rd level-up (so runs exercise them), else the ability card when there is one, else the first item card; anything
         else (the quest-reward pick): the first card."""
         if bc.get("kind") == "level" and "boon" in (bc.get("types") or ()):
             types = list(bc["types"])
@@ -85,6 +85,8 @@ class Bot:
                 self._lvl_n = getattr(self, "_lvl_n", 0) + 1
             if types.count("boon") > 1 or self._lvl_n % 3 == 0:
                 return types.index("boon")
+            if "ability" in types:
+                return types.index("ability")
             return types.index("item") if "item" in types else 0
         if bc.get("kind") != "quests":
             return 0
