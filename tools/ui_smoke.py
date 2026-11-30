@@ -150,6 +150,37 @@ for _ in range(200):  # until the floor banner is gone
 shot("shots_all")
 assert all(bx.look in _shots.LOOKS for bx in run.bullets)
 run.bullets.clear()
+# every new room shape, built round off-centre doors, with the player standing inside
+import random as _random  # noqa: E402
+from game import dungeon as _D  # noqa: E402
+from game import settings as _S  # noqa: E402
+start_room = run.room
+for shp in _D.NEW_SHAPES:
+    room = _D.Room(0, 0, "combat")
+    room.size = start_room.size
+    _S.set_room_size(room.size)
+    offs = {"N": 0.34, "S": 0.62, "W": 0.4, "E": 0.66}
+    for k in range(200):
+        _random.seed(k)
+        walls = _D.shape_walls(shp, offs)
+        if walls is not None and _D.layout_ok(walls, offs):
+            break
+    else:
+        raise AssertionError("no " + shp + " room fits the off-centre doors")
+    room.shape, room.walls, room.obstacles, room.door_off = shp, walls, list(walls), offs
+    room.doors = {d: tuple(next(iter(run.rooms))) for d in "NSWE"}
+    room.cleared = room.visited = True
+    run.enter_room(room, "E")
+    for _ in range(3):
+        step()
+    shot("room_" + shp)
+    if out:  # the whole room, not just what the camera shows
+        bg = run.room_bg(room)
+        pygame.image.save(pygame.transform.smoothscale(bg.subsurface(_S.ROOM_OUTER.clip(bg.get_rect())), (
+            _S.ROOM_OUTER.w // 3, _S.ROOM_OUTER.h // 3)), os.path.join(out, "room_" + shp + "_all.png"))
+run.enter_room(start_room, None)
+_S.set_room_size(start_room.size)
+step()
 # chat: enter, type, enter
 step(ev_key(pygame.K_RETURN))
 assert app.scene.session.chat.typing

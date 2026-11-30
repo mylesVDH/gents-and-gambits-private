@@ -251,7 +251,12 @@ class ClientWorld(World):
             if len(row) > 10 and row[10]:
                 r.size = tuple(row[10])
             if len(row) > 11 and isinstance(row[11], dict):  # where the doors sit (older hosts don't send it)
-                r.door_off = {d: float(f) for d, f in row[11].items() if d in "NSWE"}
+                for d, f in row[11].items():  # a bad value from the host can't put a door off its wall
+                    try:
+                        if d in "NSWE":
+                            r.door_off[d] = min(1, max(0, float(f)))
+                    except (TypeError, ValueError):
+                        pass
             self.rooms[(gx, gy)] = r
         self.room = self.rooms.get((0, 0)) or next(iter(self.rooms.values()))
         self.floor_sig = [self.floor_idx, self.loop, len(self.rooms), self.sub]

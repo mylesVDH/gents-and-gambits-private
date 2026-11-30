@@ -1981,10 +1981,49 @@ def doors(app):
     res["netsync: floor message keeps door_off"] = same
     res["netsync: a row without door_off rebuilds centred"] = legacy
 
-    # 7. speed: sliding doors cost at most 1.5x a floor's generation time
+    # 7. ten new room shapes: subrooms, hallways and odd walls that respect the sliding doors
+    NEW = ["four", "twin", "chamber", "zigzag", "crossroads", "ring", "diagonal", "ubay", "fingers", "alcoves"]
+    res["SHAPES has the ten new ids, each once"] = all(D.SHAPES.count(n) == 1 for n in NEW)
+    counts = {n: 0 for n in NEW}
+    connected = clear = inside = chamber_ok = True
+    for seed in range(200):
+        random.seed(seed)
+        S.set_room_size(S.room_size_for(1 + seed % 6))
+        r = D.Room(0, 0, "combat")
+        D.build_combat_room(r)
+        counts[r.shape] = counts.get(r.shape, 0) + 1
+        connected &= D.layout_ok(r.obstacles + r.pits, r.door_off)
+        L, T, R_, B = S.ROOM.left, S.ROOM.top, S.ROOM.right, S.ROOM.bottom
+        c = {d: D._door_c(d, D.door_frac(r, d)) for d in "NSWE"}
+        d_ = 3 * D._CW // 2
+        cors = [pygame.Rect(c["N"] - D._CW, T, 2 * D._CW, d_), pygame.Rect(c["S"] - D._CW, B - d_, 2 * D._CW, d_),
+                pygame.Rect(L, c["W"] - D._CW, d_, 2 * D._CW), pygame.Rect(R_ - d_, c["E"] - D._CW, d_, 2 * D._CW)]
+        if r.shape in NEW:
+            clear &= not any(w.colliderect(k) for w in r.walls for k in cors)
+        inside &= all(S.ROOM.contains(w) for w in r.walls)
+        if r.shape == "chamber":  # the reward spot (the room's middle) is never inside the side chamber
+            r.reward = "gold"
+            chamber_ok &= not any(w.collidepoint(S.ROOM.center) for w in r.walls)
+    S.set_room_size(None)
+    print("  shape counts over 200 rooms:", {k: v for k, v in sorted(counts.items())})
+    res["200 rooms: every new shape appears >= 5 times"] = all(counts[n] >= 5 for n in NEW)
+    res["  every room passes layout_ok with its doors"] = connected
+    res["  no new-shape wall touches a door's corridor"] = clear
+    res["  no wall lies outside ROOM"] = inside
+    rr = D.Room(0, 0, "challenge")
+    other = set()
+    for seed in range(60):
+        random.seed(seed)
+        S.set_room_size(S.room_size_for(1))
+        D.build_room(rr)
+        other.add(rr.shape)
+    S.set_room_size(None)
+    res["  other room kinds never get the new shapes"] = not (other & set(NEW))
+
+    # 8. speed: sliding doors cost at most 1.5x a floor's generation time
     def gen_time(offsets):
         best = 9e9
-        for _rep in range(2):
+        for _rep in range(5):
             t0 = time.perf_counter()
             for i in range(10):
                 random.seed(100 + i)

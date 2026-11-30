@@ -292,7 +292,9 @@ def random_layout(offs=None):
 
 
 # --------------------------------------------------------------- room shapes (walls fill part of the room)
-SHAPES = ["normal"] * 4 + ["small", "small", "hall", "tall", "plus", "lcorner", "pillar"]
+SHAPES_BASE = ["normal"] * 4 + ["small", "small", "hall", "tall", "plus", "lcorner", "pillar"]
+NEW_SHAPES = ["four", "twin", "chamber", "zigzag", "crossroads", "ring", "diagonal", "ubay", "fingers", "alcoves"]
+SHAPES = SHAPES_BASE + NEW_SHAPES  # combat rooms roll any of them; other room kinds only SHAPES_BASE
 _CW = 80  # half-width of the corridor kept open to every door
 
 
@@ -313,6 +315,188 @@ def _band_v(x0, x1, y0=None, y1=None, y=None):
     return [b for b in bands if b.w > 0 and b.h > 0]
 
 
+# ---- the ten new combat-room shapes: subrooms, hallways and odd walls (thin inner walls are _TW thick)
+_TW = 46
+
+
+def _corridors(dx):
+    """The strip kept open in front of every door: +-_CW wide, 1.5 * _CW deep (dx: door positions by side)."""
+    L, T, R, B = ROOM.left, ROOM.top, ROOM.right, ROOM.bottom
+    d = 3 * _CW // 2
+    return [pygame.Rect(dx["N"] - _CW, T, 2 * _CW, d), pygame.Rect(dx["S"] - _CW, B - d, 2 * _CW, d),
+            pygame.Rect(L, dx["W"] - _CW, d, 2 * _CW), pygame.Rect(R - d, dx["E"] - _CW, d, 2 * _CW)]
+
+
+def _pick(lo, hi, avoid, margin):
+    """A random coordinate in [lo, hi] at least margin from every value in avoid (None when there is none)."""
+    ok = [c for c in range(int(lo), int(hi) + 1, 10) if all(abs(c - a) >= margin for a in avoid)]
+    return random.choice(ok) if ok else None
+
+
+def _gap_h(x0, x1, y, gaps, w):
+    """A thin horizontal wall from x0 to x1 centred on y, with openings w wide centred on each of gaps."""
+    out, x = [], x0
+    for g in sorted(gaps):
+        if g - w // 2 > x:
+            out.append(pygame.Rect(int(x), y - _TW // 2, int(g - w // 2 - x), _TW))
+        x = g + w // 2
+    if x < x1:
+        out.append(pygame.Rect(int(x), y - _TW // 2, int(x1 - x), _TW))
+    return out
+
+
+def _gap_v(x, y0, y1, gaps, w):
+    out, y = [], y0
+    for g in sorted(gaps):
+        if g - w // 2 > y:
+            out.append(pygame.Rect(x - _TW // 2, int(y), _TW, int(g - w // 2 - y)))
+        y = g + w // 2
+    if y < y1:
+        out.append(pygame.Rect(x - _TW // 2, int(y), _TW, int(y1 - y)))
+    return out
+
+
+def _new_shape(shape, dx):
+    """Walls for one of NEW_SHAPES round the doors at dx, or None when this roll can't keep the doors clear."""
+    L, T, R, B = ROOM.left, ROOM.top, ROOM.right, ROOM.bottom
+    W, H, cx, cy = ROOM.width, ROOM.height, ROOM.centerx, ROOM.centery
+    cors = _corridors(dx)
+    nx, sx, wy, ey = dx["N"], dx["S"], dx["W"], dx["E"]
+    m = _CW + _TW // 2 + 10  # a thin wall's centre line stays this far from a door's middle
+    walls = None
+    if shape == "four":  # an off-centre cross of inner walls with doorways: four subrooms
+        x = _pick(L + W * 0.30, L + W * 0.70, [nx, sx, cx], m)
+        y = _pick(T + H * 0.30, T + H * 0.70, [wy, ey], m)
+        if x is None or y is None:
+            return None
+        walls = (_gap_h(L, R, y, [L + W * 0.16, cx, L + W * 0.84], 120)
+                 + _gap_v(x, T, B, [T + H * 0.2, T + H * 0.8], 90))
+    elif shape == "twin":  # two rooms side by side, joined through two doorways
+        x = _pick(L + W * 0.34, L + W * 0.66, [nx, sx], m)
+        if x is None:
+            return None
+        walls = _gap_v(x, T, B, [T + H * 0.22, T + H * 0.78], 100)
+    elif shape == "chamber":  # a closed chamber in a corner with one narrow way in; never holds a door
+        w, h = int(W * 0.30), int(H * 0.42)
+        opts = []
+        for right in (True, False):
+            for bottom in (True, False):
+                box = pygame.Rect(R - w if right else L, B - h if bottom else T, w, h)
+                if not any(box.inflate(40, 40).colliderect(c) for c in cors):
+                    opts.append((right, bottom, box))
+        if not opts:
+            return None
+        right, bottom, box = random.choice(opts)
+        yh = box.top if bottom else box.bottom - _TW  # the wall facing the room; the way in is at the room's wall
+        if right:
+            walls = [pygame.Rect(box.left, box.top, _TW, h), pygame.Rect(box.left, yh, w - 110, _TW)]
+        else:
+            walls = [pygame.Rect(box.right - _TW, box.top, _TW, h), pygame.Rect(box.left + 110, yh, w - 110, _TW)]
+    elif shape == "zigzag":  # teeth from the top and bottom walls make a snaking hallway
+        top_first = random.random() < 0.5
+        walls, xs = [], []
+        for i in range(4):
+            x0 = L + W * (i + 0.5) / 4
+            from_top = (i % 2 == 0) == top_first
+            door = nx if from_top else sx
+            for s in (0, 90, -90, 180, -180):  # slide a tooth that would stand in a door's way
+                x = int(x0 + s)
+                if (abs(x - door) >= m and L + W * 0.08 < x < R - W * 0.08
+                        and all(abs(x - o) >= 220 for o in xs)):
+                    xs.append(x)
+                    h = int(H * 0.58)
+                    walls.append(pygame.Rect(x - _TW // 2, T if from_top else B - h, _TW, h))
+                    break
+        if len(walls) < 3:
+            return None
+    elif shape == "crossroads":  # four big blocks leave a cross of hallways that holds every door
+        ax0, ax1 = min(nx, sx) - _CW, max(nx, sx) + _CW
+        if ax1 - ax0 < W * 0.2:
+            ax0, ax1 = (ax0 + ax1) // 2 - int(W * 0.1), (ax0 + ax1) // 2 + int(W * 0.1)
+        ay0, ay1 = min(wy, ey) - _CW, max(wy, ey) + _CW
+        if ay1 - ay0 < H * 0.3:
+            ay0, ay1 = (ay0 + ay1) // 2 - int(H * 0.15), (ay0 + ay1) // 2 + int(H * 0.15)
+        walls = [pygame.Rect(L, T, ax0 - L, ay0 - T), pygame.Rect(ax1, T, R - ax1, ay0 - T),
+                 pygame.Rect(L, ay1, ax0 - L, B - ay1), pygame.Rect(ax1, ay1, R - ax1, B - ay1)]
+        walls = [b for b in walls if b.w >= 100 and b.h >= 70]
+        if len(walls) < 3:
+            return None
+    elif shape == "ring":  # a ring corridor round a walled block; the windows line up with the N / S doors
+        inner = ROOM.inflate(-int(W * 0.36), -int(H * 0.40))
+        lo, hi = inner.left + _TW + 70, inner.right - _TW - 70
+        gt, gb = min(hi, max(lo, nx)), min(hi, max(lo, sx))
+        walls = (_gap_h(inner.left, inner.right, inner.top + _TW // 2, [gt], 110)
+                 + _gap_h(inner.left, inner.right, inner.bottom - _TW // 2, [gb], 110)
+                 + [pygame.Rect(inner.left, inner.top, _TW, inner.height),
+                    pygame.Rect(inner.right - _TW, inner.top, _TW, inner.height)])
+    elif shape == "diagonal":  # a thick stepped diagonal wall across the room, broken in the middle
+        flip = random.random() < 0.5
+        walls = []
+        for i in range(9):
+            if i in (0, 4, 5):
+                continue
+            x = L + W * (0.10 + 0.80 * i / 8)
+            y = T + H * (0.08 + 0.84 * i / 8)
+            if flip:
+                x = R - (x - L)
+            step = pygame.Rect(int(x) - 70, int(y) - 34, 140, 68)
+            if abs(step.centerx - cx) >= 140 or abs(step.centery - cy) >= 140:
+                walls.append(step)
+        walls = [b for b in walls if not any(b.colliderect(c) for c in cors)]
+        if len(walls) < 4:
+            return None
+    elif shape == "ubay":  # a U-shaped wall in the middle (a bay you can get trapped in), opening to a random side
+        side = random.choice("NSWE")
+        w, h = (int(W * 0.36), int(H * 0.36)) if side in "NS" else (int(W * 0.26), int(H * 0.44))
+        u = pygame.Rect(0, 0, w, h)
+        u.center = (cx, cy)
+        top, bot = pygame.Rect(u.left, u.top, w, _TW), pygame.Rect(u.left, u.bottom - _TW, w, _TW)
+        lef, rig = pygame.Rect(u.left, u.top, _TW, h), pygame.Rect(u.right - _TW, u.top, _TW, h)
+        walls = {"N": [lef, rig, bot], "S": [lef, rig, top], "W": [top, bot, rig], "E": [top, bot, lef]}[side]
+    elif shape == "fingers":  # uneven wall fingers sticking in from every side
+        walls = []
+        for fx in (0.22, 0.37, 0.63, 0.78):
+            x = int(L + W * fx) - _TW // 2
+            hh = int(H * random.choice([0.18, 0.26, 0.32]))
+            walls.append(pygame.Rect(x, T, _TW, hh))
+            hh = int(H * random.choice([0.18, 0.26, 0.32]))
+            walls.append(pygame.Rect(x, B - hh, _TW, hh))
+        for fy in (0.22, 0.78):
+            y = int(T + H * fy) - _TW // 2
+            ww = int(W * random.choice([0.08, 0.12]))
+            walls.append(pygame.Rect(L, y, ww, _TW))
+            walls.append(pygame.Rect(R - ww, y, ww, _TW))
+        walls = [b for b in walls if not any(b.colliderect(c) for c in cors)]
+        if len(walls) < 5:
+            return None
+    elif shape == "alcoves":  # a long hall (round the W / E doors) with little alcoves cut into its sides
+        y0, y1 = min(wy, ey) - 130, max(wy, ey) + 130
+        if y1 - y0 < 300:
+            y0, y1 = (y0 + y1) // 2 - 150, (y0 + y1) // 2 + 150
+        y0, y1 = max(T, y0), min(B, y1)
+        y0 = T if y0 - T < 70 else y0
+        y1 = B if B - y1 < 70 else y1
+        if y1 - y0 > H * 0.8 or (y0 - T < 110 and B - y1 < 110):
+            return None
+        walls, notches = [], 0
+        for piece, is_top in ([(p, True) for p in _band_h(T, y0, nx)] + [(p, False) for p in _band_h(y1, B, sx)]):
+            cur, parts = piece.left, []
+            for fx in ((0.2, 0.4, 0.6, 0.8) if piece.h >= 110 else ()):
+                x = int(L + W * fx)
+                if x - 45 < cur + 20 or x + 45 > piece.right - 20:
+                    continue
+                parts += [pygame.Rect(cur, piece.top, x - 45 - cur, piece.h),
+                          pygame.Rect(x - 45, piece.top if is_top else piece.top + 70, 90, piece.h - 70)]
+                cur = x + 45
+                notches += 1
+            walls += parts + [pygame.Rect(cur, piece.top, piece.right - cur, piece.h)]
+        if notches < 2:
+            return None
+    if any(w.colliderect(c) for w in walls for c in cors) or not all(ROOM.contains(w) for w in walls):
+        return None
+    return [w for w in walls if w.w > 0 and w.h > 0]
+
+
 def roll_door_offs():
     """A fraction along each wall for every door of a combat room: uniform in [0.25, 0.75], kept so the door's
     corridor stays at least 40 px inside the room's corners (uses the current ROOM size)."""
@@ -326,10 +510,13 @@ def roll_door_offs():
 
 
 def shape_walls(shape, offs=None):
-    """The walls of a room shape; every door corridor is cut at the door's position (offs like Room.door_off)."""
+    """The walls of a room shape; every door corridor is cut at the door's position (offs like Room.door_off).
+    None when a new shape cannot be built round those doors."""
     L, T, R, B = ROOM.left, ROOM.top, ROOM.right, ROOM.bottom
     cx, cy = ROOM.centerx, ROOM.centery
     dx = {d: _door_c(d, (offs or {}).get(d, 0.5)) for d in "NSWE"}  # N / S: x of the door, W / E: y of the door
+    if shape in NEW_SHAPES:
+        return _new_shape(shape, dx)
     if shape == "small":  # a smaller room in the middle
         inner = ROOM.inflate(-random.choice([300, 380, 440]), -random.choice([150, 190]))
         return (_band_h(T, inner.top, dx["N"]) + _band_h(inner.bottom, B, dx["S"])
@@ -394,8 +581,15 @@ def build_room(r, shaped=True, pits=True, offs=None):
     """A combat room's geometry: a shape (walls), furniture and maybe pits - all doors (at offs, like
     Room.door_off; None = centred) stay connected. False when no shape worked and the plain fallback was used."""
     for _ in range(16):
-        shape = random.choice(SHAPES) if shaped else "normal"
-        walls = shape_walls(shape, offs)
+        pool = SHAPES if r.kind == "combat" else SHAPES_BASE
+        walls = None
+        for _roll in range(12):  # a new shape that can't be built round these doors is rolled again
+            shape = random.choice(pool) if shaped else "normal"
+            walls = shape_walls(shape, offs)
+            if walls is not None:
+                break
+        if walls is None:
+            continue
         furn = [o for o in random_layout(offs) if not any(o.inflate(50, 50).colliderect(w) for w in walls)]
         holes = random_pits() if (pits and random.random() < 0.45) else []
         holes = [p for p in holes if not any(p.inflate(40, 40).colliderect(x) for x in walls + furn)]
@@ -404,6 +598,19 @@ def build_room(r, shaped=True, pits=True, offs=None):
             return True
     r.shape, r.walls, r.obstacles, r.pits = "normal", [], random_layout(offs), []
     return False
+
+
+def build_combat_room(r, door_offsets=True):
+    """A combat room's geometry with doors that slide along their walls (a shape that can't be built round the rolled
+    doors rolls them again, then the doors are centred). False when no shape worked at all."""
+    r.door_off = {}
+    if door_offsets:
+        for _try in range(3):
+            offs = roll_door_offs()
+            if build_room(r, offs=offs):
+                r.door_off = offs
+                return True
+    return build_room(r)
 
 
 def generate_floor(n_rooms, floor_index, size=None, boss_size=None, treasure=True, door_offsets=True):
@@ -483,17 +690,7 @@ def generate_floor(n_rooms, floor_index, size=None, boss_size=None, treasure=Tru
     for r in combat:
         r.reward = random.choices(names, weights)[0]
         set_room_size(r.size)
-        r.door_off = {}
-        if door_offsets:  # a shape that can't be built round the rolled doors: roll the doors again, then centre them
-            for _try in range(3):
-                offs = roll_door_offs()
-                if build_room(r, offs=offs):
-                    r.door_off = offs
-                    break
-            else:
-                build_room(r)
-        else:
-            build_room(r)
+        build_combat_room(r, door_offsets)
     for r in rooms.values():
         if r.kind == "challenge":
             set_room_size(r.size)
