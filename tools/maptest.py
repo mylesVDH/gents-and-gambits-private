@@ -611,8 +611,13 @@ def _lone_enemy(run, eid, cond, lo=250, hi=520):
 def no_attacks_through_walls():
     run = new_run()
     lv, me = run.level, run.player
-    e = _lone_enemy(run, "nerd", lambda q: not lv.line_clear(q, me.pos) and lv.zone_at(q) is not lv.zone_at(me.pos),
-                    200, 900)
+    e = None
+    for z in [lv.zones[0]] + [z for z in lv.zones if z.kind == "combat"][:8]:  # a room with a wall to hide behind
+        me.pos = V(lv.free_point(z.rect.inflate(-100, -100), 30))
+        e = _lone_enemy(run, "nerd", lambda q: not lv.line_clear(q, me.pos) and lv.zone_at(q) is not lv.zone_at(me.pos),
+                        200, 900)
+        if e is not None:
+            break
     if e is None:
         return False, "no spot behind a wall"
     bad = 0

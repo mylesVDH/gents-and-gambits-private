@@ -1,8 +1,19 @@
 """Update log shown on the main menu (newest first). Add an entry at the top for every release."""
 
 UPDATES = [
-    dict(version="0.17", date="2026-11-30", title="Quests",
-         notes=["Quests: a quest board with a quest giver stands in the very first room and in the room of each floor's last boss once that boss is dead (on the last floor: the boss before Ali, where you can only claim). Walk up to it and press E to take quests for the whole team",
+    dict(version="0.17", date="2026-11-30", title="One big map a floor",
+         notes=["One big map per floor: no more subfloors or doors. Walk from room to room through open gaps and halls while the camera follows you",
+                "Every floor has 4 boss rooms. Press E at a boss altar to start the fight (in co-op the whole team has to be at the altar) and the room locks until the boss is dead",
+                "Each boss drops a Boss Key. 3 Boss Keys open the floor's exit; the 4th boss is optional and pays an extra boss item",
+                "The Golden Vault's boss rooms are 3 Vault guards and Golden Arnoud, The Void's are 3 pylon rooms and The Celestial, and The Ball Room's exit leads to Ali Shalileh",
+                "Every enemy is on the map from the start and patrols its own room. Get close or shoot one and its whole room comes for you; they chase you for a while, then walk back home",
+                "Enemies never attack you over a wall from another room, and find their way round walls much better",
+                "A room's reward is carried by its enemies: kills drop the gold, hearts, essence and XP, and the toughest one drops the room's weapon, key or blank",
+                "Fog of war: what's behind walls is hidden, and the map (M) and minimap fill in as you explore, with your teammates on them",
+                "Scroll the mouse wheel to zoom the view in and out (swap guns with 1-4)",
+                "New rooms: outdoor areas, rivers with bridges, crates you can shoot apart, and a secret room behind a cracked wall on every floor",
+                "The quest board stands at the start of every floor (on the last floor it only pays out)",
+                "Quests: a quest board with a quest giver stands in the very first room and in the room of each floor's last boss once that boss is dead (on the last floor: the boss before Ali, where you can only claim). Walk up to it and press E to take quests for the whole team",
                 "Main quests are free and have no catch: kill elites or enemies, open chests, beat a boss with nobody hit, finish a floor with nobody going down, clear every room or reach the boss rooms fast. The team holds 2 at a time and each one pays coins and a quarter of a level of XP",
                 "A Greater quest is harder and puts a handicap on the run while it lasts: enemies hit harder, more elites, half healing, less max HP, faster enemies or tougher bosses. Only 1 at a time, and it must be done by the next board or it fails",
                 "A finished Greater quest pays twice the coins, a quarter of a level of XP and a pick of 2 quest upgrades you can't get anywhere else (Twin Barrels, Overtime, Golden Ledger, Pathfinder's Map and more)",
