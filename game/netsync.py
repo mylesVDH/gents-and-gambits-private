@@ -73,7 +73,7 @@ def common_snapshot(run, events):
                    r(e.height), r(e.radius), e.state, round(e.st, 2), flags, e.elite or "", int(e.alpha),
                    r(e.lock_ang * 100), r(jt.x) if jt else 0, r(jt.y) if jt else 0, e.ai,
                    r(max(0, e.spawn_t) * 100), r(e.elite_shield), r(e.max_elite_shield), e.name if e.boss else "",
-                   e.key, resistance(e, run)])
+                   e.key, resistance(e, run), r(max(0.0, e.weak_t) * 100), e.weak_word])
     bu = []
     for b in run.bullets:
         if not b.alive:
@@ -405,6 +405,8 @@ class ClientWorld(World):
             e.name = name
             e.key = key
             e.resist = rest[0] if rest else 0
+            e.weak_t = rest[1] / 100 if len(rest) > 1 else 0.0
+            e.weak_word = rest[2] if len(rest) > 2 else ""
             if room_changed or e.pos.distance_to(e.target) > 250:
                 e.pos = V(x, y)
         for nid in list(self.eviews):

@@ -89,6 +89,67 @@ RANGED_AI = {"shooter", "spreader", "sniper", "ring", "turret", "bomber", "poiso
 
 class Enemy:
     boss = False
+    # The weak stage (bosses only): while weak_t > 0 the boss takes full damage (see run.GUARD_MULT), starts no attack
+    # and has no contact damage. weak_word is the big word over it; the co-op snapshot carries both.
+    weak_t = 0.0
+    weak_word = ""
+    weak_trigger = None
+
+    def go_weak(self, run, secs, word):
+        """Put this boss into its weak stage for `secs` seconds: its current attack is over, it stops, and it takes
+        full damage until the time is up."""
+        self.weak_t = float(secs)
+        self.weak_word = word
+        self.gen = self.gen2 = None
+        self.tell_t = 0.0
+        self.vel = V()
+        self.state = "idle"
+        self.alpha = 255
+        run.fx.ring(self.pos, self.radius * 2.2, (255, 215, 90), 0.5)
+        run.fx.burst(self.pos + V(0, -self.height * 0.5), (255, 230, 120), 16, 220, 0.6, 4)
+        run.fx.add_shake(6)
+        run.sound.play("weak", 0.1, self.pos)
+
+    def weak_tick(self, dt, run):
+        if self.weak_t > 0:
+            self.weak_t -= dt
+            if self.weak_t <= 0:
+                self.weak_t, self.weak_word = 0.0, ""
+                self.wait = max(getattr(self, "wait", 0.0), 0.7)  # a breath before the next attack
+                run.fx.ring(self.pos, self.radius * 1.4, (255, 255, 255), 0.3)
+
+    def draw_weak(self, surf, off, rect, img, assets):
+        """A weak boss: a gold outline on its sprite, stars circling its head and its word over it (also on a
+        co-op guest's screen: the snapshot carries weak_t and weak_word)."""
+        if self.weak_t <= 0:
+            return
+        tick = pygame.time.get_ticks() / 1000.0
+        try:
+            pts = pygame.mask.from_surface(img, 90).outline(2)
+        except (pygame.error, ValueError):
+            pts = []
+        if len(pts) > 2:
+            pulse = 190 + int(65 * math.sin(tick * 9))
+            pygame.draw.lines(surf, (255, pulse, 60), True, [(rect.x + px, rect.y + py) for px, py in pts], 3)
+        cx, cy = rect.centerx, rect.top + 6
+        for i in range(3):
+            a = tick * 3.2 + i * math.tau / 3
+            sx, sy = cx + math.cos(a) * rect.w * 0.3, cy + math.sin(a) * 9
+            star = []
+            for j in range(10):
+                rr = 9 if j % 2 == 0 else 4
+                aa = tick * 2 + j * math.pi / 5
+                star.append((sx + math.cos(aa) * rr, sy + math.sin(aa) * rr))
+            pygame.draw.polygon(surf, (255, 225, 80), star)
+            pygame.draw.polygon(surf, (150, 100, 20), star, 1)
+        if self.weak_word:
+            f = assets.font(34, True)
+            col = (255, 235, 120)
+            word = f.render(self.weak_word, True, col)
+            sh = f.render(self.weak_word, True, (0, 0, 0))
+            wx, wy = cx - word.get_width() // 2, rect.top - 40 - int(4 * math.sin(tick * 6))
+            surf.blit(sh, (wx + 2, wy + 2))
+            surf.blit(word, (wx, wy))
 
     def __init__(self, run, eid, pos, elite=None, scale=1.0, minion=False):
         d = C.ENEMIES[eid]
@@ -321,6 +382,8 @@ class Enemy:
         self.t += dt
         self.flash -= dt
         self.since_hit += dt
+        if self.weak_t > 0:
+            self.weak_tick(dt, run)
         if self.burn_t > 0:
             self.burn_t -= dt
             self.burn_tick -= dt
@@ -799,6 +862,8 @@ class Enemy:
             img.set_alpha(255)
         else:
             surf.blit(img, rect)
+        if self.weak_t > 0:
+            self.draw_weak(surf, off, rect, img, assets)
         if self.elite:
             col = C.ELITES[self.elite]["color"]
             pygame.draw.circle(surf, col, (int(x), int(y + self.radius * 0.5)), int(self.radius * 1.1), 2)
@@ -869,9 +934,11 @@ class Boss(Enemy):
         self.move_t = 0.0
         self.contact = True
         self.final = bd.get("final", False)
+        self.weak_trigger = (bd.get("weak") or {}).get("trigger")
+        self.since_weak = 0  # attacks picked since the trigger attack last came
 
     def contact_enabled(self):
-        return self.contact and self.alpha > 120 and self.state != "air"
+        return self.contact and self.alpha > 120 and self.state != "air" and self.weak_t <= 0
 
     PHASE_AT = (0.66, 0.33)          # phase 2 below 66% HP, phase 3 below 33%
     RAGE = {1: 1.1, 2: 1.35, 3: 1.7}   # how fast it acts in each phase
@@ -889,6 +956,9 @@ class Boss(Enemy):
             if self.break_t <= 0:
                 self.phase_burst(run)
             return
+        if self.weak_t > 0:  # weak: it stands there (barely moving), starts nothing new
+            self.vel *= 0.85
+            return
         self.run_gen2(dt, run)
         if self.gen is None:
             if getattr(self, "tell_t", 0) > 0:  # the tell: a short wind-up before the attack
@@ -903,12 +973,7 @@ class Boss(Enemy):
             MOVES.get(self.bd.get("move", "wander"), MOVES["wander"])(self, dt, run)
             self.wait -= dt * self.rage
             if self.wait <= 0:
-                choices = [a for a in self.attacks if a != getattr(self, "last_atk", None)] or self.attacks
-                atk = random.choice(choices)
-                forced = run.options.get("boss_attack")  # cheat menu: attack test
-                if forced and hasattr(self, "atk_" + forced):
-                    atk = forced
-                self.last_atk = atk
+                atk = self.pick_attack(run)
                 self.tell_atk, self.tell_t = atk, 0.45
                 self.state = "windup"
                 from .boss_moves import attack_name
@@ -926,6 +991,22 @@ class Boss(Enemy):
                     self.alpha = 255
                     self.contact = True
 
+    def pick_attack(self, run):
+        """The next attack: random (never the same twice), but the attack that leads to this boss's weak stage comes
+        at least every 3rd attack, so a weak stage turns up every ~15-25 s."""
+        choices = [a for a in self.attacks if a != getattr(self, "last_atk", None)] or self.attacks
+        trig = self.weak_trigger
+        if trig in choices and self.since_weak >= 2:
+            atk = trig
+        else:
+            atk = random.choice(choices)
+        forced = run.options.get("boss_attack")  # cheat menu: attack test
+        if forced and hasattr(self, "atk_" + forced):
+            atk = forced
+        self.since_weak = 0 if atk == trig else self.since_weak + 1
+        self.last_atk = atk
+        return atk
+
     def start_attack(self, atk, run):
         self.gen = getattr(self, "atk_" + atk)(run)
         self.gen_wait = 0.0
@@ -933,7 +1014,8 @@ class Boss(Enemy):
         from .boss_moves import STATIC
         if self.phase >= 2 and getattr(self, "gen2", None) is None and not run.options.get("boss_attack") \
                 and random.random() < (self.stack_p3() if self.phase >= 3 else 0.25):
-            extra = [a for a in self.attacks if a != atk and a in STATIC]
+            # (never the weak-stage trigger: as the second attack its ending would cut the first one short)
+            extra = [a for a in self.attacks if a != atk and a in STATIC and a != self.weak_trigger]
             if extra:
                 self.gen2_atk = random.choice(extra)
                 self.gen2 = getattr(self, "atk_" + self.gen2_atk)(run)
@@ -954,6 +1036,7 @@ class Boss(Enemy):
         runlog.SOURCE = prev
 
     def enter_phase(self, ph, run):
+        self.weak_t, self.weak_word = 0.0, ""  # a new phase is its own moment: the weak stage ends
         self.phase = ph
         self.rage = self.RAGE.get(ph, 1.55)
         p2 = self.bd.get("phase2")
@@ -961,6 +1044,10 @@ class Boss(Enemy):
             self.name = p2["name"]
             self.sprite = p2["sprite"]
             self.attacks = list(p2["attacks"])
+            # its weak stage follows the new attack list (a phase-2 entry may name its own trigger)
+            w = self.own_weak()
+            self.weak_trigger = w.get("trigger") if w.get("trigger") in self.attacks else None
+            self.since_weak = 0
         if ph == 2:
             run.banner(self.name.upper(), "phase two")
         elif self.final:
@@ -993,10 +1080,33 @@ class Boss(Enemy):
     # how much each phase multiplies an attack's counts; some bosses have their own curve
     PHASE_COUNTS = {"ginkel": (1.2, 1.35, 1.45)}  # David van Ginkel: a harder opening, a softer finale
 
+    BOSS_VOLUME = 1.3  # every regular boss attack throws about 30% more (Ali's final and the Celestial: their own)
+
     def n(self, base):
+        """How many of something an attack throws, in this phase: the phase's curve, times BOSS_VOLUME."""
         curve = self.PHASE_COUNTS.get(getattr(self, "bid", ""))
         k = curve[min(len(curve), self.phase) - 1] if curve else 1 + 0.35 * (self.phase - 1)
-        return int(base * k)
+        return int(base * k * self.BOSS_VOLUME + 0.5)
+
+    def v(self, base):
+        """A count that does not grow with the phase (a ring's spokes, a spiral's arms): just BOSS_VOLUME."""
+        return int(base * self.BOSS_VOLUME + 0.5)
+
+    def n_moves(self, base):
+        """How many times it does something itself (Bulldoze's charges): the phase's curve, no BOSS_VOLUME."""
+        curve = self.PHASE_COUNTS.get(getattr(self, "bid", ""))
+        return int(base * (curve[min(len(curve), self.phase) - 1] if curve else 1 + 0.35 * (self.phase - 1)))
+
+    def own_weak(self):
+        """This boss's weak stage right now: the phase-2 entry's own, if it has one, else the boss's."""
+        p2 = self.bd.get("phase2") if self.phase >= 2 else None
+        return (p2 or {}).get("weak") or self.bd.get("weak") or {}
+
+    def go_weak_own(self, run):
+        """End its trigger attack in its own weak stage (word and length from content.BOSSES)."""
+        w = self.own_weak()
+        if w:
+            self.go_weak(run, w["secs"], w["word"])
 
     def stack_p3(self):
         """Phase 3: the chance a second attack runs alongside the first."""

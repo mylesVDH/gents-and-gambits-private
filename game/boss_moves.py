@@ -161,7 +161,9 @@ def beam(run, origin, ang, length, width, dmg, life, tele, color=(255, 60, 90), 
 # ======================================================================= MARCEL VAN GINKEL - the bulldozer
 def bulldoze(self, run):
     # easier to dodge: he aims with less lead, the line locks 0.3 s before he goes, and he charges slower (680)
-    for _ in range(self.n(3)):
+    charges = self.n_moves(3)  # (charges are not things thrown: no BOSS_VOLUME)
+    for k in range(charges):
+        last = k == charges - 1
         self.vel = V()
         self.state = "windup"
         for _ in range(4):
@@ -169,13 +171,22 @@ def bulldoze(self, run):
             yield 0.07
         yield from lock_on(self)
         self.state = "charge"
-        t = 0
-        while t < 1.15:
+        t, run_far = 0, 0.0
+        hit_wall = False
+        trail = [V(self.pos)]  # where he was over the last 0.12 s: barely moved means he ran into something
+        # the last charge goes on until he hits something (measured in distance, so rage can't cut it short: the
+        # room's width + height is more than any straight line across it); the others stop after 1.15 s as before
+        while (run_far < ROOM.w + ROOM.h and t < 20.0) if last else t < 1.15:
             self.vel = vec_from_angle(self.lock_ang, 680)
-            if t > 0.1 and near_wall(self):
+            stuck = len(trail) > 6 and self.pos.distance_to(trail[-7]) < 10  # a wall, or a pillar in the way
+            if t > 0.1 and (near_wall(self) or stuck):
+                hit_wall = True
                 break
+            run_far += self.pos.distance_to(trail[-1])
+            trail.append(V(self.pos))
             t += 0.02
             yield 0.02
+        hit_wall = hit_wall or near_wall(self)
         self.vel = V()
         self.state = "idle"
         run.fx.add_shake(13)
@@ -188,6 +199,8 @@ def bulldoze(self, run):
         yield 0.12
         self.ring(self.n(12), 150, off + TAU / self.n(12) / 2)  # the second ring fills the gaps of the first
         yield 0.35
+        if hit_wall and last:  # the last charge ends against the wall: he is dazed
+            self.go_weak_own(run)
 
 
 def quake(self, run):
@@ -197,13 +210,14 @@ def quake(self, run):
         yield 0.3
         self.state = "idle"
         base = random.uniform(0, TAU)
-        for i in range(6):
-            beam(run, self.pos, base + TAU * i / 6, 950, 20, self.dmg, 0.3, 0.55, (210, 150, 80))
+        cracks = self.v(6)
+        for i in range(cracks):
+            beam(run, self.pos, base + TAU * i / cracks, 950, 20, self.dmg, 0.3, 0.55, (210, 150, 80))
         run.fx.add_shake(8)
         run.fx.ring(self.pos, 140, (210, 150, 80), 0.35)
         yield 0.45
-        for i in range(6):  # the aftershock: the cracks in between
-            beam(run, self.pos, base + TAU * (i + 0.5) / 6, 950, 20, self.dmg, 0.3, 0.55, (230, 120, 60))
+        for i in range(cracks):  # the aftershock: the cracks in between
+            beam(run, self.pos, base + TAU * (i + 0.5) / cracks, 950, 20, self.dmg, 0.3, 0.55, (230, 120, 60))
         yield 0.75
 
 
@@ -274,6 +288,7 @@ def rampage(self, run):
 # ======================================================================= MARIO - the jumping one
 def stomp_chain(self, run):
     yield from self.atk_jump_slam(run)
+    self.go_weak_own(run)  # the last landing leaves him wobbling
 
 
 def fireball_bounce(self, run):
@@ -330,7 +345,7 @@ def pipe_warp(self, run):
             yield 0.05
         self.contact = True
         self.ring(self.n(16), 210, random.uniform(0, 1), color=GOLD, kind="coin")
-        self.fan(3, 30, 300, color=(255, 120, 40))
+        self.fan(self.v(3), 30, 300, color=(255, 120, 40))
         yield 0.6
 
 
@@ -361,6 +376,7 @@ def ground_pound(self, run):
         beam(run, self.pos, base + TAU * i / 4, 900, 16, self.dmg, 0.3, 0.55, (255, 160, 80))
     run.sound.play("explode", pos=self.pos)
     yield 0.8
+    self.go_weak_own(run)  # his head is stuck in the floor
 
 
 # ======================================================================= DAVID VAN GINKEL - the twin master
@@ -376,14 +392,14 @@ def clone_army(self, run):
         m = Enemy(run, "davides", (cx, cy), scale=0.7, minion=True)
         run.enemies.append(m)
     for _ in range(4 if self.phase == 1 else 3):  # phase 1 is a little busier (it used to be the easy part)
-        self.fan(5, 40, 280)
+        self.fan(self.v(5), 40, 280)
         yield 0.4
 
 
 def spiral_arms(self, run):
     self.vel = V()
     t = 0.0
-    arms = 5 if self.phase == 1 else 6
+    arms = self.v(5 if self.phase == 1 else 6)
     spin = random.choice([-0.7, 0.7])
     while t < 3.0:
         for k in range(arms):
@@ -391,6 +407,7 @@ def spiral_arms(self, run):
             b.spin = spin
         t += 0.11
         yield 0.11
+    self.go_weak_own(run)  # he spun himself dizzy
 
 
 def swap_dash(self, run):
@@ -446,13 +463,15 @@ def briefcase(self, run):
 
 def stock_crash(self, run):
     for w in range(3):
-        xs = random.sample(range(ROOM.left + 40, ROOM.right - 40, 60), 7)
+        cols = range(ROOM.left + 40, ROOM.right - 40, 60)
+        xs = random.sample(cols, min(len(cols), self.v(7)))
         for p in targets(run)[:2]:
             xs.append(int(p.pos.x))
         for x in xs:
             beam(run, (x, ROOM.top), math.pi / 2, ROOM.h, 34, self.dmg, 0.3, 0.85, (90, 220, 110))
         run.sound.play("zap", pos=self.pos)
         yield 1.2
+    self.go_weak_own(run)  # staring at his phone
 
 
 def contract(self, run):
@@ -506,6 +525,7 @@ def pop_quiz(self, run):
         run.hazards.append(Hazard((x, y), 165, 0, 0, "enemy", "bomb", (255, 80, 80), fuse=1.8, burst=self.dmg * 1.2))
     run.sound.play("select", pos=self.pos)
     yield 2.4
+    self.go_weak_own(run)  # head down at his desk
 
 
 def chalk_spray(self, run):
@@ -551,14 +571,16 @@ def freeze_field(self, run):
     yield 0.5
     self.ring(self.n(20), 210, math.pi / self.n(20), color=(150, 210, 255))
     yield 1.0
+    self.go_weak_own(run)  # frozen in his own ice
 
 
 # ======================================================================= ARNOUD VAN BREUKELEN - the director
 def board_meeting(self, run):
     for w in range(3):
         for p in targets(run):
-            for i in range(16):
-                pos = p.pos + vec_from_angle(TAU * i / 16 + w * 0.2, 240)
+            cards = self.v(16)
+            for i in range(cards):
+                pos = p.pos + vec_from_angle(TAU * i / cards + w * 0.2, 240)
                 b = self.shoot_from(pos, 0, 0, size=9, kind="card")
                 b.delay = 0.7
         run.sound.play("slots", pos=self.pos)
@@ -572,6 +594,7 @@ def memo_storm(self, run):
         b.spin = random.choice([-1.3, 1.3])
         t += 0.04
         yield 0.04
+    self.go_weak_own(run)  # under a pile of paper
 
 
 def executive_order(self, run):
@@ -660,6 +683,7 @@ def jackpot(self, run):
     for a in random.sample(picks, 3):
         yield from getattr(self, "atk_" + a)(run)
     self.rage = old
+    self.go_weak_own(run)  # counting his winnings
 
 
 # ======================================================================= BLACKJACK DEALER
@@ -676,7 +700,7 @@ def hit_or_stand(self, run):
 
 def roulette(self, run):
     for w in range(4):
-        n = 36
+        n = self.v(36)
         gap = random.randrange(n)
         spin = random.choice([-0.5, 0.5])
         for i in range(n):
@@ -697,11 +721,13 @@ def bust(self, run):
         run.fx.text(q - V(0, 40), "21", (255, 255, 255), 36, 0.7)
     yield 0.7
     for q in pts:
-        for i in range(21):
-            self.shoot_from(q, TAU * i / 21, 230, size=7, color=(220, 40, 60))
+        cards = self.v(21)
+        for i in range(cards):
+            self.shoot_from(q, TAU * i / cards, 230, size=7, color=(220, 40, 60))
     run.sound.play("explode", pos=self.pos)
     run.fx.add_shake(6)
     yield 0.6
+    self.go_weak_own(run)  # busted: he shuffles the deck
 
 
 # ======================================================================= MIKA MAID - tea is served
@@ -724,7 +750,7 @@ def feather_duster(self, run):
     """She twirls her feather duster: two sets of dust arms wind out, turning opposite ways."""
     self.vel = V()
     t, base = 0.0, random.uniform(0, TAU)
-    arms = 4 if self.phase < 3 else 5
+    arms = self.v(4 if self.phase < 3 else 5)
     while t < 3.6:
         for k in range(arms):
             self.shoot(base + t * 2.0 + TAU * k / arms, 200, size=7, color=(235, 225, 255))
@@ -748,6 +774,7 @@ def mop_sweep(self, run):
             pos = p.pos + vec_from_angle(random.uniform(0, TAU), random.uniform(60, 220))
             run.hazards.append(Hazard(pos, 64, self.dmg * 0.4, 4.0, "enemy", "frost", SOAP))
     yield 1.2
+    self.go_weak_own(run)  # she slipped on her own wet floor
 
 
 def nya_pounce(self, run):
@@ -759,8 +786,9 @@ def serving_trays(self, run):
     """Silver trays thrown out in a fan like boomerangs: they fly out, turn, and come back past her."""
     for w in range(self.n(3)):
         a = self.aim(0.3, 360)
-        for i in range(7):
-            b = self.shoot(a + (i - 3) * 0.26, 380, size=12, color=(215, 220, 232))
+        trays = self.v(7)
+        for i in range(trays):
+            b = self.shoot(a + (i - (trays - 1) / 2) * 0.26, 380, size=12, color=(215, 220, 232))
             b.rev = 0.95
         run.sound.play("enemy_shot", pos=self.pos)
         yield 0.85
@@ -824,6 +852,7 @@ def zoomies(self, run):
         yield 0.2
     self.state = "idle"
     yield 0.5
+    self.go_weak_own(run)  # worn out: asleep, Zzz
 
 
 def hairball(self, run):

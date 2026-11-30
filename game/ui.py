@@ -184,8 +184,13 @@ def _boss_bar(surf, run, bosses):
         if phase_txt and n == 1:
             T.text(surf, T.body(13), phase_txt, (name.right + 12, name.y + 3), T.PINK_SOFT)
         col = T.PINK if eng is not None and type(eng).__name__ == "CelestialEngine" else T.HP_RED
-        T.meter(surf, r, b.hp / max(1, b.max_hp), col, T.BG, T.LINE_HI, 2)
+        weak = getattr(b, "weak_t", 0) > 0
+        T.meter(surf, r, b.hp / max(1, b.max_hp), col, T.BG, T.GOLD if weak else T.LINE_HI, 3 if weak else 2)
         from .enemies import resistance, draw_res_shield
+        if weak:  # its weak stage: a gold edge and a tag, hit it now
+            T.text(surf, T.body(14, True), "WEAK", (r.x, r.y - 4), T.GOLD, "bottomleft")
+        elif b.key != "boss:celestial":  # guarded: it takes only GUARD_MULT (60%) of what you deal
+            draw_res_shield(surf, r.x - 12, r.centery, 6, T.TEXT_2)
         res = resistance(b, run)
         if res:
             rr = T.text(surf, T.body(13, True), f"RES {res}%", (r.right, r.y - 4), T.CYAN, "bottomright")

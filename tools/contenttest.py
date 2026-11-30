@@ -2207,6 +2207,168 @@ def discord(app):
     return all(res.values())
 
 
+def boss_weak(app):
+    """Bosses take GUARD_MULT (60%) of every hit except in their own weak stage (100%, per-second cap x3): all damage paths, the
+    state's countdown, no attack and no contact while weak, the co-op snapshot, and the attack choice."""
+    import json
+    import pygame
+    from game import netsync as ns
+    from game.enemies import Boss
+    from game.finalboss import AliEngine
+    from game import run as R
+    res = {}
+    G = 100 * R.GUARD_MULT  # what a guarded boss loses of a 100 hit
+    res["constants"] = R.GUARD_MULT == 0.6 and R.WEAK_CAP_MULT == 3.0
+    res["every boss has a weak entry"] = all(
+        isinstance(bd.get("weak"), dict) and bd["weak"].get("trigger") in bd["attacks"] and bd["weak"].get("secs", 0) >= 3
+        and bd["weak"].get("word") for bd in C.BOSSES.values())
+    run, sc = new_run(app, {"start_floor": 1, "god": True})
+    me = run.player
+    scr = pygame.Surface((900, 600))
+    bad = []
+
+    def make(bid):
+        run.enemies = []
+        if bid == "ali_final":
+            b = AliEngine(run).boss
+            b.invuln = False
+        else:
+            b = Boss(run, bid, me.pos + V(300, 0))
+        b.spawn_t, b.active, b.resist = 0, True, 0
+        b.hp = b.max_hp = 10 ** 6
+        run.enemies = [b]
+        return b
+
+    def lost(b, fn):
+        h = b.hp
+        fn()
+        return h - b.hp
+
+    def near(a, x, tol=0.5):
+        return abs(a - x) <= tol
+
+    def check(name, ok):
+        if not ok:
+            bad.append(name)
+
+    for bid in list(C.BOSSES) + ["ali_final"]:
+        b = make(bid)
+        tag = bid + ": "
+        check(tag + "guarded hit x GUARD_MULT", near(lost(b, lambda: run.damage_enemy(b, 100, proc=0.0, quiet=True)), G))
+        check(tag + "guarded explosion x GUARD_MULT", near(lost(b, lambda: run.explode(b.pos, 60, 100, "player", (255, 255, 255))), G))
+        b.burn_t, b.burn_dps, b.burn_tick = 3.0, 300.0, 0.0
+        check(tag + "guarded burn tick x GUARD_MULT", near(lost(b, lambda: b.update(0.001, run)), 300 * 0.33 * G / 100, 1.0))
+        b.burn_t = 0.0
+        # the per-second cap: weak is three times the guarded cap
+        guarded_cap = make(bid)
+        weak_cap = make(bid)
+        weak_cap.go_weak(run, 4, "DAZED!")
+        gc, wc = run.boss_damage_cap(guarded_cap, 10 ** 9), run.boss_damage_cap(weak_cap, 10 ** 9)
+        check(tag + "weak cap x3", near(wc / gc, 3.0, 0.01))
+        b = make(bid)
+        b.go_weak(run, 4, "DAZED!")
+        check(tag + "weak_t set", b.weak_t == 4 and b.weak_word == "DAZED!")
+        check(tag + "weak hit x1", near(lost(b, lambda: run.damage_enemy(b, 100, proc=0.0, quiet=True)), 100))
+        check(tag + "weak explosion x1", near(lost(b, lambda: run.explode(b.pos, 60, 100, "player", (255, 255, 255))), 100))
+        check(tag + "no contact while weak", not b.contact_enabled())
+        # counts down; no attack starts until it ends
+        eng = getattr(b, "engine", None)
+        if eng is not None:
+            eng.mode, eng.t = "breather", 99.0
+        else:
+            b.wait, b.gen, b.tell_t = 0.0, None, 0.0
+        started = False
+        for _ in range(35):
+            b.update(0.1, run)
+            if eng is not None:
+                eng.update(0.1, {})
+                eng.t = 99.0
+                started |= eng.mode == "fight"
+            else:
+                started |= b.gen is not None or b.tell_t > 0 or b.state == "windup"
+        check(tag + "weak_t counts down", 0 < b.weak_t < 0.6)
+        check(tag + "no attack while weak", not started)
+        cleared, guarded = False, None  # (the boss may go weak again later: its trigger attack can come up next)
+        for _ in range(40):
+            b.update(0.1, run)
+            if not cleared and b.weak_t == 0:
+                cleared = b.weak_word == ""
+                guarded = lost(b, lambda: run.damage_enemy(b, 100, proc=0.0, quiet=True))
+            if eng is not None:
+                eng.update(0.1, {})
+                eng.t = 99.0
+                started |= eng.mode == "fight"
+            else:
+                started |= b.gen is not None or b.tell_t > 0 or b.state == "windup"
+        check(tag + "weak ends, word clears", cleared)
+        check(tag + "attacks resume after weak", started)
+        check(tag + "guarded again after weak", guarded is not None and near(guarded, G))
+        # co-op: the snapshot carries the state (JSON, no pickle) and the client's view draws it
+        b = make(bid)
+        b.go_weak(run, 3.5, "SHOCKED!")
+        snap = json.loads(json.dumps(ns.common_snapshot(run, [])))
+        cw = ns.ClientWorld(app, 0)
+        cw.floor_sig = snap.get("fs")
+        cw.apply_snap(dict(snap))
+        views = [e for e in cw.enemies if e.boss]
+        check(tag + "client view has weak_t/weak_word", len(views) == 1 and near(views[0].weak_t, 3.5, 0.02) and
+              views[0].weak_word == "SHOCKED!")
+        try:
+            views[0].draw(scr, (0, 0), app.assets)
+            b.draw(scr, (0, 0), app.assets)
+        except Exception as ex:  # noqa: BLE001
+            check(tag + f"weak boss draws ({ex})", False)
+        # a phase change while weak, and a kill while weak, raise nothing
+        b = make(bid)
+        b.go_weak(run, 4, "DAZED!")
+        b.hp = b.max_hp * 0.6
+        try:
+            b.update(0.05, run)
+            if getattr(b, "engine", None) is not None:
+                b.engine.mode, b.engine.t = "breather", 0.0
+                b.engine.update(0.05, {})
+            check(tag + "phase change ends the weak stage", b.weak_t == 0)
+            b.go_weak(run, 4, "DAZED!")
+            b.hp = 5.0
+            run.damage_enemy(b, 100, proc=0.0, quiet=True)
+        except Exception as ex:  # noqa: BLE001
+            check(tag + f"phase change / kill while weak ({ex})", False)
+        check(tag + "killed while weak", b.dead)
+    # the Celestial is not guarded (her beacons do that job)
+    from game.celestial import CelestialEngine
+    run.enemies = []
+    cel = CelestialEngine(run).boss
+    cel.invuln, cel.spawn_t, cel.active, cel.resist = False, 0, True, 0
+    cel.hp = cel.max_hp = 10 ** 6
+    res["celestial: not guarded (her beacons do that)"] = near(lost(cel, lambda: run.damage_enemy(cel, 100, proc=0.0, quiet=True)), 100)
+    run.enemies = []
+    # attack choice: the trigger attack never waits more than 2 other attacks
+    for bid, bd in C.BOSSES.items():
+        run.options.pop("boss_attack", None)
+        b = make(bid)
+        random.seed(7)
+        picks = [b.pick_attack(run) for _ in range(30)]
+        gap, worst = 0, 0
+        for a in picks:
+            gap = 0 if a == bd["weak"]["trigger"] else gap + 1
+            worst = max(worst, gap)
+        check(bid + ": trigger at least every 3rd attack", worst <= 2 and bd["weak"]["trigger"] in picks)
+        check(bid + ": never the same attack twice in a row", all(x != y for x, y in zip(picks, picks[1:])))
+    from game import i18n
+    i18n.load("zh")
+    try:
+        words = [bd["weak"]["word"] for bd in C.BOSSES.values()] + ["OUT OF CHIPS!", "WEAK"]
+        res["every weak word has Chinese"] = all(i18n.has_cjk(i18n.tr(w)) for w in words)
+    finally:
+        i18n.load("en")
+    res["no weak-stage failures"] = not bad
+    for k in bad:
+        print("  FAIL", k)
+    for k, v in res.items():
+        print(f"  {k:55s} {'OK' if v else 'FAIL'}")
+    return all(res.values())
+
+
 def join_hints(app):
     """A failed join explains what fits the address typed (not "another house" for a LAN, VPN or local address)."""
     from game.lobby import join_hint, join_failure
@@ -2530,15 +2692,197 @@ def join_screen(app):
     return all(res.values())
 
 
+def boss_weak_triggers(app):
+    """Each boss's own trigger attack, run to its end, leaves it weak for its table length; Bulldoze only when it ends
+    at a wall; Ali's final goes weak once per phase; attacks throw 30% more (regular bosses only)."""
+    from game import finalboss as FB
+    from game.enemies import Boss
+    from game.settings import ROOM
+    res = {}
+    bad = []
+    st = {}
+
+    def arena(bid):
+        """The boss tester's locked arena for this boss (ROOM is that arena, as in a real fight)."""
+        st["run"], _ = new_run(app, {"boss": bid, "god": True})
+        st["bid"] = bid
+
+    def fresh(bid):
+        if st.get("bid") != bid:
+            arena(bid)
+        run = st["run"]
+        run.enemies = []
+        b = Boss(run, bid, V(ROOM.centerx, ROOM.centery))
+        b.spawn_t, b.active, b.resist = 0, True, 0
+        b.hp = b.max_hp = 10 ** 6
+        run.enemies = [b]
+        run.player.pos = V(ROOM.centerx + 300, ROOM.centery)
+        return b
+
+    def play(b, atk, limit=4000):
+        """Run one attack through the boss's real update loop until it is over."""
+        b.gen, b.gen_wait, b.weak_t = getattr(b, "atk_" + atk)(st["run"]), 0.0, 0.0
+        for _ in range(limit):
+            b.update(0.02, st["run"])
+            if b.gen is None:
+                return True
+        return False
+
+    for bid, bd in C.BOSSES.items():
+        w = bd["weak"]
+        if bid == "marcel":
+            continue
+        random.seed(5)
+        b = fresh(bid)
+        done = play(b, w["trigger"])
+        ok = done and w["secs"] - 0.1 <= b.weak_t <= w["secs"] and b.weak_word == w["word"]
+        if not ok:
+            bad.append(f"{bid}: {w['trigger']} -> weak {w['secs']}s '{w['word']}' (got {b.weak_t:.2f} '{b.weak_word}')")
+        # an attack that is not the trigger leaves it guarded
+        other = next(a for a in bd["attacks"] if a != w["trigger"] and a not in ("jackpot",))
+        b = fresh(bid)
+        random.seed(5)
+        if play(b, other) and b.weak_t > 0:
+            bad.append(f"{bid}: {other} must not make it weak")
+    # Marcel: Bulldoze goes on until a wall; weak only after hitting one
+    # in every phase (rage makes attack time run faster: the last charge is limited by distance, not time), and
+    # the whole attack takes at most 1.3x the time it took before weak stages (6.0 / 6.8 / 7.1 s in phases 1-3)
+    in_open = 0
+    for ph, base_t in ((1, 6.0), (2, 6.8), (3, 7.1)):
+        n_weak, total = 0, 0.0
+        for i in range(50):
+            random.seed(100 + i)
+            b = fresh("marcel")
+            b.phase, b.rage = ph, b.RAGE[ph]
+            st["run"].player.pos = V(random.uniform(ROOM.left + 80, ROOM.right - 80), random.uniform(ROOM.top + 80, ROOM.bottom - 80))
+            b.pos = V(random.uniform(ROOM.left + 200, ROOM.right - 200), random.uniform(ROOM.top + 200, ROOM.bottom - 200))
+            b.gen, b.gen_wait, b.weak_t = b.atk_bulldoze(st["run"]), 0.0, 0.0
+            steps = 0
+            while b.gen is not None and steps < 4000:
+                b.update(0.02, st["run"])
+                steps += 1
+            if b.gen is not None:
+                bad.append(f"marcel: bulldoze never ended (phase {ph})")
+                continue
+            total += steps * 0.02
+            if b.weak_t > 0:
+                n_weak += 1
+                if b.weak_word != "DAZED!" or not 3.8 <= b.weak_t <= 4.0:
+                    in_open += 1
+        res[f"marcel phase {ph}: bulldoze ends at a wall and then weak ({n_weak}/50 >= 35)"] = n_weak >= 35
+        res[f"marcel phase {ph}: bulldoze takes {total / 50:.1f} s (<= 1.3 x {base_t})"] = total / 50 <= 1.3 * base_t
+    res["marcel: weak only as DAZED! for 4 s"] = in_open == 0
+    # ... and a charge that runs out in the open (a huge room, nothing in the way) leaves him guarded
+    from game.settings import set_room_rect
+    import pygame
+    old_room = ROOM.copy()
+    try:
+        b = fresh("marcel")
+        set_room_rect(pygame.Rect(-50000, -50000, 100000, 100000))
+        g, t_open = b.atk_bulldoze(st["run"]), 0
+        for dt in g:
+            b.pos += b.vel * dt
+            t_open += dt
+            if t_open > 60:
+                break
+        res["marcel: bulldoze in the open: not weak"] = b.weak_t == 0 and t_open <= 60
+    finally:
+        set_room_rect(old_room)
+    # volume: 30% more on a regular boss, Ali's final untouched
+    b = fresh("mario")
+    res["n(10) on a regular boss in phase 1 is 13"] = b.n(10) == 13
+    b.phase = 3
+    res["n(10) in phase 3 is 22"] = b.n(10) == int(10 * 1.7 * 1.3 + 0.5)
+    run, sc = new_run(app, {"start_floor": 1, "god": True})
+    me = run.player
+    run.enemies = []
+    eng = FB.AliEngine(run)
+    res["Ali's final has no volume bonus"] = not hasattr(eng.boss, "n") or eng.boss.n(10) == 10
+    # Ali's final: weak once per phase
+    eng.boss.invuln = False
+    eng.boss.spawn_t, eng.boss.resist = 0, 0
+    ali = eng.boss
+    run.enemies = [ali]
+    me.pos = V(ROOM.centerx, ROOM.bottom - 80)
+    onsets = {}
+    for ph in range(1, 6):
+        ali.hp = ali.max_hp = 10 ** 9
+        ali.hp = ali.max_hp * (1 - (ph - 0.5) / 5)  # the middle of phase ph
+        eng.phase, eng.phase_turns, eng.weak_done = ph, 0, set(getattr(eng, "weak_done", ())) - {ph}
+        eng.mode, eng.t, eng.objs, eng.spc = "breather", 99.0, [], {}
+        was, n = ali.weak_t > 0, 0
+        for _ in range(int(240 / 0.1)):  # four minutes of this phase
+            ali.update(0.1, run)
+            eng.update(0.1, {})
+            now = ali.weak_t > 0
+            if now and not was:
+                n += 1
+                if ali.weak_word != "OUT OF CHIPS!" or not 2.8 <= ali.weak_t <= 3.0:
+                    bad.append(f"ali phase {ph}: weak word/length {ali.weak_word} {ali.weak_t}")
+            was = now
+        onsets[ph] = n
+    res[f"ali: weak exactly once per phase {onsets}"] = all(v == 1 for v in onsets.values())
+    run.enemies = []
+    # Maikel turns into Maikel-Blaas in phase 2: the weak trigger follows the new attack list and still comes
+    # within 3 picks
+    b = fresh("maikel")
+    st["run"].options.pop("boss_attack", None)
+    b.enter_phase(2, st["run"])
+    trig2 = b.weak_trigger
+    random.seed(11)
+    picks = [b.pick_attack(st["run"]) for _ in range(3)]
+    res[f"maikel phase 2: trigger {trig2} is in its attacks and comes within 3 picks"] = (
+        trig2 is not None and trig2 in b.attacks and trig2 in picks)
+    # ... and a phase-2 entry that names its own trigger gets it (and the count starts over)
+    p2 = C.BOSSES["maikel"]["phase2"]
+    p2["weak"] = dict(trigger="cross_lasers", secs=4, word="FROZEN!")
+    try:
+        b = fresh("maikel")
+        b.since_weak = 5
+        b.enter_phase(2, st["run"])
+        res["maikel phase 2: its own weak entry is used, count reset"] = (
+            b.weak_trigger == "cross_lasers" and b.since_weak == 0)
+    finally:
+        p2.pop("weak", None)
+    # the stacked second attack (gen2) is never the weak trigger: its ending would cut the first attack short
+    from game.boss_moves import STATIC
+    stacked, as_trig = 0, []
+    for bid, bd in C.BOSSES.items():
+        trig = bd["weak"]["trigger"]
+        b = fresh(bid)
+        b.phase = 3
+        first = [a for a in b.attacks if a != trig]
+        for i in range(200):
+            random.seed(1000 + i)
+            b.gen = b.gen2 = None
+            b.start_attack(first[i % len(first)], st["run"])
+            if b.gen2 is not None:
+                stacked += 1
+                if b.gen2_atk == trig:
+                    as_trig.append(bid)
+        b.gen = b.gen2 = None
+    res[f"phase 3: the stacked attack is never the trigger ({stacked} stacks)"] = stacked > 0 and not as_trig
+    res["no trigger failures"] = not bad
+    for k in bad:
+        print("  FAIL", k)
+    for k, v in res.items():
+        print(f"  {k:55s} {'OK' if v else 'FAIL'}")
+    return all(res.values())
+
+
 def main():
     app = A.fresh_app("content")
     good = True
+    only = os.environ.get("CT_ONLY", "").lower()  # CT_ONLY="boss weak": just that section
     for name, fn in (("actives", actives), ("synergies", synergies), ("daily", daily),
                      ("new content", new_content), ("levels", levels), ("blessing levels", blessing_levels),
                      ("item sources", sources), ("picker safety", picker_safe), ("medic", medic), ("melee", melee), ("shots", shots), ("rocket", rocket), ("quest defs", quest_defs), ("quest progress", quest_progress),
                      ("quest board", quest_board), ("floor maps", floor_maps), ("discord", discord), ("join hints", join_hints), ("relay proxy", relay_proxy),
                      ("address codes", address_codes), ("host modes", host_modes),
-                     ("join screen", join_screen)):
+                     ("join screen", join_screen), ("boss weak", boss_weak),
+                     ("boss weak triggers", boss_weak_triggers)):
+        if only and only != name:
+            continue
         print(name.upper())
         try:
             r = fn(app)

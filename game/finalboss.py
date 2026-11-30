@@ -54,6 +54,9 @@ PATTERNS = {  # mostly one attack at a time; never more than two together
 # OVERWHELM: on top of every attack he keeps a constant pressure layer going (at PRESSURE_SLOW x its usual interval)
 PRESSURE = {1: [], 2: [], 3: ["cards"], 4: ["cards"], 5: ["cards"]}  # phase 3 joined (was from 4)
 PRESSURE_SLOW = 2.2
+# His weak stage: once per phase, right after his heaviest attack of that phase ends (see AliEngine.end_attack).
+HEAVY = {1: "math", 2: "toccata", 3: "roulette", 4: "waltz", 5: "allin"}
+WEAK_SECS, WEAK_WORD = 3.0, "OUT OF CHIPS!"
 BREATHER = [1.0, 0.85, 0.7, 0.55, 0.4]  # the pause between attacks shrinks every phase (was 1.25 ... 0.6)
 INTERVALS = {"ties": 0.28, "doors": 1.1, "buttons": 0.48, "beams": 0.8, "cheese": 0.9, "math": 0.24, "crush": 3.6,
              "spot": 1.9, "papers": 0.48, "hats": 0.65, "dash": 0.95, "ring": 1.5, "eyes": 1.6, "tiles": 1.45,
@@ -142,11 +145,14 @@ class AliBoss(Enemy):
         super().update(dt, run)
 
     def contact_enabled(self):
-        return not self.invuln
+        return not self.invuln and self.weak_t <= 0
 
     def think(self, dt, run):
         e = self.engine
         self.t += dt
+        if self.weak_t > 0:  # a weak stage: he stands there, barely moving
+            self.vel *= 0.85
+            return
         wz = e.spc.get("waltz")
         if wz:  # WALTZ: hold still on the warning, then dash to the shown spot
             if wz["st"] == "dash":
@@ -190,6 +196,8 @@ class AliEngine:
         self.phase = 1
         self.enraged = 0.0    # 0..1 arena transformation
         self.turn = 0
+        self.phase_turns = 0   # attacks started in this phase
+        self.weak_done = set() # phases whose weak stage has happened (once per phase)
         self.pattern = []
         self.atk_len = 0.0
         self.atk_t = 0.0
@@ -329,8 +337,11 @@ class AliEngine:
     def start_attack(self):
         self.mode, self.t = "fight", 0.0
         self.turn += 1
+        self.phase_turns += 1
         pats = PATTERNS[self.phase]
         self.pattern = pats[(self.turn - 1) % len(pats)] if self.turn <= len(pats) else random.choice(pats)
+        if self.phase not in self.weak_done and self.phase_turns >= 3 and HEAVY[self.phase] not in self.pattern:
+            self.pattern = [HEAVY[self.phase]]  # a phase never goes by without his heavy attack coming
         forced = self.run.options.get("boss_attack")  # cheat menu: attack test (just that attack, no pressure)
         stack = self.run.options.get("boss_stack")     # ... or with the real fight's stacking
         if forced and hasattr(self, "sp_" + forced):
@@ -380,10 +391,20 @@ class AliEngine:
             self.spc = {}
             self.mode, self.t = "breather", 0.0
             self.say, self.say_t = random.choice(TAUNTS[min(2, (self.phase - 1) // 2)]), 1.7
+            self.end_attack()
+
+    def end_attack(self):
+        """His heaviest attack of the phase just ended: he is out of chips, once per phase."""
+        b = self.boss
+        if (b is None or b.dead or self.view or self.phase in self.weak_done or HEAVY[self.phase] not in self.pattern):
+            return
+        self.weak_done.add(self.phase)
+        b.go_weak(self.run, WEAK_SECS, WEAK_WORD)
 
     def m_breather(self, dt, skip):
         self.check_phase()
-        if self.mode == "breather" and self.t > BREATHER[self.phase - 1]:
+        weak = self.boss is not None and self.boss.weak_t > 0  # no new attack while he is weak
+        if self.mode == "breather" and self.t > BREATHER[self.phase - 1] and not weak:
             self.start_attack()
 
     def check_phase(self):
@@ -393,6 +414,8 @@ class AliEngine:
         new_phase = max(1, min(5, 1 + int((1 - b.hp / b.max_hp) * 5)))
         if new_phase > self.phase:
             self.phase = new_phase
+            self.phase_turns = 0
+            b.weak_t, b.weak_word = 0.0, ""  # a new phase ends his weak stage
             self.label, self.label_t = PHASE_LABELS[new_phase], 1.8
             self.say, self.say_t = PHASE_LINES[new_phase], 2.4
             self.flash = 0.6

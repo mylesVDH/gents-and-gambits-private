@@ -20,9 +20,9 @@ bullets/projectiles per attack.
 - Player-made openings (like the Celestial's beacons) for most bosses: rejected by the user ("mostly the boss").
 
 ## How it works
-- **Guarded (default):** the boss takes **35%** of the damage it takes today (applied before today's per-second damage
+- **Guarded (default):** the boss takes **60%** of the damage it takes today (applied before today's per-second damage
   cap `run.boss_damage_cap`, which stays).
-- **Weak:** for 3.5–4 s (per boss below) the boss takes **100%** damage and its per-second cap is **3×** today's
+- **Weak:** for 3.5–4.5 s (per boss below) the boss takes **100%** damage and its per-second cap is **3×** today's
   (`BOSS_RATE` × 3; Ali's final `FINAL_RATE` × 3). Tuned so a boss still needs about 3–4 weak stages to die with a
   strong build.
 - While weak the boss does not start new attacks (its current one is over), barely moves, and contact damage is off.
@@ -41,13 +41,13 @@ bullets/projectiles per attack.
 | Marcel van Ginkel | Bulldoze (his heavy charge) ends against a wall | "DAZED!" — slumped against the wall, stars | 4 s |
 | Mario | Stomp Chain lands | "DIZZY!" — wobbling, stars | 3.5 s |
 | David Mario | Ground Pound | "STUCK!" — head stuck in the floor | 4 s |
-| David van Ginkel | Spiral Arms ends | "DIZZY!" — spun himself dizzy | 3.5 s |
+| David van Ginkel | Spiral Arms ends | "DIZZY!" — spun himself dizzy | 4 s |
 | Ali Shalileh | Stock Crash ends | "SHOCKED!" — staring at his phone | 4 s |
 | Maikel J. Braas | Pop Quiz ends | "GRADING..." — head down at his desk | 4 s |
 | Maikel-Blaas | Freeze Field ends | "FROZEN!" — frozen in his own ice | 4 s |
 | Arnoud van Breukelen | Memo Storm ends | "BURIED!" — under a pile of paper | 4 s |
 | Golden Arnoud | Jackpot ends | "COUNTING..." — counting his winnings | 3.5 s |
-| Mika Maid | Mop Sweep ends | "SLIPPED!" — fell on her own wet floor | 3.5 s |
+| Mika Maid | Mop Sweep ends | "SLIPPED!" — fell on her own wet floor | 4.5 s |
 | David van Meow | Zoomies ends | "CAT NAP" — asleep, Zzz | 4 s |
 | Blackjack Dealer | Bust ends | "BUST!" — shuffling the deck | 4 s |
 | Ali's final | his biggest attack of each phase (All In from phase 5; per phase the builder picks his heaviest) | "OUT OF CHIPS!" | 3 s, once per phase |
@@ -72,7 +72,7 @@ just tuned separately).
 ## Constraints
 - Host-authoritative co-op, plain JSON, never pickle network data. game/content.py LF; zh.json sorted, one key per
   line, CRLF, number keys as `{0}` placeholders; every new word ("DAZED!" etc.) has Chinese.
-- Tests: contenttest section `boss_weak` (each boss: trigger attack → weak for its length; damage ×0.35 guarded, ×1
+- Tests: contenttest section `boss_weak` (each boss: trigger attack → weak for its length; damage ×0.6 guarded, ×1
   weak; cap ×3 while weak; no new attack while weak; trigger attack comes at least every 3rd attack; volume ×1.3 on a
   sample attack); `autoplay bosses` ALL OK with each boss's time reported before/after; ui_smoke shot of a weak boss.
 
