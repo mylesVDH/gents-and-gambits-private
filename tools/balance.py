@@ -2,12 +2,15 @@
 
     python tools/balance.py [--chars ham,ali] [--seed 1] [--minutes 70] [--probe 6] [--json out.json]
 
-A god-mode bot plays a whole solo run, taking everything it finds. At the start of every subfloor its build (items,
-upgrades, guns) is copied into a sealed test room on that subfloor, where it fires at dummies for a few seconds:
+A god-mode bot plays a whole solo run, taking everything it finds. At the start of every floor and after every boss
+beaten on it (the tile map's "stages": F2-1 = floor 2 before its first boss, F2-2 after one boss...) its build (items,
+upgrades, guns) is copied onto that floor at that depth, into its open boss zone (the boss is not started), where it
+fires at dummies for a few seconds:
     dps1   damage per second on one dummy (no RES, no boss caps, never dies): what a boss sees before its caps
     dps5   the same, summed over a pack of 5 dummies (pierce, explosions, chains, procs count here)
     ttk    seconds to kill that floor's average enemy (its HP and RES), from dps1
-    boss   seconds for the subfloor's boss with no caps (HP x RES); the game's boss caps keep a fight at ~22 s+
+    boss   seconds for the next boss of that stage with no caps (HP x RES); weak stages and caps make real fights longer
+    fight  the bot's real fight against that boss (god mode, so it never dies), from the arena locking to its end
     ehp    HP + shield, through armor and block
     hits   how many average enemy bullets that floor takes to bring the build down
 Watch the trend: ttk should stay roughly flat from floor 1 to floor 6, and hits should not climb.
@@ -42,9 +45,14 @@ from game.settings import ROOM  # noqa: E402
 from game.util import V  # noqa: E402
 
 
+def stage_of(run):
+    """Bosses beaten on this floor: the tile map's stand-in for the old subfloor."""
+    return getattr(run, "bosses_beaten", 0)
+
+
 def snapshot(run):
     p = run.player
-    return dict(floor=run.floor_idx, sub=run.sub, t=round(run.time), level=getattr(p, "level", 1),
+    return dict(floor=run.floor_idx, sub=stage_of(run), t=round(run.time), level=getattr(p, "level", 1),
                 items=dict(p.items), order=list(p.item_order),
                 abil=dict(p.abil), boons=copy.deepcopy(p.boons), slots=dict(p.slots), weapons=[w.id for w in p.weapons], cur=p.cur,
                 active=p.active, gold=p.gold, char=p.char["id"], meta=dict(p.meta),
@@ -121,7 +129,7 @@ def track_items():
             if fr.function in ("__init__",) and isinstance(me, Run):
                 src = "start"
                 break
-        ITEM_LOG.append(dict(f=self.floor_idx, sub=self.sub, iid=iid, rarity=C.ITEMS[iid]["rarity"], src=src,
+        ITEM_LOG.append(dict(f=self.floor_idx, sub=stage_of(self), iid=iid, rarity=C.ITEMS[iid]["rarity"], src=src,
                              pid=player.pid))
         return orig_give(self, iid, player, quiet)
     Run.give_item = give_item
@@ -142,34 +150,33 @@ def progress(char, seed, minutes, meta):
     run = Run(app, roster, 1, {"god": True}, 0)
     bot = A.Bot()
     app.set_scene(GameScene(app, run, s, autopilot=bot))
-    snaps, seen, fights = [], set(), {}
+    snaps, seen, fights, bosses = [], set(), {}, {}
     boss_in = None
+    last_prog, last_key = 0.0, None
     for f in range(int(minutes * 3600)):
-        key = (run.floor_idx, run.sub, run.loop)
+        key = (run.floor_idx, stage_of(run), run.loop)
         if key not in seen and run.final is None:
             seen.add(key)
             snaps.append(snapshot(run))
-        if run.room.kind == "boss" and not run.room.cleared:
+        if key != last_key:
+            last_key, last_prog = key, run.time
+        z = run.arena
+        if z is not None and z.kind == "boss" and not z.cleared:
             if boss_in is None:
                 boss_in = (key, run.time)
+                bosses[f"{key[0]}-{key[1]}"] = getattr(run, "last_boss", None) or z.boss
         elif boss_in is not None:
             fights[f"{boss_in[0][0]}-{boss_in[0][1]}"] = round(run.time - boss_in[1], 1)
             boss_in = None
-        if getattr(run, "_room_ref", None) is not run.room:
-            run._room_ref, run._room_t = run.room, run.time
-        elif run.time - run._room_t > 90 and run.room.cleared and run.room.doors and                 getattr(run, "_nudges", 0) < 20:  # the bot's pathing got stuck in a cleared room: walk it out
-            run._nudges = getattr(run, "_nudges", 0) + 1
-            run.player.pos = bot.door_point(random.choice(list(run.room.doors)), run.room)
-            run._room_t = run.time
-        elif run.time - run._room_t > 300:  # a room this long is a stuck bot or a stuck room: say which
-            r = run.room
-            print(f"STUCK F{run.floor_idx + 1}-{run.sub + 1} room {r.pos} {r.kind} cleared={r.cleared} "
-                  f"waves_left={getattr(r, 'waves_left', None)} trickle={getattr(r, 'trickle', None)} "
-                  f"player={tuple(map(int, run.player.pos))} doors={r.doors} locked={getattr(r, 'locked', None)} "
-                  f"keys={run.player.keys}")
-            print("  enemies:", [(e.key, round(e.hp), e.active, e.dead, getattr(e, "state", None),
-                                  tuple(map(int, e.pos))) for e in run.enemies][:12])
-            print("  interactables:", [type(i).__name__ for i in r.interactables])
+        if run.time - last_prog > 900:  # 15 game-minutes on one stage: a stuck bot or a stuck map, say where
+            lv = run.level
+            print(f"STUCK F{run.floor_idx + 1} after {stage_of(run)} bosses, keys {getattr(run, 'boss_keys', 0)}/3, "
+                  f"player={tuple(map(int, run.player.pos))} zone={getattr(run.player.zone, 'kind', None)} "
+                  f"arena={getattr(run.arena, 'kind', None)}")
+            if lv is not None:
+                print("  zones:", [(zz.kind, zz.cleared, zz.boss) for zz in lv.zones if zz.kind in
+                                   ("boss", "pylon", "combat", "exit")][:16])
+            print("  enemies:", [(e.key, round(e.hp), e.active, e.dead) for e in run.enemies][:12])
             break
         try:
             app.step(1 / 60, [])
@@ -180,6 +187,7 @@ def progress(char, seed, minutes, meta):
             break
     if run.final is not None or run.final_beaten:
         snaps.append(dict(snapshot(run), final=True))
+    run.boss_ids = bosses
     return snaps, fights, run
 
 
@@ -209,18 +217,19 @@ def probe(app, snap, secs, group):
     """Copy the build into a sealed room on its subfloor and shoot dummies for `secs`."""
     fi, sub = snap["floor"], snap["sub"]
     roster = [dict(pid=0, name="P", char=snap["char"], upgrades=snap["meta"])]
-    run = Run(app, roster, 1, {"start_floor": fi, "start_sub": sub, "god": True}, 0)
+    run = Run(app, roster, 1, {"start_floor": fi, "god": True}, 0)
+    run.bosses_beaten = sub  # the stage's depth: enemy HP/damage scale with it
     if REF_GUN:  # every build fires the same gun: its items, levels and upgrades, without the luck of the gun found
         snap = dict(snap, weapons=[REF_GUN], cur=0)
     p = load_build(run.player, snap)
     run.room.interactables = []
-    run.room.obstacles = []
-    run.room.pits = []
     run.enemies = []
-    run.room.cleared = False
-    run.room.waves_left = 0
-    run.room.trickle = 0
-    p.pos = V(ROOM.centerx - 250, ROOM.centery)
+    run.bullets = []
+    zone = max((z for z in run.level.zones if z.kind in ("boss", "pylon", "exit", "start")),
+               key=lambda z: z.rect.width * z.rect.height)  # the biggest open zone: the boss arena, not started
+    from game.settings import set_room_rect
+    set_room_rect(zone.rect)
+    p.pos = V(zone.rect.centerx - 250, zone.rect.centery)
     rng = p.weapon.d["range"] * p.stats["range"]
     dist = max(120, min(320, rng * 0.55))
     melee = bool(p.weapon.d.get("melee"))
@@ -258,24 +267,29 @@ def probe(app, snap, secs, group):
     return (run.stats["damage"] - hp0) / secs, run, p, eid
 
 
-def boss_for(fi, sub):
+def boss_for(fi, sub, met=None):
+    """The boss of that stage: the one the bot met there, else the floor's list (the Void's pylons have none)."""
+    bid = (met or {}).get(f"{fi}-{sub}")
+    if bid in C.BOSSES:
+        return bid
     f = C.FLOORS[fi]
     if f.get("style") == "void":
         return None
     if f.get("style") == "vault":
-        return "golden" if sub == C.SUBFLOORS - 1 else "arnoud"
-    return f["bosses"][min(sub, len(f["bosses"]) - 1)]
+        return "golden" if sub >= 3 else C.VAULT_GUARDS[sub % len(C.VAULT_GUARDS)]
+    return f["bosses"][sub % len(f["bosses"])]
 
 
 def report(char, seed, minutes, secs, meta, saved=None):
     """saved: a previous --json output for this character: re-test its builds instead of playing again."""
     t0 = time.time()
     if saved:
-        snaps, fights = saved["snaps"], saved.get("fights", {})
+        snaps, fights, met = saved["snaps"], saved.get("fights", {}), saved.get("bosses", {})
         prun = type("R", (), dict(over=saved.get("over"), time=saved.get("time", 0),
                                   final_beaten=saved.get("final", False)))()
     else:
         snaps, fights, prun = progress(char, seed, minutes, meta)
+        met = getattr(prun, "boss_ids", {})
     papp = A.fresh_app(f"bal_probe_{os.getpid()}")
     rows = []
     for sn in snaps:
@@ -291,7 +305,7 @@ def report(char, seed, minutes, secs, meta, saved=None):
         avg_dmg = statistics.mean(C.ENEMIES[e]["dmg"] for e in pool) * run.dmg_mult()
         s = p.stats
         ehp = (p.max_hp + s["shield"]) / max(0.05, (1 - s["armor"]) * (1 - s["block"]))
-        bid = boss_for(fi, sn["sub"])
+        bid = boss_for(fi, sn["sub"], met)
         boss_t = None
         if bid:
             bd = C.BOSSES[bid]
@@ -308,7 +322,7 @@ def report(char, seed, minutes, secs, meta, saved=None):
                          fight=fights.get(f"{fi}-{sn['sub']}"), ehp=round(ehp), regen=round(s["regen"], 1),
                          hits=round(ehp / max(1e-6, avg_dmg), 1)))
     return rows, dict(char=char, over=prun.over, time=round(prun.time), final=bool(prun.final_beaten),
-                      secs=round(time.time() - t0), snaps=snaps, fights=fights)
+                      secs=round(time.time() - t0), snaps=snaps, fights=fights, bosses=met)
 
 
 def show(rows, info):
