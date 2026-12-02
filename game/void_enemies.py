@@ -17,7 +17,7 @@ from .util import V, vec_from_angle
 
 # Base damage of the Void's attacks (scaled by run.dmg_mult() like every other enemy). They hit hard, but no longer
 # kill in one touch as in NULLSCAPE.
-DMG = dict(icbm=34, vbicbm=26, guardian=16, vbguardian=18, vbg_beam=20, operator=28, scrap_train=30,
+DMG = dict(icbm=34, vbicbm=26, guardian=20, vbguardian=22, vbg_beam=24, operator=28, scrap_train=30,
            scrap_laser=24)
 _VOID = os.path.join(SPRITE_DIR, "Void")
 _FRAMES = {}
@@ -399,16 +399,16 @@ GUARD_PINK = (255, 90, 170)
 VBG_PURPLE = (175, 90, 255)
 # Guardian and Voidbound Guardian share one AI (NULLSCAPE wiki): the Voidbound one fires an extra, bigger, faster shot,
 # has shorter cooldowns, and its bullets burst into telegraphed beams where they stop (Easy 2 / normal 4 / D Mode 6)
-GUARD_CFG = {
-    "guardian": dict(count=3, count_x=4, speed=430, speed_x=560, idle=(2.6, 3.4), idle_x=(1.7, 2.3), prep=0.6,
+GUARD_CFG = {  # buffed 2026-12-02: they were easy to ignore (more shots, faster, shorter rests; more HP and damage)
+    "guardian": dict(count=4, count_x=5, speed=480, speed_x=600, idle=(2.0, 2.7), idle_x=(1.4, 1.9), prep=0.6,
                      prep_x=0.4, gap=0.36, gap_x=0.26, size=9, color=GUARD_PINK, beams=0,
                      aim_err=0.14, lead=0.65, scatter=0.04, shot_each=True,  # one shoot sound per bullet
                      move=["void/Patch5_Guardian_Move", "void/Patch5_Guardian_Move_2"],
                      warn="void/Guardian_Indicator", shoot=["void/Patch5_Guardian_Shoot"],
                      idle_anim="GuardianIdle", fire_anim="GuardianFire"),
-    "vbguardian": dict(count=4, count_x=4, speed=340, speed_x=420, speed_easy=250, idle=(2.0, 2.7),
+    "vbguardian": dict(count=5, count_x=5, speed=380, speed_x=460, speed_easy=270, idle=(1.6, 2.2),
                        aim_err=0.6, lead=0.2, scatter=0.18, burst_at=(0.3, 0.6), reach=1100,
-                       idle_x=(1.3, 1.8), prep=0.45, prep_x=0.35, gap=0.24, gap_x=0.18, size=14, color=VBG_PURPLE,
+                       idle_x=(1.1, 1.5), prep=0.45, prep_x=0.35, gap=0.24, gap_x=0.18, size=14, color=VBG_PURPLE,
                        beams=4, move=["void/Patch5_VoidboundGuardianMove1", "void/Patch5_VoidboundGuardianMove2"],
                        warn="void/Patch5_VoidboundGuardian_Warning",
                        shoot=["void/Patch5_VoidboundGuardian_Firing1", "void/Patch5_VoidboundGuardian_Firing2"],

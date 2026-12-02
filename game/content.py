@@ -455,14 +455,14 @@ ENEMIES = {
                  no_elite=True),
     "mart": dict(sprite="Void/Mart", name="Mart", ai="mart", hp=75, speed=150, dmg=26, height=62, cost=4, cap=3,
                  no_elite=True),
-    "guardian": dict(sprite="Void/Guardian", name="Guardian", ai="guardian", hp=70, speed=0, dmg=0, height=80, cost=6,
+    "guardian": dict(sprite="Void/Guardian", name="Guardian", ai="guardian", hp=95, speed=0, dmg=0, height=80, cost=6,
                      cap=2, no_elite=True),
     # Voidbound variants: the same idea, better overall, and rarer (weight = how often they are rolled)
     "vbaby": dict(sprite="Void/VoidboundBaby", name="Voidbound Baby", ai="vbaby", hp=95, speed=0, dmg=34,
                   height=70, cost=8, cap=1, weight=0.25, no_elite=True),
     "vbicbm": dict(sprite="Void/VoidboundICBM", name="Voidbound ICBM", ai="vbicbm", hp=55, speed=0, dmg=0, height=90,
                    cost=9, cap=1, weight=0.25, no_elite=True),
-    "vbguardian": dict(sprite="Void/VoidboundGuardian", name="Voidbound Guardian", ai="vbguardian", hp=95, speed=0,
+    "vbguardian": dict(sprite="Void/VoidboundGuardian", name="Voidbound Guardian", ai="vbguardian", hp=130, speed=0,
                        dmg=0, height=84, cost=9, cap=1, weight=0.25, no_elite=True),
     # The Ball Room's enemies (game/ballroom_enemies.py): the Musical Gents, a band playing along with its Bach piece
     "drummer": dict(sprite="Musical/Drummer Thierry", name="Drummer Thierry", ai="mg_drums", hp=110, speed=0, dmg=14,
