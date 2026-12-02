@@ -512,6 +512,49 @@ def asleep_far():
 
 
 @check
+def boss_death_spares_rooms():
+    """Beating a boss ends its fight (its adds die with it) but leaves the other rooms' enemies alone: the boss-death
+    wipe was from the one-room-at-a-time days, and on the big maps it emptied every room on the floor, uncleared."""
+    random.seed(5)
+    run = new_run()
+    lv = run.level
+    bz = next(z for z in lv.zones if z.kind == "boss")
+    others = [e for z in _combat(run) for e in _zone_enemies(run, z)]
+    run.player.pos = V(bz.center)
+    run.enter_arena(bz)
+    bosses = [e for e in run.enemies if e.boss and not e.dead]  # a duo comes as two
+    if not bosses:
+        return False, "no boss"
+    from game.enemies import Enemy
+    add = Enemy(run, run.floor_def["enemies"][0], V(bz.center) + V(60, 0), None)
+    run.enemies.append(add)
+    for b in bosses:
+        run.kill_enemy(b)
+    alive = [e for e in others if not e.dead]
+    return bool(others) and len(alive) == len(others) and add.dead, (len(alive), len(others), add.dead)
+
+
+@check
+def fight_counts_only_its_own():
+    """A locked fight (challenge, pylon, boss adds) counts only its own enemies: the other rooms' sleepers kept a
+    challenge from ever clearing (and its trickle from spawning), and the pylon's wipe emptied every room."""
+    random.seed(1)
+    run = new_run()
+    lv = run.level
+    z = next((z for z in lv.zones if z.kind == "challenge"), None)
+    if z is None:
+        return False, "no challenge room"
+    others = [e for c in _combat(run) for e in _zone_enemies(run, c)]
+    run.player.pos = V(z.center)
+    run.enter_arena(z)
+    run.room.trickle = 0  # nothing more to come: the room is won once its own enemies are gone
+    run.room.waves_left = 0
+    run.update(1 / 60, IDLE)
+    cleared = z.cleared
+    return cleared and all(not e.dead for e in others), (cleared, len(run.fight_enemies()) if hasattr(run, "fight_enemies") else "-")
+
+
+@check
 def carry_drops_on_floor():
     from game import tilemap as T
     from game.entities import Pedestal

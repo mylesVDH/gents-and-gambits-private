@@ -1157,7 +1157,7 @@ class Boss(Enemy):
             yield 0.38
 
     def atk_summon(self, run):
-        alive = sum(1 for e in run.enemies if not e.boss and not e.dead)
+        alive = sum(1 for e in run.fight_enemies() if not e.boss)
         self.vel = V()
         self.state = "windup"
         yield 0.6

@@ -382,7 +382,7 @@ def ground_pound(self, run):
 # ======================================================================= DAVID VAN GINKEL - the twin master
 def clone_army(self, run):
     from .enemies import Enemy
-    alive = sum(1 for e in run.enemies if not e.boss and not e.dead)
+    alive = sum(1 for e in run.fight_enemies() if not e.boss)
     self.vel = V()
     self.state = "windup"
     yield 0.5
@@ -536,7 +536,7 @@ def chalk_spray(self, run):
 
 def summon_students(self, run):
     from .enemies import Enemy
-    alive = sum(1 for e in run.enemies if not e.boss and not e.dead)
+    alive = sum(1 for e in run.fight_enemies() if not e.boss)
     self.vel = V()
     self.state = "windup"
     yield 0.6
@@ -621,7 +621,7 @@ def executive_order(self, run):
 
 def hire(self, run):
     from .enemies import Enemy
-    alive = sum(1 for e in run.enemies if not e.boss and not e.dead)
+    alive = sum(1 for e in run.fight_enemies() if not e.boss)
     self.vel = V()
     self.state = "windup"
     yield 0.6

@@ -800,7 +800,7 @@ class Run(World):
         """Hard wave survival while the pylon charges: waves keep topping the room up."""
         pe["t"] += dt
         pe["next_wave"] -= dt
-        alive = [e for e in self.enemies if not e.dead]
+        alive = self.fight_enemies()
         cap = 4 + 2 * len(self.players)
         if pe["next_wave"] <= 0 and len(alive) < cap:
             self.spawn_wave(budget_mult=1.5 + min(1.0, pe["t"] / 30))
@@ -812,7 +812,7 @@ class Run(World):
         self.sound.play("cel/Celestial_Beacon_Fakeout", pos=pylon.pos)
         self.fx.ring(pylon.pos, 420, (255, 90, 200), 0.9)
         self.fx.add_shake(14)
-        for e in list(self.enemies):
+        for e in self.fight_enemies():  # the pylon room's enemies, not the other rooms'
             if not e.dead:
                 self.damage_enemy(e, e.hp + 99999, quiet=True)
         n = getattr(self, "pylons_done", 0)
@@ -825,6 +825,12 @@ class Run(World):
 
     def boss_active(self):
         return any(e.boss and not e.dead for e in self.enemies)
+
+    def fight_enemies(self):
+        """The living enemies of the fight going on: on a floor map, everything but the other rooms' own (a room
+        enemy has a nest; what a fight spawns has none, or the arena's)."""
+        fight = self.arena
+        return [e for e in self.enemies if not e.dead and (getattr(e, "nest", None) is None or e.nest is fight)]
 
     def clear_room(self):
         room = self.room
@@ -1739,7 +1745,7 @@ class Run(World):
             for b in alive:
                 b.rage = 1.6
             if not alive:
-                for m in self.enemies:
+                for m in self.fight_enemies():  # the fight's adds die with it; other rooms' enemies are left alone
                     if not m.dead:
                         m.dead = True
                         self.fx.burst(m.pos, (255, 255, 255), 8, 160)
@@ -1901,7 +1907,7 @@ class Run(World):
         if pe is not None and room.started and not room.cleared:
             self.update_pylon_event(dt, pe)
         elif room.started and not room.cleared:
-            alive = [e for e in self.enemies if not e.dead]
+            alive = self.fight_enemies()
             if getattr(room, "trickle", 0) > 0 and room.waves_left > 0:
                 self.update_trickle(dt, room, alive)
             elif not alive:
