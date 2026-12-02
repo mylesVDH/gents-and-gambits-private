@@ -2176,7 +2176,10 @@ def discord(app):
     app.set_scene(sc)
     st = D.status_for(app) or {}
     name = run.players[0].char["name"]
-    res["run status: character and floor"] = st.get("details", "").startswith(name) and "F1-1" in st["details"]
+    res["run status: character and floor"] = st.get("details", "").startswith(name) and "F1 · Boss Keys 0/3" in st["details"]
+    run.boss_keys = 2
+    res["run status: Boss Keys"] = "F1 · Boss Keys 2/3" in (D.status_for(app) or {}).get("details", "")
+    run.boss_keys = 0
     res["run status: solo"] = st.get("state") == "Solo"
     start = st.get("timestamps", {}).get("start")
     res["run status: start time"] = isinstance(start, int) and abs(start - (time.time() - run.time)) < 2

@@ -431,7 +431,7 @@ class MainMenu(MenuScene):
             col = T.GOLD if won else T.PINK
             tag = pygame.Rect(lr.x + 22, lr.y + 50, 72, 72)
             T.box(surf, tag, T.SURF_HI, col, 2)
-            T.text(surf, T.display(22), f"F{last.get('floor', 0) + 1}-{last.get('sub', 0) + 1}", tag.center,
+            T.text(surf, T.display(22), f"F{last.get('floor', 0) + 1}", tag.center,
                    col, "center")
             T.text(surf, T.display(24), last.get("floor_name", ""), (tag.right + 18, tag.y + 10), T.TEXT)
             T.text(surf, T.body(15), "Victory" if won else "Run over", (tag.right + 18, tag.y + 42), col)

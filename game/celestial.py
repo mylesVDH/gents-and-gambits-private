@@ -1,4 +1,4 @@
-"""THE CELESTIAL - boss of The Void (the last floor, subfloor 3). Modelled on NULLSCAPE's Celestial.
+"""THE CELESTIAL - boss of The Void (floor 5; one of its 4 boss rooms, behind the pylon rooms). Modelled on NULLSCAPE's Celestial.
 
 Structure (see docs/research/the_celestial.md):
   * Cocoon intro with her monologue -> eyes open -> breaks free (scream). Shields are handed out by lobby size.
@@ -11,7 +11,7 @@ Structure (see docs/research/the_celestial.md):
     Each phase runs the exact attack rotation from the community guide, then repeats.
   * She targets one player and switches every two attacks (or when the target goes down). [CS] attacks hit every
     player individually; non-targeted players get the lighter variant (the parenthesised one in the guide).
-  * Reality-break pylons appear on The Void's first two subfloors.
+  * Reality-break pylons stand in The Void's 3 pylon rooms; each charged pylon counts as a beaten boss (a Boss Key).
 Dialogue is original (written in her voice), not copied from NULLSCAPE.
 """
 import json
@@ -204,7 +204,7 @@ class CelestialBoss(Enemy):
 class Pylon(Interactable):
     """Stand near it to awaken it. Each awakening breaks reality for a moment and she speaks.
 
-    surv=1: the 'boss' of The Void's first two subfloors. A big pylon in the middle of the boss room that takes
+    surv=1: the 'boss' of a Void pylon room (3 per floor, each worth a Boss Key). A big pylon in the middle of the boss room that takes
     ~30 s of standing next to it to charge, while hard waves keep coming. Charged = the room is won."""
     radius = 30
     solid = True

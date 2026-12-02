@@ -288,7 +288,7 @@ def status_for(app):
     if isinstance(scene, PlayScene):
         w = scene.world
         me = w.player
-        where = f"F{w.floor_idx + 1}-{getattr(w, 'sub', 0) + 1}"
+        where = tr(f"F{w.floor_idx + 1} · Boss Keys {min(3, getattr(w, 'boss_keys', 0))}/3")
         if w.loop:
             where += " · " + tr(f"Loop {w.loop}")
         room = w.room
