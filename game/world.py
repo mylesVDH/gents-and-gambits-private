@@ -223,8 +223,8 @@ class World:
         if got is not None:
             cache[key] = cache.pop(key)  # most recently used goes last
             return got
-        from . import roomart
-        s = roomart.chunk_bg(self, lv, cx, cy, self.CHUNK_PX)
+        from . import floorart
+        s = floorart.draw_chunk(self, lv, cx, cy, self.CHUNK_PX)
         cache[key] = s
         if len(cache) > 120:  # forget the least recently drawn (a zoomed-out view shows ~60 chunks; ~400 KB each)
             for k in list(cache)[1:len(cache) - 90]:

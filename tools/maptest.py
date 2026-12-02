@@ -861,6 +861,110 @@ def tile_changes_sync():
     return cw.level.get(tx, ty) == T.FLOOR == lv.get(tx, ty), (cw.level.get(tx, ty), lv.get(tx, ty))
 
 
+# ============================================================================ Task 2: floor art
+def _art_world(fi):
+    from types import SimpleNamespace
+    from game import content as C
+    return SimpleNamespace(floor_def=C.FLOORS[fi], floor_idx=fi, loop=0)
+
+
+def _art_chunks(m):
+    from game import tilemap as T
+    n = T.CHUNK
+    return [(cx, cy) for cy in range((m.h + n - 1) // n) for cx in range((m.w + n - 1) // n)]
+
+
+@check
+def chunks_render_all_floors():
+    from game import floorart
+    total, count, bad = 0.0, 0, []
+    for fi in range(6):
+        m = _gen(fi, 0, 1, "art")
+        w = _art_world(fi)
+        for cx, cy in _art_chunks(m):
+            t0 = time.perf_counter()
+            s = floorart.draw_chunk(w, m, cx, cy, 320)
+            total += time.perf_counter() - t0
+            count += 1
+            if s.get_size() != (320, 320):
+                bad.append((fi, cx, cy, s.get_size()))
+    avg = total / max(1, count) * 1000
+    return not bad and avg < 8, (f"avg {avg:.2f} ms over {count} chunks", bad[:3])
+
+
+@check
+def chunk_redraw_after_break():
+    from game import floorart, tilemap as T
+    from game.floorart import plan as P
+    fi, t, n = 1, T.TILE, T.CHUNK
+    w = _art_world(fi)
+    m = None
+    for seed in range(10):
+        m = _gen(fi, 0, 1, f"art{seed}")
+        if T.CRATE in m.grid:
+            break
+    i = m.grid.index(T.CRATE)
+    tx, ty = i % m.w, i // m.w
+    cx, cy = tx // n, ty // n
+    px = ((tx - cx * n) * t + t // 2, (ty - cy * n) * t + t // 2)
+    before = floorart.draw_chunk(w, m, cx, cy, 320).get_at(px)
+    m.set(tx, ty, T.FLOOR)
+    after = floorart.draw_chunk(w, m, cx, cy, 320).get_at(px)
+    if before == after:
+        return False, ("crate pixel unchanged", before)
+    # a prop block across a chunk edge draws on both sides
+    fd = w.floor_def
+    plain = [fd["floor"], fd["floor2"]]
+
+    def is_plain(c):
+        return any(all(abs(c[j] - p[j]) <= 6 for j in range(3)) for p in plain)
+    for seed in range(10):
+        m = _gen(fi, 0, 1, f"edge{seed}")
+        for r, z in P.blocks(m):
+            if z.style == "outdoor":
+                continue
+            if r.x // n != (r.right - 1) // n:  # spans a vertical chunk edge
+                e = (r.x // n + 1) * n
+                sides = [(e - 1, r.y), (e, r.y)]
+            elif r.y // n != (r.bottom - 1) // n:
+                e = (r.y // n + 1) * n
+                sides = [(r.x, e - 1), (r.x, e)]
+            else:
+                continue
+            got = []
+            for sx, sy in sides:
+                c = floorart.draw_chunk(w, m, sx // n, sy // n, 320).get_at(
+                    ((sx % n) * t + t // 2, (sy % n) * t + t // 2))
+                got.append(c)
+            return not any(is_plain(c) for c in got), ("edge block", r, got)
+    return True, "no block across a chunk edge in 10 seeds (skipped)"
+
+
+@check
+def plan_is_deterministic():
+    import pygame as pg
+    from game import floorart, tilemap as T
+    bad = []
+    for fi in range(6):
+        m = _gen(fi, 0, 1, "det")
+        w = _art_world(fi)
+        copies = []
+        for _ in range(2):
+            c = T.TileMap.decode(m.w, m.h, m.encode())
+            c.load_zones(m.zone_rows())
+            copies.append(c)
+        n = T.CHUNK
+        for cx, cy in _art_chunks(m):  # a checkerboard of the chunks with something in them (all would take 40 s)
+            if (cx + cy) % 2 or not any(m.get(x, y) for y in range(cy * n, cy * n + n) for x in range(cx * n, cx * n + n)):
+                continue
+            a = pg.image.tobytes(floorart.draw_chunk(w, m, cx, cy, 320), "RGB")
+            for c in copies:
+                if pg.image.tobytes(floorart.draw_chunk(w, c, cx, cy, 320), "RGB") != a:
+                    bad.append((fi, cx, cy))
+                    break
+    return not bad, bad[:5]
+
+
 # ============================================================================ runner
 def main():
     res = {}

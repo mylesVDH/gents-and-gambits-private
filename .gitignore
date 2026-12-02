@@ -13,3 +13,4 @@ crash.log
 runlog.jsonl
 *.runlog.jsonl
 .superpowers/
+tools/shots/
