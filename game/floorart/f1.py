@@ -11,9 +11,10 @@ import random
 import pygame
 
 from .. import tilemap as T
-from . import base
+from . import kit
 from .common import shade, shadow
-from .plan import DETAIL, PROP, WALL_DECOR, Item
+from .kit import face, seeded, shaft_item, ztiles
+from .plan import DETAIL, WALL_DECOR, Item
 
 R = pygame.Rect
 TL = T.TILE
@@ -36,24 +37,6 @@ PAPER, CHALK_LINE = (236, 230, 214), (210, 214, 200)
 HEDGE, HEDGE_L = (40, 86, 46), (56, 112, 60)
 
 WOOD_LOOKS = ("classroom", "library", "auditorium")
-
-
-def _seeded(fn, seed):
-    """A draw(s, off) that runs fn(s, off, rng) with the same rng every time (chunks redraw)."""
-    def draw(s, off):
-        fn(s, off, random.Random(seed))
-    return draw
-
-
-def ztiles(zone):
-    r = zone.rect
-    return R(r.x // TL, r.y // TL, r.w // TL, r.h // TL)
-
-
-def face(s, r, top, front, depth, radius=3):
-    """A prop seen from above with a little front face: `top` colour, the bottom `depth` px in `front`."""
-    pygame.draw.rect(s, front, r, border_radius=radius)
-    pygame.draw.rect(s, top, R(r.x, r.y, r.w, max(1, r.h - depth)), border_radius=radius)
 
 
 # ---------------------------------------------------------------------------------------------------- props
@@ -301,22 +284,15 @@ def chair(s, r):
 
 
 # ---------------------------------------------------------------------------------------------------- theme
-class Theme(base.Theme):
+class Theme(kit.Kit):
     void_rgb = (14, 12, 20)
     cover_pad = 16
 
     def __init__(self, world):
         super().__init__(world)
-        self._tiles = {}
         self._spots = {}  # zone id -> window light spots (decor finds them, lights uses them)
 
-    # ------------------------------------------------------------------ tile textures (cached)
-    def _tex(self, key):
-        s = self._tiles.get(key)
-        if s is None:
-            s = self._tiles[key] = self._make(key)
-        return s
-
+    # ------------------------------------------------------------------ tile textures (kit.tex caches them)
     @staticmethod
     def _planks(col, line, var, rows=4):
         s = pygame.Surface((TL, TL))
@@ -335,7 +311,7 @@ class Theme(base.Theme):
             pygame.draw.line(s, shade(col, -10), (gx, y + rh // 2), (gx + 8, y + rh // 2), 1)
         return s
 
-    def _make(self, key):
+    def make(self, key):
         name, var = key
         s = pygame.Surface((TL, TL))
         if name == "classroom":
@@ -384,28 +360,28 @@ class Theme(base.Theme):
     def floor(self, s, r, zone, tx, ty, rng):
         look = zone.look if zone is not None else "hallway"
         if look in WOOD_LOOKS:
-            s.blit(self._tex((look, tx % 2)), r)
+            s.blit(self.tex((look, tx % 2)), r)
             if rng.random() < 0.04:  # a soft scuff
                 pygame.draw.ellipse(s, shade(OAK, -12), (r.x + rng.randint(2, 14), r.y + rng.randint(6, 26), 18, 6))
         elif look == "gym":
-            s.blit(self._tex(("gym", tx % 3)), r)
+            s.blit(self.tex(("gym", tx % 3)), r)
         elif look == "cafeteria":
-            s.blit(self._tex(("cafe", 0)), r)
+            s.blit(self.tex(("cafe", 0)), r)
         elif look == "closet":
-            s.blit(self._tex(("concrete", 0)), r)
+            s.blit(self.tex(("concrete", 0)), r)
         elif look == "schoolyard":
             zt = ztiles(zone)
             court = zt.inflate(-4, -4) if zt.w >= 8 and zt.h >= 6 else R(0, 0, 0, 0)
             if court.collidepoint(tx, ty):
-                s.blit(self._tex(("asphalt", (tx * 7 + ty * 3) % 4)), r)
+                s.blit(self.tex(("asphalt", (tx * 7 + ty * 3) % 4)), r)
             else:
-                s.blit(self._tex(("grass", (tx * 5 + ty * 11) % 6)), r)
+                s.blit(self.tex(("grass", (tx * 5 + ty * 11) % 6)), r)
                 if (tx * 31 + ty * 17) % 41 == 0:  # the odd daisy
                     pygame.draw.circle(s, (240, 236, 220), (r.x + 20, r.y + 18), 3)
                     pygame.draw.circle(s, (230, 190, 70), (r.x + 20, r.y + 18), 1)
         else:  # hallway linoleum checks, now and then a blue accent tile
             var = 2 if ((tx * 73856093) ^ (ty * 19349663)) % 61 == 0 else (tx + ty) % 2
-            s.blit(self._tex(("lino", var)), r)
+            s.blit(self.tex(("lino", var)), r)
 
     def _wall_zone(self, lv, tx, ty):
         """The zone this ring wall faces from above (the room below it), else None."""
@@ -540,79 +516,16 @@ class Theme(base.Theme):
             else:
                 lockers(s, rect)
 
-    # ------------------------------------------------------------------ plan: decor and light
-    def _top_runs(self, zone, lv, side="top"):
-        """Runs [(x0, x1)) of ring-wall tiles along the room's top (or bottom) edge, with the room right below."""
-        zt = ztiles(zone)
-        y, yin = (zt.top - 1, zt.top) if side == "top" else (zt.bottom, zt.bottom - 1)
-        runs, start = [], None
-        for x in range(zt.left, zt.right + 1):
-            ok = (x < zt.right and lv.get(x, y) == T.WALL and lv.zid[y * lv.w + x] < 0
-                  and self.zone_of(lv, x, yin) is zone and lv.get(x, yin) != T.WALL)
-            if ok and start is None:
-                start = x
-            elif not ok and start is not None:
-                runs.append((start, x))
-                start = None
-        return y, runs
-
-    def _side_tiles(self, zone, lv, side):
-        """Ring-wall tiles of one side wall with ring wall above and below (no doorway next to them)."""
-        zt = ztiles(zone)
-        x = zt.left - 1 if side == "left" else zt.right
-        out = []
-        for y in range(zt.top + 1, zt.bottom - 1):
-            if all(lv.get(x, yy) == T.WALL and lv.zid[yy * lv.w + x] < 0 for yy in (y - 1, y, y + 1)):
-                out.append(y)
-        return x, out
-
-    def decor(self, zone, lv, rng):
-        look = zone.look
-        items = []
-        zr = zone.rect
-        zt = ztiles(zone)
-        if not self.is_outdoor(zone):
-            items.append(self._wall_shadow(zr))
-        f = getattr(self, "_decor_" + look, None)
-        if f is not None:
-            items += f(zone, lv, rng, zt)
-        return items
-
-    def lights(self, zone, lv, rng):
-        f = getattr(self, "_lights_" + zone.look, None)
-        return f(zone, lv, rng, ztiles(zone)) if f is not None else []
-
-    # shared pieces ------------------------------------------------------
-    @staticmethod
-    def _wall_shadow(zr):
-        """The soft shadow the top wall throws onto the floor."""
-        rect = R(zr.x, zr.y, zr.w, 14)
-
-        def draw(s, off):
-            sh = _shadow_strip(rect.w)
-            s.blit(sh, (rect.x + off[0], rect.y + off[1]))
-        return Item(rect, DETAIL, draw)
-
-    def _details(self, zone, lv, rng, zt, kinds, n):
-        """n small floor details (papers, scuffs, chalk...) on free floor tiles of the zone."""
-        items = []
-        free = [(x, y) for y in range(zt.top + 1, zt.bottom) for x in range(zt.left, zt.right)
-                if lv.get(x, y) == T.FLOOR]
-        for _ in range(min(n, len(free))):
-            x, y = free.pop(rng.randrange(len(free)))
-            kind = rng.choice(kinds)
-            px = R(x * TL, y * TL, TL, TL)
-            items.append(Item(px.inflate(8, 8), DETAIL, _seeded(lambda s, off, rr, px=px, kind=kind: _detail(s, px.move(off), kind, rr),
-                                                                rng.getrandbits(32))))
-        return items
+    def detail(self, s, r, kind, rng):
+        _detail(s, r, kind, rng)
 
     def _windows(self, zone, lv, rng, zt, n_max=3):
         """Windows on one side wall with dusk light falling into the room: (items, [(x, y)] light spots)."""
         side = rng.choice(("left", "right"))
-        x, ys = self._side_tiles(zone, lv, side)
+        x, ys = self.side_tiles(zone, lv, side)
         if not ys:
             side = "right" if side == "left" else "left"
-            x, ys = self._side_tiles(zone, lv, side)
+            x, ys = self.side_tiles(zone, lv, side)
         ys = ys[1::3][:n_max]
         items, spots = [], []
         for y in ys:
@@ -623,72 +536,72 @@ class Theme(base.Theme):
                 poly = [(wr.right, wr.y + 4), (wr.right, wr.bottom - 4), (wr.right + depth, wr.bottom + 34), (wr.right + depth, wr.y + 30)]
             else:
                 poly = [(wr.x, wr.y + 4), (wr.x, wr.bottom - 4), (wr.x - depth, wr.bottom + 34), (wr.x - depth, wr.y + 30)]
-            items.append(_shaft_item(poly, DUSK, 34, zone.rect))
+            items.append(shaft_item(poly, DUSK, 34, zone.rect))
             mx = sum(p[0] for p in poly) / 4
             my = sum(p[1] for p in poly) / 4
             spots.append((mx, my))
         return items, spots
 
     # rooms ---------------------------------------------------------------
-    def _decor_classroom(self, zone, lv, rng, zt):
+    def decor_classroom(self, zone, lv, rng, zt):
         items = []
-        y, runs = self._top_runs(zone, lv)
+        y, runs = self.top_runs(zone, lv)
         runs = [r for r in runs if r[1] - r[0] >= 4]
         if runs:
             x0, x1 = max(runs, key=lambda r: r[1] - r[0])
             bw = min(x1 - x0, 6)
             bx = x0 + (x1 - x0 - bw) // 2
             br = R(bx * TL, y * TL, bw * TL, TL)
-            items.append(Item(br.inflate(0, 10), WALL_DECOR, _seeded(lambda s, off, rr, br=br: _chalkboard(s, br.move(off), rr),
+            items.append(Item(br.inflate(0, 10), WALL_DECOR, seeded(lambda s, off, rr, br=br: _chalkboard(s, br.move(off), rr),
                                                                        rng.getrandbits(32))))
         w_items, self._spots[zone.id] = self._windows(zone, lv, rng, zt)
         items += w_items
-        items += self._details(zone, lv, rng, zt, ("papers", "scuff", "pencil", "chalk"), 2 + zt.w * zt.h // 60)
+        items += self.details(zone, lv, rng, zt, ("papers", "scuff", "pencil", "chalk"), 2 + zt.w * zt.h // 60)
         return items
 
-    def _lights_classroom(self, zone, lv, rng, zt):
+    def lights_classroom(self, zone, lv, rng, zt):
         return [(x, y, 110, (46, 36, 16)) for x, y in self._spots.get(zone.id, ())]
 
-    def _decor_library(self, zone, lv, rng, zt):
+    def decor_library(self, zone, lv, rng, zt):
         items = []
         if zt.w >= 6 and zt.h >= 5:
             rw, rh = max(3, int(zt.w * 0.5)), max(2, int(zt.h * 0.5))
             rug = R((zt.left + (zt.w - rw) // 2) * TL, (zt.top + (zt.h - rh) // 2) * TL, rw * TL, rh * TL)
             items.append(Item(rug, DETAIL, lambda s, off, rug=rug: _rug(s, rug.move(off))))
-        y, runs = self._top_runs(zone, lv)
+        y, runs = self.top_runs(zone, lv)
         for x0, x1 in runs:
             if x1 - x0 >= 2:
                 sr = R(x0 * TL, y * TL, (x1 - x0) * TL, TL)
-                items.append(Item(sr, WALL_DECOR, _seeded(lambda s, off, rr, sr=sr: s.blit(_shelf_h(sr.w, 30, rr), (sr.x + off[0], sr.y + 6 + off[1])),
+                items.append(Item(sr, WALL_DECOR, seeded(lambda s, off, rr, sr=sr: s.blit(_shelf_h(sr.w, 30, rr), (sr.x + off[0], sr.y + 6 + off[1])),
                                                           rng.getrandbits(32))))
-        items += self._details(zone, lv, rng, zt, ("papers", "book"), 2 + zt.w * zt.h // 80)
+        items += self.details(zone, lv, rng, zt, ("papers", "book"), 2 + zt.w * zt.h // 80)
         return items
 
-    def _lights_library(self, zone, lv, rng, zt):
+    def lights_library(self, zone, lv, rng, zt):
         out = []
         for i in range(max(1, zt.w // 6)):
             out.append(((zt.left + (i + 0.5) * zt.w / max(1, zt.w // 6)) * TL, (zt.top + zt.h / 2) * TL, 120, (38, 30, 14)))
         return out
 
-    def _decor_cafeteria(self, zone, lv, rng, zt):
+    def decor_cafeteria(self, zone, lv, rng, zt):
         items = []
-        y, runs = self._top_runs(zone, lv)
+        y, runs = self.top_runs(zone, lv)
         runs = [r for r in runs if r[1] - r[0] >= 3]
         if runs:
             x0, x1 = runs[0]
             mr = R((x0 + (x1 - x0) // 2 - 1) * TL, y * TL, 3 * TL, TL)
-            items.append(Item(mr, WALL_DECOR, _seeded(lambda s, off, rr, mr=mr: _menu_board(s, mr.move(off), rr), rng.getrandbits(32))))
-        items += self._details(zone, lv, rng, zt, ("spill", "spill", "tray", "papers"), 3 + zt.w * zt.h // 50)
+            items.append(Item(mr, WALL_DECOR, seeded(lambda s, off, rr, mr=mr: _menu_board(s, mr.move(off), rr), rng.getrandbits(32))))
+        items += self.details(zone, lv, rng, zt, ("spill", "spill", "tray", "papers"), 3 + zt.w * zt.h // 50)
         return items
 
-    def _lights_cafeteria(self, zone, lv, rng, zt):
-        return self._strip_lights(zt, (22, 24, 26), 130)
+    def lights_cafeteria(self, zone, lv, rng, zt):
+        return self.strip_lights(zt, (22, 24, 26), 130)
 
-    def _decor_gym(self, zone, lv, rng, zt):
+    def decor_gym(self, zone, lv, rng, zt):
         court = R(zt.left * TL + 20, zt.top * TL + 20, zt.w * TL - 40, zt.h * TL - 40)
         items = [Item(court.inflate(6, 6), DETAIL, lambda s, off, c=court: _court_lines(s, c.move(off), BELL, gym=True))]
         for side in ("left", "right"):
-            x, ys = self._side_tiles(zone, lv, side)
+            x, ys = self.side_tiles(zone, lv, side)
             mid = zt.top + zt.h // 2
             if mid in ys:
                 hr = R(x * TL, mid * TL, TL, TL)
@@ -701,12 +614,12 @@ class Theme(base.Theme):
                 items.append(Item(mr, DETAIL, lambda s, off, mr=mr: _mat(s, mr.move(off))))
         return items
 
-    def _lights_gym(self, zone, lv, rng, zt):
-        return self._strip_lights(zt, (24, 22, 16), 150)
+    def lights_gym(self, zone, lv, rng, zt):
+        return self.strip_lights(zt, (24, 22, 16), 150)
 
-    def _decor_hallway(self, zone, lv, rng, zt):
+    def decor_hallway(self, zone, lv, rng, zt):
         items = []
-        y, runs = self._top_runs(zone, lv)
+        y, runs = self.top_runs(zone, lv)
         for x0, x1 in runs:
             if x1 - x0 >= 2:
                 lr = R(x0 * TL, y * TL, (x1 - x0) * TL, TL)
@@ -716,15 +629,15 @@ class Theme(base.Theme):
             if x1 - x0 >= 5:
                 nx = rng.randrange(x0 + 1, x1 - 2)
                 nr = R(nx * TL + 4, y * TL + 4, TL * 2 - 8, TL - 10)
-                items.append(Item(nr, WALL_DECOR, _seeded(lambda s, off, rr, nr=nr: _notice(s, nr.move(off), rr), rng.getrandbits(32))))
+                items.append(Item(nr, WALL_DECOR, seeded(lambda s, off, rr, nr=nr: _notice(s, nr.move(off), rr), rng.getrandbits(32))))
         if zt.w * zt.h >= 12:
-            items += self._details(zone, lv, rng, zt, ("scuff", "papers", "book"), 1 + zt.w * zt.h // 90)
+            items += self.details(zone, lv, rng, zt, ("scuff", "papers", "book"), 1 + zt.w * zt.h // 90)
         return items
 
-    def _lights_hallway(self, zone, lv, rng, zt):
-        return self._strip_lights(zt, (20, 22, 24), 120, step=6)
+    def lights_hallway(self, zone, lv, rng, zt):
+        return self.strip_lights(zt, (20, 22, 24), 120, step=6)
 
-    def _decor_schoolyard(self, zone, lv, rng, zt):
+    def decor_schoolyard(self, zone, lv, rng, zt):
         items = []
         if zt.w >= 8 and zt.h >= 6:
             court = R((zt.left + 2) * TL + 12, (zt.top + 2) * TL + 12, (zt.w - 4) * TL - 24, (zt.h - 4) * TL - 24)
@@ -734,7 +647,7 @@ class Theme(base.Theme):
             items.append(Item(hr.inflate(4, 30), DETAIL, lambda s, off, hr=hr: _hopscotch(s, hr.move(off))))
         return items
 
-    def _lights_schoolyard(self, zone, lv, rng, zt):
+    def lights_schoolyard(self, zone, lv, rng, zt):
         out = []
         y = (zt.top + 1) * TL
         for x in range(zt.left, zt.right):
@@ -742,7 +655,7 @@ class Theme(base.Theme):
                 out.append((x * TL + TL / 2, y, 90, (44, 32, 12)))
         return out
 
-    def _decor_auditorium(self, zone, lv, rng, zt):
+    def decor_auditorium(self, zone, lv, rng, zt):
         items = []
         d = 3 if zt.h >= 9 else 2
         stage = R(zt.left * TL, zt.top * TL, zt.w * TL, d * TL)
@@ -758,7 +671,7 @@ class Theme(base.Theme):
                 rr = R(x0 * TL, y * TL, max(0, x1 - x0) * TL, TL)
                 if rr.w > 0:
                     items.append(Item(rr, DETAIL, lambda s, off, rr=rr: _chair_row(s, rr.move(off))))
-        y, runs = self._top_runs(zone, lv)
+        y, runs = self.top_runs(zone, lv)
         for x0, x1 in runs:  # the curtain valance on the top wall
             vr = R(x0 * TL, y * TL, (x1 - x0) * TL, TL)
             items.append(Item(vr, WALL_DECOR, lambda s, off, vr=vr: _valance(s, vr.move(off))))
@@ -770,69 +683,25 @@ class Theme(base.Theme):
                     items.append(Item(cr, WALL_DECOR, lambda s, off, cr=cr: _curtain(s, cr.move(off))))
         return items
 
-    def _lights_auditorium(self, zone, lv, rng, zt):
+    def lights_auditorium(self, zone, lv, rng, zt):
         d = 3 if zt.h >= 9 else 2
         y = (zt.top + d / 2) * TL
         return [((zt.left + zt.w * k) * TL, y, 130, (54, 48, 36)) for k in (0.3, 0.7)]
 
-    def _decor_closet(self, zone, lv, rng, zt):
+    def decor_closet(self, zone, lv, rng, zt):
         items = []
-        y, runs = self._top_runs(zone, lv)
+        y, runs = self.top_runs(zone, lv)
         for x0, x1 in runs:
             sr = R(x0 * TL, y * TL, (x1 - x0) * TL, TL)
-            items.append(Item(sr, WALL_DECOR, _seeded(lambda s, off, rr, sr=sr: s.blit(_shelf_h(sr.w, 30, rr, books=False), (sr.x + off[0], sr.y + 6 + off[1])),
+            items.append(Item(sr, WALL_DECOR, seeded(lambda s, off, rr, sr=sr: s.blit(_shelf_h(sr.w, 30, rr, books=False), (sr.x + off[0], sr.y + 6 + off[1])),
                                                       rng.getrandbits(32))))
-        items += self._details(zone, lv, rng, zt, ("puddle", "mop"), 2)
+        items += self.details(zone, lv, rng, zt, ("puddle", "mop"), 2)
         return items
 
-    def _lights_closet(self, zone, lv, rng, zt):
+    def lights_closet(self, zone, lv, rng, zt):
         return [(zone.rect.centerx, zone.rect.centery, 110, (40, 34, 20))]
 
-    @staticmethod
-    def _strip_lights(zt, rgb, rad, step=5):
-        out = []
-        n = max(1, round(max(zt.w, zt.h) / step))
-        for i in range(n):
-            if zt.w >= zt.h:
-                out.append(((zt.left + (i + 0.5) * zt.w / n) * TL, (zt.top + zt.h / 2) * TL, rad, rgb))
-            else:
-                out.append(((zt.left + zt.w / 2) * TL, (zt.top + (i + 0.5) * zt.h / n) * TL, rad, rgb))
-        return out
-
-
 # ---------------------------------------------------------------------------------------------------- decor drawers
-_STRIPS = {}
-
-
-def _shadow_strip(w):
-    sh = _STRIPS.get(w)
-    if sh is None:
-        sh = pygame.Surface((w, 14), pygame.SRCALPHA)
-        for i in range(14):
-            sh.fill((0, 0, 0, int(70 * (1 - i / 14) ** 2)), (0, i, w, 1))
-        if len(_STRIPS) > 64:
-            _STRIPS.clear()
-        _STRIPS[w] = sh
-    return sh
-
-
-def _shaft_item(poly, rgb, alpha, clip):
-    xs, ys = [p[0] for p in poly], [p[1] for p in poly]
-    box = R(min(xs), min(ys), max(xs) - min(xs) + 1, max(ys) - min(ys) + 1).clip(clip)
-    local = [(x - box.x, y - box.y) for x, y in poly]
-    surf = None
-
-    def draw(s, off):
-        nonlocal surf
-        if box.w <= 0 or box.h <= 0:
-            return
-        if surf is None:
-            surf = pygame.Surface(box.size, pygame.SRCALPHA)
-            pygame.draw.polygon(surf, (*rgb, alpha), local)
-        s.blit(surf, (box.x + off[0], box.y + off[1]))
-    return Item(box, DETAIL, draw)
-
-
 def _window(s, r, side):
     s.fill(CAP, r)
     g = R(r.x + 10, r.y + 3, 20, r.h - 6)
