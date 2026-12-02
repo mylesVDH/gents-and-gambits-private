@@ -304,6 +304,18 @@ class Bot:
         else:
             self.stuck = 0
         self.last_pos = V(p.pos)
+        # pushing into something the tile paths don't know (a shopkeeper in a doorway) jiggles the body a few px a
+        # frame, which the check above never calls stuck: under 30 px of headway in 2 s means step aside for a bit
+        self._prog_t = getattr(self, "_prog_t", 0.0) + dt
+        if self._prog_t >= 2.0:
+            moved = p.pos.distance_to(getattr(self, "_prog_pos", V(p.pos)))
+            if moved < 30 and move.length_squared() > 0 and getattr(w, "arena", None) is None:
+                side = V(-move.y, move.x) * random.choice((-1, 1))
+                self._side_v, self._side_t = side, 0.9
+            self._prog_t, self._prog_pos = 0.0, V(p.pos)
+        if getattr(self, "_side_t", 0.0) > 0:
+            self._side_t -= dt
+            move = self._side_v + move * 0.2
         if self.stuck > 1.0:
             move = V(random.uniform(-1, 1), random.uniform(-1, 1))
             if self.stuck > 2.5 and hasattr(w, "update") and w.__class__.__name__ == "Run":
