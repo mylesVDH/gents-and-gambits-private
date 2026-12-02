@@ -70,7 +70,7 @@ class App:
         self.scene = scene
         self.sound.set_paused(False)  # never carry paused sounds or music out of a paused game
         from .scenes import PlayScene
-        pygame.mouse.set_visible(not isinstance(scene, PlayScene))
+        pygame.mouse.set_visible(not isinstance(scene, PlayScene) or not self.meta.settings.get("custom_cursor", True))
 
     def quit(self):
         self.running = False

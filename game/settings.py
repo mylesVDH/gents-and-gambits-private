@@ -41,8 +41,8 @@ def room_size_for(floor_idx):
     return (int(BASE_ROOM[0] * k) // 2 * 2, int(BASE_ROOM[1] * k) // 2 * 2)
 
 
-BOSS_ROOM_GROWTH = 1.3  # boss arenas: 30% wider and taller than the floor's rooms (at most 2.1 screens each way)
-BOSS_ROOM_MAX = 1.75 * ROOM_SCALE
+BOSS_ROOM_GROWTH = 1.0  # boss arenas: the size of the floor's rooms (was 1.3x; at most 1.7 screens each way)
+BOSS_ROOM_MAX = 1.45 * ROOM_SCALE  # was 1.75
 
 
 def boss_room_size_for(floor_idx):

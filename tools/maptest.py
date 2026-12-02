@@ -1102,6 +1102,105 @@ def floor3_renamed():
     return C.FLOORS[2]["name"] == "Streur Syndicate" and all(k in zh for k in keys), (C.FLOORS[2]["name"], [k in zh for k in keys])
 
 
+@check
+def sound_pans_round_player():
+    """Positional sounds pan by their x against the player, not against the screen's left edge: on the big maps world x
+    runs far past the screen width, and every sound came out of the right ear only."""
+    random.seed(2)
+    run = new_run()
+    snd = run.sound
+    far = max(z.rect.right for z in run.level.zones) - 200  # deep into the map, well past one screen width
+    run.player.pos = V(far, run.player.pos.y)
+    run.update_camera()
+    at = snd.pan_volumes((far, 0))
+    left = snd.pan_volumes((far - 600, 0))
+    right = snd.pan_volumes((far + 600, 0))
+    y = run.player.pos.y
+    at = snd.pan_volumes((far, y))
+    left = snd.pan_volumes((far - 600, y))
+    right = snd.pan_volumes((far + 600, y))
+    span = snd.ear[2]
+    across = snd.pan_volumes((far - 3 * span, y))  # three screens away: another room, a teammate's fight
+    below = snd.pan_volumes((far, y + 3 * span))
+    ok = (abs(at[0] - at[1]) < 1e-6 and at[0] >= 0.8 and left[0] > left[1] and right[1] > right[0]
+          and across == (0.0, 0.0) and below == (0.0, 0.0))
+    return ok, (at, left, right, across, below)
+
+
+
+@check
+def bosses_tanky_softer():
+    """Regular bosses: x1.3 HP and x0.85 damage on the old x0.8 ease (so x1.04 HP, x0.68 damage of their base)."""
+    random.seed(5)
+    run = new_run()
+    bz = next(z for z in run.level.zones if z.kind == "boss")
+    run.player.pos = V(bz.center)
+    run.enter_arena(bz)
+    b = next(e for e in run.enemies if e.boss and not e.dead)
+    want = b.bd.get("dmg", 14) * run.dmg_mult() * 0.68
+    return abs(b.dmg - want) < 1e-6 and b.max_hp > 0, (b.bid, b.dmg, want, b.max_hp)
+
+
+@check
+def music_per_keys_and_boss():
+    """Each floor has three songs (one more per Boss Key held) and each regular boss its own theme, the same on a
+    co-op client (which only knows the boss by its sprite); a duo shares its leader's theme."""
+    from types import SimpleNamespace as NS
+    from game.scenes import track_for
+    from game.audio import TRACKS
+    from game import content as C
+    random.seed(5)
+    run = new_run()
+    songs = []
+    for k in range(3):
+        run.boss_keys = k
+        songs.append(track_for(run))
+    view = NS(enemies=[NS(boss=True, dead=False, sprite=C.BOSSES["vanmeow"]["sprite"])], final=None, final_view=None,
+              floor_def=run.floor_def, boss_keys=0)
+    duo = NS(enemies=[NS(boss=True, dead=False, sprite=C.BOSSES["davidmario"]["sprite"])], final=None,
+             final_view=None, floor_def=run.floor_def, boss_keys=0)
+    bz = next(z for z in run.level.zones if z.kind == "boss")
+    run.player.pos = V(bz.center)
+    run.enter_arena(bz)
+    b = next(e for e in run.enemies if e.boss and not e.dead)
+    host = track_for(run)
+    lead = next((x for x, d in C.BOSSES.items() if d.get("partner") == b.bid), b.bid)
+    ok = (songs == ["floor0", "floor0_b", "floor0_c"] and all(t in TRACKS for t in songs)
+          and track_for(view) == "boss_vanmeow" and track_for(duo) == "boss_mario" and host == "boss_" + lead
+          and host in TRACKS)
+    return ok, (songs, track_for(view), track_for(duo), host)
+
+
+@check
+def spectate_when_down():
+    """Knocked down in co-op you spectate a teammate still standing: the camera, your sight and (for a client) the
+    host's snapshot all follow them, clicks cycle through the standing ones, and you watch yourself again once up."""
+    from game.netsync import common_snapshot, client_snapshot
+    random.seed(4)
+    run = new_run(players=3)
+    me, b1, b2 = run.players
+    b1.pos = V(me.pos) + V(3000, 0)
+    b2.pos = V(me.pos) + V(0, 2000)
+    me.downed = True
+    seen = []
+    for i in range(3):
+        run.spec_i = i
+        seen.append(run.spectating())
+    run.spec_i = 0
+    run.update_camera()
+    cam_ok = abs(run.sound.ear[0] - b1.pos.x) < 1 and abs(run.sound.ear[1] - b1.pos.y) < 1
+    run.update_sight(force=True)
+    sight_ok = run.in_sight(b1.pos)
+    b2.downed = True  # only b1 is standing now: every click lands on b1
+    only = {run.watched(me, i) for i in range(4)}
+    b2.downed = False
+    me.spec_i = 1  # the host cuts a client's snapshot round whom it watches
+    snap = client_snapshot(run, common_snapshot(run, []), run.watched(me, me.spec_i))
+    me.downed = False
+    back = run.spectating() is None and run.watched(me, 1) is me
+    ok = seen == [b1, b2, b1] and cam_ok and sight_ok and only == {b1} and back and isinstance(snap, dict)
+    return ok, ([getattr(x, "name", x) for x in seen], cam_ok, sight_ok, [q.name for q in only], back)
+
 # ============================================================================ runner
 def main():
     res = {}

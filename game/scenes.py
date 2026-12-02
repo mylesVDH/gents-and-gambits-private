@@ -4,9 +4,11 @@ import random
 import pygame
 from .settings import W, H, TEXT, TEXT_DIM, GOLD, ROOM, RARITY_COL, VIEW_INNER
 from .util import draw_text, V
+from .i18n import verbatim
 from .ui import draw_hud, draw_offscreen, draw_boon_choice, draw_pause, draw_map_screen, draw_team, draw_mic, panel
 from .netsync import common_snapshot, client_snapshot, me_snapshot, floor_msg, ClientWorld
 from . import content as C
+from .audio import TRACKS
 
 SNAP_RATE = 1 / 20
 
@@ -39,9 +41,28 @@ def track_for(world):
         return "silence" if f.mode in ("beaten", "done") else "celestial"
     if f is not None:
         return "final" if f.enraged > 0 else "silence"
-    if any(getattr(e, "boss", False) and not e.dead for e in world.enemies):
-        return "boss"
-    return world.floor_def.get("music", "floor0")
+    boss = next((e for e in world.enemies if getattr(e, "boss", False) and not e.dead), None)
+    if boss is not None:  # its own theme (co-op clients know a boss by its sprite)
+        bid = getattr(boss, "bid", None) or _boss_by_sprite().get(getattr(boss, "sprite", None))
+        bid = next((b for b, d in C.BOSSES.items() if d.get("partner") == bid), bid)  # a duo: its leader's theme
+        return "boss_" + bid if "boss_" + str(bid) in TRACKS else "boss"
+    base = world.floor_def.get("music", "floor0")
+    keys = min(2, getattr(world, "boss_keys", 0))  # the floor's 2nd / 3rd song once the team holds 1 / 2 Boss Keys
+    want = base + ("", "_b", "_c")[keys]
+    return want if want in TRACKS else base
+
+
+_SPRITE_BOSS = {}
+
+
+def _boss_by_sprite():
+    """sprite -> boss id for every regular boss (and its phase-2 look)."""
+    if not _SPRITE_BOSS:
+        for bid, bd in C.BOSSES.items():
+            for d in (bd, bd.get("phase2") or {}):
+                if d.get("sprite"):
+                    _SPRITE_BOSS.setdefault(d["sprite"], bid)
+    return _SPRITE_BOSS
 
 
 class PlayScene(Scene):
@@ -136,6 +157,9 @@ class PlayScene(Scene):
                     self.paused = False
                     self.leave()
                 return
+            if e.button in (1, 3) and w.spectating() is not None:  # down in co-op: clicks pick whom to watch
+                w.spec_i = getattr(w, "spec_i", 0) + (1 if e.button == 1 else -1)
+                return
             acts = self.app.controls.actions_for_mouse(e.button)
             for act in acts:
                 if act in PRESS_ACTIONS:
@@ -226,10 +250,11 @@ class PlayScene(Scene):
         # the system cursor is hidden in play (the crosshair stands in for it) but shown over menus / the map /
         # upgrade choice / chat, where no crosshair is drawn
         ui_open = bool(me is not None and me.boon_choice) or self.paused or self.show_map or s.chat.typing
+        custom = self.app.meta.settings.get("custom_cursor", True)  # off: the system cursor all the time, no crosshair
         # solo pause freezes the game: its sounds and its music pause with it
         self.app.sound.set_paused(self.paused and not s.online)
-        if pygame.mouse.get_visible() != ui_open:
-            pygame.mouse.set_visible(ui_open)
+        if pygame.mouse.get_visible() != (ui_open or not custom):
+            pygame.mouse.set_visible(ui_open or not custom)
         if me is None or not me.boon_choice:
             self.boon_sel = None
             self._pick_key = None
@@ -250,9 +275,18 @@ class PlayScene(Scene):
             self.map_buttons = draw_map_screen(surf, w, mouse, self.map_scroll)
         if not self.paused and not self.show_map:
             self.hints.draw(surf)
-        if not ui_open:
-            pa = getattr(self, "pad_aim", None)  # a controller aims with the right stick: the crosshair is there
-            x, y = (int(pa.x), int(pa.y)) if pa is not None and self.app.pad.active else mouse
+        watch = w.spectating() if hasattr(w, "spectating") else None
+        if watch is not None and not self.paused and not self.show_map:
+            with verbatim():
+                draw_text(surf, self.app.assets.font(26, True), f"SPECTATING {watch.name}", (W // 2, 92),
+                          getattr(watch, "color", TEXT), "midtop")
+            draw_text(surf, self.app.assets.font(18), "You are down - a teammate can revive you. "
+                                                      "Left / right click: next / previous teammate",
+                      (W // 2, 124), TEXT_DIM, "midtop")
+        pa = getattr(self, "pad_aim", None)  # a controller aims with the right stick: the crosshair is there
+        pad = pa is not None and self.app.pad.active
+        if not ui_open and (custom or pad):  # (a controller keeps it even with the setting off: no mouse to show)
+            x, y = (int(pa.x), int(pa.y)) if pad else mouse
             pygame.draw.circle(surf, (255, 255, 255), (x, y), 10, 2)
             pygame.draw.circle(surf, (255, 80, 80), (x, y), 2)
 
@@ -350,7 +384,7 @@ class GameScene(PlayScene):
             p = run.player_by_id(pid)
             if p is None:
                 continue
-            snap = client_snapshot(run, common, p)
+            snap = client_snapshot(run, common, run.watched(p, getattr(p, "spec_i", 0)))  # (who they spectate)
             snap["me"] = me_snapshot(p)
             host.send(pid, snap)
 
@@ -436,7 +470,7 @@ class ClientGameScene(PlayScene):
             self.send_t = 1 / 30
             msg = {"t": "input", "mv": [round(inp["move"].x, 2), round(inp["move"].y, 2)],
                    "aim": [int(inp["aim"].x), int(inp["aim"].y)], "fire": bool(inp["fire"]),
-                   "pr": sorted(self.stuck_pressed), "fo": bool(inp.get("focus"))}
+                   "pr": sorted(self.stuck_pressed), "fo": bool(inp.get("focus")), "sp": getattr(cw, "spec_i", 0)}
             if self.boon_pick is not None:
                 msg["boon"] = self.boon_pick
                 self.boon_pick = None

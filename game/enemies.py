@@ -12,7 +12,8 @@ E_BULLET = (255, 60, 110)
 
 TEMPO_EXEMPT = ("boss:celestial", "boss:ali_final")
 BOSS_LAND_R = 135  # Mario's and David Mario's jumps hit this far from where they land (the red circle)
-BOSS_EASE = 0.8  # regular bosses: HP and damage x0.8
+BOSS_HP_EASE = 0.8 * 1.3    # regular bosses' HP: was x0.8, now 30% more on top (1.04)
+BOSS_DMG_EASE = 0.8 * 0.85  # regular bosses' damage: was x0.8, now 15% less on top (0.68)
 
 # ---------------------------------------------------------------- resistance
 # Every enemy and boss blocks a share of each hit (RES %). Ali's final and The Celestial also never lose more than a
@@ -589,7 +590,7 @@ class Enemy:
         if self.shoot_t <= 0:
             self.shoot_t = random.uniform(2.0, 2.6)
             self.fan(5, 50, 250)
-            run.sound.play("enemy_shot", 0.05)
+            run.sound.play("enemy_shot", 0.05, self.pos)
 
     def ai_sniper(self, dt, run):
         if self.state == "idle":
@@ -604,7 +605,7 @@ class Enemy:
                 self.lock_ang = self.aim(0.6, 720)
             if self.st > 0.9:
                 self.shoot(self.lock_ang, 720, size=7, dmg=self.dmg * 1.4)
-                run.sound.play("enemy_shot")
+                run.sound.play("enemy_shot", 0.03, self.pos)
                 self.state, self.shoot_t = "idle", random.uniform(2.4, 3.2)
 
     def ai_ring(self, dt, run):
@@ -619,7 +620,7 @@ class Enemy:
         if self.shoot_t <= 0:
             self.shoot_t = random.uniform(2.4, 3.0)
             self.ring(12 if self.elite else 10, 190, self.t)
-            run.sound.play("enemy_shot", 0.05)
+            run.sound.play("enemy_shot", 0.05, self.pos)
 
     def ai_turret(self, dt, run):
         self.vel *= 0.5
@@ -713,7 +714,7 @@ class Enemy:
                 self.burst -= 1
                 self.shoot_t = 0.14
                 self.shoot(self.aim(0.5, 300), 300)
-                run.sound.play("enemy_shot", 0.05)
+                run.sound.play("enemy_shot", 0.05, self.pos)
             if self.burst <= 0:
                 self.state, self.st = "idle", 0.0
 
@@ -782,7 +783,7 @@ class Enemy:
         if self.shoot_t <= 0:
             self.shoot_t = random.uniform(1.2, 1.6)
             self.fan(3, 20, 280)
-            run.sound.play("enemy_shot", 0.05)
+            run.sound.play("enemy_shot", 0.05, self.pos)
 
     def ai_wanderer(self, dt, run):
         if self.st <= 0:
@@ -920,16 +921,16 @@ class Boss(Enemy):
         C.ENEMIES["_boss_" + bid] = dict(sprite=bd["sprite"], name=bd["name"], ai="boss", hp=bd["hp"],
                                          speed=bd["speed"], dmg=14, height=bd["height"], cost=0, gold=0)
         super().__init__(run, "_boss_" + bid, pos)
-        # BOSS_EASE: every regular boss has 20% less HP and hits 20% softer (not Ali's final or The Celestial,
-        # which are their own classes)
+        # BOSS_HP_EASE / BOSS_DMG_EASE: every regular boss's HP and damage (not Ali's final or The Celestial, which are
+        # their own classes)
         # late floors: regular bosses get the late-floor HP growth twice (late builds melted them at the damage cap)
         late = run.late_hp() if hasattr(run, "late_hp") else 1.0
         base = max(bd["hp"], BOSS_MIN_HP.get(getattr(run, "floor_idx", 0), 0) * (0.5 if bd.get("partner") or
                                                                                bid == "davidmario" else 1.0))
-        self.hp = self.max_hp = base * run.hp_mult() * late * (1 + 0.25 * run.loop) * run.coop_boss_scale() *             BOSS_EASE
+        self.hp = self.max_hp = base * run.hp_mult() * late * (1 + 0.25 * run.loop) * run.coop_boss_scale() * BOSS_HP_EASE
         if bid not in ("celestial", "ali_final"):
             self.hp = self.max_hp = self.hp * run.quests.mod("boss_hp")
-        self.dmg = bd.get("dmg", 14) * run.dmg_mult() * BOSS_EASE
+        self.dmg = bd.get("dmg", 14) * run.dmg_mult() * BOSS_DMG_EASE
         self.radius = bd["height"] * 0.32
         self.spawn_t = 1.2
         self.attacks = list(bd["attacks"])
@@ -1140,20 +1141,20 @@ class Boss(Enemy):
             self.state = "idle"
             run.fx.add_shake(8)
             self.ring(self.n(14), 210, random.uniform(0, 1))
-            run.sound.play("explode")
+            run.sound.play("explode", 0.03, self.pos)
             yield 0.35
 
     def atk_ring_waves(self, run):
         self.vel = V()
         for i in range(self.n(5)):
             self.ring(self.n(18), 200, i * 0.17)
-            run.sound.play("enemy_shot")
+            run.sound.play("enemy_shot", 0.03, self.pos)
             yield 0.45
 
     def atk_aimed_fans(self, run):
         for i in range(self.n(5)):
             self.fan(7, 60, 300, ang=self.aim(0.5, 300))
-            run.sound.play("enemy_shot")
+            run.sound.play("enemy_shot", 0.03, self.pos)
             yield 0.38
 
     def atk_summon(self, run):
@@ -1202,7 +1203,7 @@ class Boss(Enemy):
                 if self.pos.distance_to(p.pos) < BOSS_LAND_R + p.radius * 0.5:
                     p.hurt(self.dmg, run)
             self.ring(self.n(16), 220, random.uniform(0, 1))
-            run.sound.play("explode")
+            run.sound.play("explode", 0.03, self.pos)
             yield 0.4
 
     def atk_fireballs(self, run):
@@ -1210,7 +1211,7 @@ class Boss(Enemy):
             b = self.shoot(self.aim() + random.uniform(-0.6, 0.6), 270, size=11, color=(255, 120, 40))
             b.bounce = 2
             b.range = 2600
-            run.sound.play("enemy_shot")
+            run.sound.play("enemy_shot", 0.03, self.pos)
             yield 0.22
 
     def atk_teleport_fans(self, run):
@@ -1225,7 +1226,7 @@ class Boss(Enemy):
                 yield 0.05
             self.contact = True
             self.fan(self.n(9), 80, 280)
-            run.sound.play("enemy_shot")
+            run.sound.play("enemy_shot", 0.03, self.pos)
             yield 0.5
 
     def atk_laser_sweep(self, run):
@@ -1255,7 +1256,7 @@ class Boss(Enemy):
             for i in range(26):
                 a = math.tau * i / 26 + w * 0.15
                 self.shoot(a, random.uniform(160, 300), size=9, kind="coin")
-            run.sound.play("coin")
+            run.sound.play("coin", 0.03, self.pos)
             yield 0.55
 
     def atk_frost_rings(self, run):

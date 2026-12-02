@@ -817,7 +817,7 @@ class Pedestal(Interactable):
         price = run.price(self.price, player) if self.price else 0
         if price and player.gold < price:
             run.toast("Not enough gold!", (255, 120, 120), player)
-            run.sound.play("hurt")
+            run.sound.play("hurt", pos=player.pos)
             return
         player.gold -= price
         if self.kind == "item":
@@ -828,16 +828,16 @@ class Pedestal(Interactable):
             run.give_weapon(self.ident, self.pos, player)
         elif self.kind == "heal":
             player.heal(player.max_hp * 0.35, run)
-            run.sound.play("pickup")
+            run.sound.play("pickup", pos=player.pos)
         elif self.kind == "key":
             player.keys += 1
-            run.sound.play("pickup")
+            run.sound.play("pickup", pos=player.pos)
         elif self.kind == "blank":
             player.blanks += 1
-            run.sound.play("pickup")
+            run.sound.play("pickup", pos=player.pos)
         elif self.kind == "ammo":
             player.refill_ammo(1.0)
-            run.sound.play("reload")
+            run.sound.play("reload", pos=player.pos)
         self.alive = False
         if claims is not None:
             claims.add(player.pid)

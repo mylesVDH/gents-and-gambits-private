@@ -2022,6 +2022,23 @@ class FakePipe:
         self.closed = True
 
 
+def hp_depth(app):
+    """Enemy and boss HP grows with depth as coef ** C.HP_DEPTH (flatter since the big-map floors: builds grow slower
+    there); The Celestial (harder=False) and Ali's final (late=False) keep the old coef ** 0.92."""
+    res = {}
+    run, _ = new_run(app, {})
+    run.floor_idx, run.bosses_beaten = 3, 0  # F4-1, stage 9
+    c = run.coef
+    k = run.floor_def.get("hard_hp", 1.0)
+    res["HP_DEPTH below the old 0.92"] = 0 < C.HP_DEPTH < 0.92
+    res["regular enemies use HP_DEPTH"] = abs(run.hp_mult() - c ** C.HP_DEPTH * k * run.harder("hp") * run.late_hp()) < 1e-9
+    res["the Celestial keeps 0.92"] = abs(run.hp_mult(harder=False) - c ** 0.92 * k) < 1e-9
+    res["Ali's final keeps 0.92"] = abs(run.hp_mult(late=False) - c ** 0.92 * k * run.harder("hp")) < 1e-9
+    for key, v in res.items():
+        print(f"  {key:55s} {'OK' if v else 'FAIL'}")
+    return all(res.values())
+
+
 def discord(app):
     """Discord Rich Presence: never blocks or raises without Discord, reconnects, clears when off, and the status
     follows the scene."""
@@ -4023,7 +4040,7 @@ def main():
                 ("quest board", quest_board), ("floor maps", floor_maps), ("discord", discord), ("join hints", join_hints), ("relay proxy", relay_proxy),
                 ("address codes", address_codes), ("host modes", host_modes),
                 ("join screen", join_screen), ("boss weak", boss_weak),
-                ("boss weak triggers", boss_weak_triggers))
+                ("boss weak triggers", boss_weak_triggers), ("hp depth", hp_depth))
     unknown = [n for n in ONLY if n not in dict(sections)]
     if unknown:
         print("UNKNOWN SECTION:", unknown, "- known:", [n for n, _ in sections])

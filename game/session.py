@@ -324,6 +324,10 @@ class Session:
                 inp["sx"] = max(-1.0, min(2.0, float(m["sx"])))
             if "boon" in m:
                 inp["boon"] = int(m["boon"])
+            run = getattr(getattr(self.app, "scene", None), "run", None)  # the host's game (none in the lobby)
+            p = run.player_by_id(pid) if run is not None else None
+            if p is not None:  # which teammate they spectate while down: their snapshot is cut round that one
+                p.spec_i = max(0, min(99, int(m.get("sp", 0))))
         except (TypeError, ValueError, IndexError):
             pass
 

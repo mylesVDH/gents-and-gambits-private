@@ -492,7 +492,11 @@ HARDER = dict(hp=1.4, dmg=1.4, budget=1.2)
 HARDER_START = dict(hp=1.15, dmg=1.15, budget=1.0)
 HARDER_RAMP = 6
 LATE_FROM, LATE_HP = 8, 0.03  # was 0.05: late enemies were tanky but harmless
-DMG_DEPTH = 0.45  # enemy damage grows (coef - 1) x this with depth (was 0.28; HP grows ~coef^0.92)
+DMG_DEPTH = 0.45  # enemy damage grows (coef - 1) x this with depth (was 0.28; HP grows coef^HP_DEPTH)
+# Enemy and boss HP grows coef ** HP_DEPTH with depth. Was 0.92; on the big-map floors builds grow slower (fewer items
+# by each stage), so time to kill an average enemy climbed from ~1 s on F1 to ~3 s from F3 on and F4 boss fights ran
+# 100-170 s (tools/balance.py, all characters, 2026-12-02). The Celestial and Ali's final keep 0.92.
+HP_DEPTH = 0.55
 
 # --------------------------------------------------------------------------- bosses
 BOSSES = {
@@ -512,9 +516,9 @@ BOSSES = {
                    attacks=["chalk_board", "pop_quiz", "chalk_spray", "summon_students"], move="stalk", subtitle="the lecturer", item="bluepaint", speed=100,
                    phase2=dict(name="Maikel-Blaas", sprite="Random shit/Maikel-Blaas",
                                attacks=["frost_rings", "cross_lasers", "pop_quiz", "chalk_board"])),
-    "blaas": dict(name="Maikel-Blaas", sprite="Random shit/Maikel-Blaas", hp=2500, height=135,
-                  attacks=["frost_rings", "cross_lasers", "icicle_rain", "freeze_field"], move="drift", subtitle="cold as ice",
-                  item="bluepaint", speed=115),
+    "blaas": dict(name="Maikel-Blaas", sprite="Random shit/Maikel-Blaas", hp=2800, height=135,  # (was 2500)
+                  attacks=["frost_rings", "glacier_wall", "cross_lasers", "snowball", "icicle_rain", "freeze_field"],
+                  move="drift", subtitle="cold as ice", item="bluepaint", speed=125),  # (speed was 115)
     "arnoud": dict(name="Arnoud van Breukelen", sprite="Everyoen/Arnoud van Breukelen", hp=3800, height=150,
                    attacks=["board_meeting", "memo_storm", "executive_order", "hire"], move="hover", subtitle="the director", item="goldtooth",
                    speed=110),
@@ -524,7 +528,7 @@ BOSSES = {
     "mikamaid": dict(name="Mika Maid", sprite="Random shit/Mika Maid", hp=3200, height=142, dmg=19,
                      attacks=["tea_service", "feather_duster", "mop_sweep", "nya_pounce", "serving_trays"],
                      move="sweep", subtitle="tea is served", item="essheart", speed=145),
-    "vanmeow": dict(name="David van Meow", sprite="Random shit/David van Meow", hp=1650, height=112, dmg=15,
+    "vanmeow": dict(name="David van Meow", sprite="Random shit/David van Meow", hp=1500, height=112, dmg=14,  # was 1650 / 15
                     attacks=["yarn_ball", "zoomies", "hairball", "laser_dot", "scratch"], move="prowl",
                     subtitle="nine lives", item="suit", speed=140),
     "dealer": dict(name="Blackjack Dealer", sprite="Random shit/Blackjack Dealer", hp=2200, height=140, dmg=16,

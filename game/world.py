@@ -323,18 +323,37 @@ class World:
         pygame.draw.circle(surf, col, (x, y), icon_r)
         draw_text(surf, self.assets.font(24, True), ch, (x, y), (20, 20, 20), "center", shadow=False)
 
+    def watched(self, p, i=0):
+        """Who p's camera and sight follow: p itself, or - while p is knocked down or dead in co-op - the i-th teammate
+        still standing (spectating; clicks cycle i). With nobody standing, a dead player watches anyone alive."""
+        if p is None or not (getattr(p, "downed", False) or getattr(p, "dead", False)):
+            return p
+        up = [q for q in self.players if q is not p and not getattr(q, "dead", False) and not getattr(q, "downed", False)]
+        if up:
+            return up[i % len(up)]
+        if getattr(p, "dead", False):
+            alive = [q for q in self.players if not getattr(q, "dead", False)]
+            return alive[0] if alive else p
+        return p
+
+    def spectating(self):
+        """The teammate this machine is watching while its player is down (None: watching yourself)."""
+        w = self.watched(self.player, getattr(self, "spec_i", 0))
+        return None if w is self.player else w
+
     def update_camera(self):
-        """The camera follows your player (a teammate while you're dead) inside rooms bigger than the screen."""
+        """The camera follows your player (a teammate you spectate while you're down) inside rooms bigger than the
+        screen."""
         cam = self.__dict__.setdefault("cam", V())
-        me = self.player
-        if me is None or getattr(me, "dead", False):
-            alive = [p for p in self.visible_players() if not getattr(p, "dead", False)]
-            me = alive[0] if alive else me
+        me = self.watched(self.player, getattr(self, "spec_i", 0))
         tgt = V(me.pos) if me is not None else V(ROOM.center)
         minx, miny = ROOM_OUTER.left - VIEW.left, ROOM_OUTER.top - VIEW.top
         maxx = max(minx, ROOM_OUTER.right - VIEW.right)
         maxy = max(miny, ROOM_OUTER.bottom - VIEW.bottom)
         want = V(max(minx, min(maxx, tgt.x - VIEW.centerx)), max(miny, min(maxy, tgt.y - VIEW.centery)))
+        snd = getattr(self, "sound", None)
+        if snd is not None:  # sounds pan and fade round the player you follow, in screen widths at this zoom
+            snd.ear = (tgt.x, tgt.y, W / max(0.1, getattr(self, "view_zoom", 1.0)))
         if getattr(self, "_cam_room", None) is not self.room:  # a new room: no swoop across it
             self._cam_room = self.room
             cam.update(want)
@@ -385,10 +404,7 @@ class World:
         now = pygame.time.get_ticks() / 1000
         if not force and self.sight is not None and len(self.sight) == len(self.level.grid) and now - self._sight_t < 0.15:
             return
-        me = self.player
-        if me is None or getattr(me, "dead", False):
-            alive = [p for p in self.players if not getattr(p, "dead", False)]
-            me = alive[0] if alive else me
+        me = self.watched(self.player, getattr(self, "spec_i", 0))  # spectating while down: the teammate's sight
         if me is None:
             return
         self._sight_t = now

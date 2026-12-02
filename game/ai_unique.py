@@ -671,7 +671,7 @@ def ai_sniper(self, dt, run):
             self.lock_ang = self.aim(0.6, 720)
         if self.st > 0.9:
             self.shoot(self.lock_ang, 720, size=7, dmg=self.dmg * 1.4)
-            run.sound.play("enemy_shot")
+            run.sound.play("enemy_shot", 0.03, self.pos)
             self.follow_t = 0.2
             self.state, self.shoot_t = "idle", random.uniform(2.4, 3.2)
 
@@ -702,7 +702,7 @@ def ai_teleporter(self, dt, run):
             self.burst -= 1
             self.shoot_t = 0.14
             self.shoot(self.aim(0.5, 300), 300)
-            run.sound.play("enemy_shot", 0.05)
+            run.sound.play("enemy_shot", 0.05, self.pos)
         if self.burst <= 0:
             self.state, self.st = "idle", 0.0
 

@@ -1,6 +1,17 @@
 """Update log shown on the main menu (newest first). Add an entry at the top for every release."""
 
 UPDATES = [
+    dict(version="0.19", date="2026-12-02", title="Sound, spectating and bosses",
+         notes=["3D sound fixed: sounds pan left and right of you again (on the big maps nearly everything came out of the right ear)",
+                "Far-away sounds fade out: you no longer hear fights on the other side of the map (in co-op too)",
+                "Bosses are tankier but hit softer: 30% more HP, 15% less damage (not The Celestial or Ali's final)",
+                "Boss arenas are smaller: the size of the floor's other rooms",
+                "Deeper floors: enemy and boss HP grows less steeply, so fights on floors 4 to 6 don't drag",
+                "David van Meow: his zoomies dashes show a flashing lane to the wall that stops following you just before he goes; a little less HP and damage",
+                "Maikel-Blaas reworked: more HP, faster, and two new attacks: GLACIER WALL (walls of ice sweep across the room, each with one gap) and SNOWBALL (a growing snowball rolls after you and bursts into ice shards)",
+                "Co-op: while you are down you spectate a teammate who is still standing (left / right click to switch)",
+                "More music: every floor has three songs (the next one starts with each Boss Key) and every boss has its own theme",
+                "New setting: turn off the crosshair to use the normal mouse cursor in game (Settings > Game)"]),
     dict(version="0.18", date="2026-12-02", title="One big map a floor",
          notes=["Floors 1 to 3 have a whole new look: the Classroom (classrooms with chalkboards, hallways with lockers, a library, cafeteria, gym and schoolyard), David's castle (flagstones, torches, banners, a moat with drawbridges and a throne room) and the Streur Syndicate's cave (rock walls, lantern strings, mine carts, a black stream with rope bridges and a den with a crate throne)",
                 "Floor 3 is now called the Streur Syndicate",

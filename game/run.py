@@ -152,7 +152,8 @@ class Run(World):
     def hp_mult(self, harder=True, late=True):
         """harder=False leaves out C.HARDER and the late-floor growth (The Celestial keeps her old HP);
         late=False leaves out only the late growth (Ali's final: his five phases are timed on their own)."""
-        return self.coef ** 0.92 * self.floor_def.get("hard_hp", 1.0) *             (self.harder("hp") * (self.late_hp() if late else 1.0) if harder else 1.0)
+        depth = C.HP_DEPTH if harder and late else 0.92  # The Celestial and Ali's final keep the old curve
+        return self.coef ** depth * self.floor_def.get("hard_hp", 1.0) *             (self.harder("hp") * (self.late_hp() if late else 1.0) if harder else 1.0)
 
     def dmg_mult(self):
         return ((1 + (self.coef - 1) * C.DMG_DEPTH) * self.floor_def.get("hard_dmg", 1.0) * self.harder("dmg") *
@@ -963,7 +964,7 @@ class Run(World):
                                 p.keys -= 1
                                 lv.set_gate(z, True)
                                 self.toast(f"{p.name} unlocked the door", (230, 230, 240))
-                                self.sound.play("pickup")
+                                self.sound.play("pickup", pos=p.pos)
                             else:
                                 self.gate_toast(p, "Locked - needs a key", (255, 150, 150))
                 continue

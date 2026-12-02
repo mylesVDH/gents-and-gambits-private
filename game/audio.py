@@ -170,6 +170,7 @@ SFX = {
 CEL_VOID_VOL = 0.35  # The Celestial's and the Void's sounds (was 0.6, 1.0 before that)
 VOID_VOL = 0.18  # the Void enemies' and events' sounds, quieter still (was 0.35)
 # single Void sounds that were still too loud in the mix, as a share of VOID_VOL
+HEAR_FULL, HEAR_MAX = 0.7, 1.7  # positional sounds: full volume within 0.7 screen widths, silent past 1.7
 VOID_TRIM = {"void/ICBM_Indicator": 0.5, "void/ICBM_falling_and_exploding": 0.5,
              "void/Voidbound_ICBM_Indicator": 0.3, "void/Voidbound_ICBM_IndicatorFinal": 0.3,
              "void/Voidbound_ICBM_Explosion": 0.3}
@@ -205,7 +206,50 @@ TRACKS = {
     "boss": dict(root="C", scale="harm", bpm=158, prog=[0, 0, 5, 4], lead="saw", bass="square", drums="boss",
                  seed=59),
     "ballroom": dict(custom="bach", seed=1685),  # The Ball Room: compose_bach()
+    # each floor's second and third song: the floor's song changes as the team takes Boss Keys (scenes.track_for)
+    "floor0_b": dict(root="A", scale="minor", bpm=124, prog=[0, 3, 4, 5], lead="pulse", bass="square", drums="beat",
+                     seed=12),
+    "floor0_c": dict(root="C", scale="dorian", bpm=132, prog=[0, 6, 5, 4], lead="square", bass="saw", drums="beat",
+                     seed=13),
+    "floor1_b": dict(root="G", scale="dorian", bpm=130, prog=[0, 4, 6, 3], lead="square", bass="saw", drums="beat",
+                     seed=24),
+    "floor1_c": dict(root="B", scale="minor", bpm=138, prog=[0, 5, 2, 6], lead="saw", bass="square", drums="hard",
+                     seed=25),
+    "floor2_b": dict(root="D#", scale="phrygian", bpm=136, prog=[0, 5, 1, 0], lead="square", bass="saw", drums="hard",
+                     seed=32),
+    "floor2_c": dict(root="A#", scale="harm", bpm=144, prog=[0, 1, 6, 4], lead="saw", bass="square", drums="hard",
+                     seed=33),
+    "floor3_b": dict(root="D", scale="harm", bpm=142, prog=[0, 3, 5, 4], lead="pulse", bass="saw", drums="hard",
+                     seed=48),
+    "floor3_c": dict(root="E", scale="major", bpm=150, prog=[0, 5, 3, 4], lead="square", bass="square", drums="hard",
+                     seed=49),
+    "void_b": dict(root="F", scale="phrygian", bpm=84, prog=[0, 5, 1, 0], lead="tri", bass="sine", drums="soft",
+                   seed=72),
+    "void_c": dict(root="G#", scale="minor", bpm=92, prog=[0, 6, 1, 5], lead="tri", bass="saw", drums="soft",
+                   seed=73),
+    "ballroom_b": dict(custom="bach", shift=-5, bpm=82, seed=1717),  # the Bach piece again in A minor, livelier
+    "ballroom_c": dict(custom="bach", shift=3, bpm=70, seed=1750),   # ... and in F minor, slower
 }
+# every regular boss's own theme (Ali's final and The Celestial have real songs): built from the boss id, so the same
+# boss always gets the same theme (a duo shares its leader's: David Mario fights to Mario's). Picked by
+# scenes.track_for; "boss" stays as the fallback while one is generated.
+_BOSS_ROOTS = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
+_BOSS_PROGS = [[0, 0, 5, 4], [0, 5, 1, 4], [0, 1, 0, 6], [0, 6, 5, 1], [0, 3, 1, 4], [0, 5, 6, 4]]
+BOSS_IDS = ["marcel", "mario", "ginkel", "shalileh", "maikel", "blaas", "arnoud", "golden", "mikamaid",
+            "vanmeow", "dealer"]
+
+
+def _boss_spec(i, bid):
+    import zlib
+    h = zlib.crc32(bid.encode())
+    return dict(root=_BOSS_ROOTS[(i * 5 + h) % 12], scale=["harm", "phrygian", "minor", "dorian"][(i + h) % 4],
+                bpm=150 + (h % 7) * 4, prog=_BOSS_PROGS[(i + h // 7) % len(_BOSS_PROGS)],
+                lead=["saw", "square", "pulse"][(h // 3) % 3], bass=["square", "saw"][(h // 5) % 2],
+                drums="boss" if i % 3 else "hard", seed=200 + i)
+
+
+for _i, _b in enumerate(BOSS_IDS):
+    TRACKS["boss_" + _b] = _boss_spec(_i, _b)
 
 
 def midi_freq(m):
@@ -316,12 +360,11 @@ def compose(spec, bars=8):
 
 
 # =========================================================================== The Ball Room: a Bach-style piece
-def compose_bach():
+def compose_bach(shift=0, bpm=76, seed=1685):
     """An original piece in the style of J.S. Bach (Ali's favourite), for The Ball Room. D minor, ~76 s:
     a toccata-like organ opening (mordent + falling run, a diminished-seventh over a low pedal), a two-voice
     invention (harpsichord sixteenths walking between chord tones over an eighth-note bass, round the circle of
     fifths), and a cadence over a held organ pedal ending on a major chord."""
-    bpm = 76
     step = 60.0 / bpm / 4          # one sixteenth
     bars_intro, bars_inv, bars_end = 4, 16, 4
     total_steps = (bars_intro + bars_inv + bars_end) * 16
@@ -364,7 +407,7 @@ def compose_bach():
             env = min(1.0, i / (0.03 * SYN_RATE)) * min(1.0, (ln - i) / (0.06 * SYN_RATE))
             buf[idx] += v * env * vol
 
-    D = 62  # D4
+    D = 62 + shift  # D4 (other keys: shifted)
     # --- 1. opening: organ toccata gesture -------------------------------------------------------
     t = 0
     for octave in (0, -12):
@@ -405,7 +448,7 @@ def compose_bach():
             cur = nxt
         return out
 
-    rnd = random.Random(1685)
+    rnd = random.Random(seed)
     for bar, (root, tones) in enumerate(chords):
         base = t + bar * 16
         hi = [x + 12 for x in tones] + [tones[0] + 24]
@@ -465,6 +508,7 @@ class Audio:
         self.sounds = {}
         self.cool = {}
         self.record = None  # list -> network event recording (host)
+        self.ear = None  # (world x, y of the listener, world width of the screen): set by World.update_camera
         self.music_ready = {}
         self.current_track = None
         self.wanted_track = None
@@ -568,12 +612,23 @@ class Audio:
         if ch is None:
             return
         v = self.vol("sfx")
-        if pos is not None:
-            pan = max(0.0, min(1.0, pos[0] / W))
-            ch.set_volume(v * min(1.0, 1.6 * (1 - pan)), v * min(1.0, 1.6 * pan))
-        else:
-            ch.set_volume(v, v)
+        ch.set_volume(*self.pan_volumes(pos, v))
         return ch, snd  # so a caller can cut exactly this copy later (stop_copies)
+
+    def pan_volumes(self, pos, v=1.0):
+        """(left, right) volume of a sound at world `pos` (None, or no listener yet: both full): panned by its x against
+        the listener, full out to HEAR_FULL screen widths away and fading to nothing at HEAR_MAX (so the far side of a
+        big map, e.g. a teammate's fight in co-op, stays quiet)."""
+        if pos is None or self.ear is None:
+            return v, v
+        ear_x, ear_y, span = self.ear
+        dx, dy = pos[0] - ear_x, pos[1] - ear_y
+        d = math.hypot(dx, dy) / span
+        if d >= HEAR_MAX:
+            return 0.0, 0.0
+        v *= 1.0 if d <= HEAR_FULL else 1.0 - (d - HEAR_FULL) / (HEAR_MAX - HEAR_FULL)
+        pan = max(0.0, min(1.0, 0.5 + dx / span))  # 0 left .. 1 right of the listener
+        return v * min(1.0, 1.6 * (1 - pan)), v * min(1.0, 1.6 * pan)
 
     @staticmethod
     def stop_copies(copies):
@@ -590,21 +645,30 @@ class Audio:
         return os.path.join(CACHE_DIR, f"music_{name}_v{MUSIC_VERSION}.wav")
 
     def _build_music(self):
-        order = ["menu", "floor0", "boss", "floor1", "floor2", "void", "floor3", "ballroom", "final_gen",
+        first = ["menu", "floor0", "boss", "floor1", "floor2", "void", "floor3", "ballroom", "final_gen",
                  "celestial_gen"]  # the last two stand in for the songs the public build leaves out
-        for name in order:
+        todo = first + [n for n in TRACKS if n not in first]
+        while todo:
+            w = self.wanted_track
+            name = w if w in todo else todo[0]  # a track the game is waiting for jumps the queue
+            todo.remove(name)
             path = self._path(name)
             try:
                 if not os.path.exists(path):
                     spec = TRACKS[name]
-                    write_wav(path + ".part", compose_bach() if spec.get("custom") == "bach" else compose(spec))
+                    if spec.get("custom") == "bach":
+                        samples = compose_bach(spec.get("shift", 0), spec.get("bpm", 76), spec.get("seed", 1685))
+                    else:
+                        samples = compose(spec)
+                    write_wav(path + ".part", samples)
                     os.replace(path + ".part", path)
                 self.music_ready[name] = path
             except Exception:  # never let music generation crash the game
                 pass
 
     def music(self, name):
-        """Request a track; it starts as soon as it has been generated."""
+        """Request a track; it starts as soon as it has been generated (until then its family's track plays:
+        "boss_marcel" -> "boss", "floor1_b" -> "floor1")."""
         self.wanted_track = name
 
     def set_paused(self, paused):
@@ -632,6 +696,10 @@ class Audio:
         except pygame.error:
             return
         w = self.wanted_track
+        if w in TRACKS and w not in self.music_ready:  # a new generated track still being made: its family's plays
+            fam = w.split("_")[0]
+            if fam in self.music_ready:
+                w = fam
         if w == "silence" and self.current_track != "silence":
             pygame.mixer.music.fadeout(1200)
             self.current_track = "silence"

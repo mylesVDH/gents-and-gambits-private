@@ -2005,8 +2005,11 @@ class SettingsScene(MenuScene):
                            lambda v: self.set("screen_shake", v), "Screen shake")
             self.ui.toggle(surf, pygame.Rect(x, r.y + 112, w, 40), st["damage_numbers"],
                            lambda v: self.set("damage_numbers", v), "Damage numbers")
-            self.ui.toggle(surf, pygame.Rect(x, r.y + 160, w, 40), st["fullscreen"],
+            half = (w - 24) // 2
+            self.ui.toggle(surf, pygame.Rect(x, r.y + 160, half, 40), st["fullscreen"],
                            lambda v: self.set("fullscreen", v), "Fullscreen")
+            self.ui.toggle(surf, pygame.Rect(x + w - half, r.y + 160, half, 40), st.get("custom_cursor", True),
+                           lambda v: self.set("custom_cursor", v), "Crosshair")
             self.ui.toggle(surf, pygame.Rect(x, r.y + 208, w - 150, 40), st.get("hints", True),
                            lambda v: self.set("hints", v), "Tips for new players")
             seen = bool(self.app.meta.hints_seen)

@@ -574,6 +574,81 @@ def freeze_field(self, run):
     self.go_weak_own(run)  # frozen in his own ice
 
 
+ICE = (150, 210, 255)
+
+
+def glacier_wall(self, run):
+    """Walls of ice sweep across the room, one after another from alternating sides: each has one gap to slip through
+    (marked on the wall it comes from as it forms)."""
+    self.vel = V()
+    sides = ["left", "top", "right", "bottom"]
+    first = random.randrange(4)
+    gap = 190
+    for w in range(self.n(2) + 1):
+        side = sides[(first + w) % 4]
+        across = side in ("left", "right")  # the wall runs top to bottom and travels sideways
+        span = ROOM.h if across else ROOM.w
+        g = random.uniform(gap, span - gap)  # where the gap is, along the wall
+        if across:
+            x0 = ROOM.left + 12 if side == "left" else ROOM.right - 12
+            ang = 0.0 if side == "left" else math.pi
+            mark = V(x0, ROOM.top + g)
+        else:
+            y0 = ROOM.top + 12 if side == "top" else ROOM.bottom - 12
+            ang = math.pi / 2 if side == "top" else -math.pi / 2
+            mark = V(ROOM.left + g, y0)
+        run.fx.ring(mark, gap * 0.5, (120, 255, 160), 0.9)  # the way through
+        yield 0.55
+        k = 18.0
+        while k < span - 18:
+            if abs(k - g) > gap / 2:
+                pos = V(x0, ROOM.top + k) if across else V(ROOM.left + k, y0)
+                b = self.shoot_from(pos, ang, 165, size=13, color=ICE, chill=1)
+                b.range = b.max_range = (ROOM.w if across else ROOM.h) + 60
+            k += 30
+        run.sound.play("enemy_shot", pos=mark)
+        yield 1.15
+    yield 0.6
+
+
+def snowball(self, run):
+    """A snowball rolls after you, growing as it goes, then bursts into a ring of ice shards (two at once later on)."""
+    self.vel = V()
+    self.state = "windup"
+    yield 0.45
+    self.state = "idle"
+    balls = []
+    for k in range(1 if self.phase == 1 else 2):
+        b = self.shoot(self.aim() + (k - 0.5) * 0.9 * (self.phase > 1), 175, size=20, color=(235, 245, 255),
+                       dmg=self.dmg * 1.3)
+        b.range = b.max_range = 4000
+        balls.append(b)
+    run.sound.play("shoot_heavy", 0.1, self.pos)
+    t = 0.0
+    while t < 2.6 and any(b.alive for b in balls):
+        for b in balls:
+            if not b.alive:
+                continue
+            p = min(targets(run), key=lambda q: q.pos.distance_to(b.pos))
+            want = (p.pos - b.pos).as_polar()[1]
+            cur = b.vel.as_polar()[1]
+            turn = (want - cur + 180) % 360 - 180  # steer toward the nearest player, a little at a time
+            b.vel.rotate_ip(max(-9.0, min(9.0, turn)))
+            b.size = min(44, b.size + 1.2)
+        t += 0.1
+        yield 0.1
+    for b in balls:
+        if b.alive:  # it bursts
+            b.alive = False
+            n = self.n(14)
+            for i in range(n):
+                self.shoot_from(V(b.pos), TAU * i / n + random.uniform(0, 0.2), 230, size=9, color=ICE, chill=1,
+                                dmg=self.dmg * 0.7)
+            run.fx.ring(b.pos, 70, ICE, 0.3)
+            run.sound.play("explode", 0.1, b.pos)
+    yield 0.5
+
+
 # ======================================================================= ARNOUD VAN BREUKELEN - the director
 def board_meeting(self, run):
     for w in range(3):
@@ -832,6 +907,7 @@ def zoomies(self, run):
         for _ in range(5):
             self.lock_ang = self.aim(0.25, 1000)
             yield 0.06
+        yield from lock_on(self, 0.4 if k == 0 else 0.3)  # the dash lane flashes and stops following you
         self.state = "charge"
         t, drop = 0.0, 0.0
         while t < 1.2:
@@ -915,11 +991,11 @@ def attack_name(atk):
 
 
 NAMES = {"midas_touch": "MIDAS TOUCH", "hit_or_stand": "HIT OR STAND", "david_wall": "THE DAVID WALL",
-         "nya_pounce": "NYA POUNCE", "laser_dot": "THE RED DOT"}
+         "nya_pounce": "NYA POUNCE", "laser_dot": "THE RED DOT", "glacier_wall": "GLACIER WALL"}
 # attacks that don't move the boss: in phase 3 one of these can run alongside another attack
 MOVING = {"bulldoze", "rampage", "stomp_chain", "shell_kick", "pipe_warp", "ground_pound", "swap_dash", "midas_touch",
           "roar", "clone_army", "hire", "quake", "spiral_arms", "summon_students", "tie_whip", "nya_pounce", "zoomies",
-          "laser_dot"}
+          "laser_dot", "glacier_wall"}  # (glacier_wall stands still, but never runs alongside another attack)
 
 
 ATTACKS = dict(bulldoze=bulldoze, quake=quake, desk_toss=desk_toss, roar=roar, rampage=rampage, stomp_chain=stomp_chain,
@@ -928,6 +1004,7 @@ ATTACKS = dict(bulldoze=bulldoze, quake=quake, desk_toss=desk_toss, roar=roar, r
                david_wall=david_wall, briefcase=briefcase, stock_crash=stock_crash, contract=contract,
                tie_whip=tie_whip, chalk_board=chalk_board, pop_quiz=pop_quiz, chalk_spray=chalk_spray,
                summon_students=summon_students, icicle_rain=icicle_rain, freeze_field=freeze_field,
+               glacier_wall=glacier_wall, snowball=snowball,
                board_meeting=board_meeting, memo_storm=memo_storm, executive_order=executive_order, hire=hire,
                gold_bars=gold_bars, midas_touch=midas_touch, jackpot=jackpot, hit_or_stand=hit_or_stand,
                roulette=roulette, bust=bust, tea_service=tea_service, feather_duster=feather_duster,

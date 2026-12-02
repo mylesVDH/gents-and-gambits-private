@@ -38,7 +38,7 @@ sys.argv = _argv
 from game import content as C  # noqa: E402
 from game.run import Run  # noqa: E402
 from game.player import Weapon  # noqa: E402
-from game.enemies import Enemy, base_resist, BOSS_EASE  # noqa: E402
+from game.enemies import Enemy, base_resist, BOSS_HP_EASE  # noqa: E402
 from game.scenes import GameScene, ResultScene  # noqa: E402
 from game.session import Session  # noqa: E402
 from game.settings import ROOM  # noqa: E402
@@ -309,7 +309,7 @@ def report(char, seed, minutes, secs, meta, saved=None):
         boss_t = None
         if bid:
             bd = C.BOSSES[bid]
-            bhp = bd["hp"] * run.hp_mult() * run.late_hp() * run.coop_boss_scale() * BOSS_EASE
+            bhp = bd["hp"] * run.hp_mult() * run.late_hp() * run.coop_boss_scale() * BOSS_HP_EASE
             bres = base_resist("boss:" + bid, floor_idx=fi, final=bool(bd.get("final"))) / 100
             boss_t = bhp / max(1e-6, dps1 * (1 - bres))
         rows.append(dict(stage=f"F{fi + 1}-{sn['sub'] + 1}", t=sn["t"], lvl=sn.get("level", 1),

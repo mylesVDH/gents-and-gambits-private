@@ -910,7 +910,7 @@ class Player:
                 if e.active:
                     e.stun_t = max(e.stun_t, 1.5)
                     run.damage_enemy(e, 75 * m, color=(255, 90, 60), src=self)
-            run.sound.play("explode")
+            run.sound.play("explode", 0.03, self.pos)
         elif a == "sicknote":
             self.sick_t = 3.0
             self.inv = max(self.inv, 3.0)
@@ -941,7 +941,7 @@ class Player:
             for e in run.enemies:
                 e.stun_t = max(e.stun_t, 2.0)
             run.fx.ring(self.pos, 900, (255, 230, 120), 0.6)
-            run.sound.play("blank")
+            run.sound.play("blank", 0.03, self.pos)
         elif a == "megaphone":
             run.fx.add_shake(8)
             for e in run.enemies:
