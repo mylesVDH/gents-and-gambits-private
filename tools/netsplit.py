@@ -74,8 +74,13 @@ def client(port, seconds):
     max_room = (0, 0)
     from game.settings import ROOM_OUTER
     try:
+        space_t = 0.0
         while time.time() - t1 < seconds + 60:
-            app.step(1 / 60, [])
+            ev = []  # in a final fight the real SPACE key, once a second (dash sends "strike" there: it crashed clients)
+            if isinstance(app.scene, ClientGameScene) and app.scene.cw.final_view is not None and time.time() > space_t:
+                space_t = time.time() + 1.0
+                ev = [A.pygame.event.Event(A.pygame.KEYDOWN, key=A.pygame.K_SPACE, mod=0, unicode=" ", scancode=44)]
+            app.step(1 / 60, ev)
             if isinstance(app.scene, ClientGameScene):
                 max_room = max(max_room, tuple(ROOM_OUTER.size))
             if isinstance(app.scene, ClientGameScene) and app.scene.autopilot is None:

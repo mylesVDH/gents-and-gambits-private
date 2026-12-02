@@ -1201,6 +1201,25 @@ def spectate_when_down():
     ok = seen == [b1, b2, b1] and cam_ok and sight_ok and only == {b1} and back and isinstance(snap, dict)
     return ok, ([getattr(x, "name", x) for x in seen], cam_ok, sight_ok, [q.name for q in only], back)
 
+
+@check
+def ali_body_no_touch():
+    """Ali's final: standing inside his (big) picture doesn't hurt; only his WALTZ dash hits on contact."""
+    random.seed(1)
+    run = new_run({"boss": "ali_final", "god": False})
+    for _ in range(5):
+        run.update(1 / 60, {run.local_pid: dict(move=(0, 0), aim=(640, 360), fire=False, pressed=set())})
+    ali = next((e for e in run.enemies if getattr(e, "bid", "") == "ali_final"), None)
+    if ali is None:
+        return False, "no Ali"
+    ali.invuln = False
+    ali.engine.spc.pop("waltz", None)
+    idle = ali.contact_enabled()
+    ali.engine.spc["waltz"] = dict(st="dash", x=ali.pos.x, y=ali.pos.y)
+    dash = ali.contact_enabled()
+    ali.engine.spc.pop("waltz", None)
+    return (not idle) and dash, (idle, dash)
+
 # ============================================================================ runner
 def main():
     res = {}

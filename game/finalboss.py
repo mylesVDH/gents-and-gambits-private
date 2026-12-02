@@ -145,7 +145,9 @@ class AliBoss(Enemy):
         super().update(dt, run)
 
     def contact_enabled(self):
-        return not self.invuln and self.weak_t <= 0
+        """His body doesn't hurt to touch (the picture is far bigger than him); only his WALTZ dash hits on contact."""
+        wz = self.engine.spc.get("waltz")
+        return not self.invuln and self.weak_t <= 0 and wz is not None and wz.get("st") == "dash"
 
     def think(self, dt, run):
         e = self.engine

@@ -2,7 +2,9 @@
 
 UPDATES = [
     dict(version="0.19", date="2026-12-02", title="Sound, spectating and bosses",
-         notes=["3D sound fixed: sounds pan left and right of you again (on the big maps nearly everything came out of the right ear)",
+         notes=["Fixed: in co-op, pressing SPACE (dash) in Ali's final or The Celestial's fight crashed everyone but the host",
+                "Ali Shalileh's final: touching his body no longer hurts (his picture is much bigger than he is); only his WALTZ dash hits",
+                "3D sound fixed: sounds pan left and right of you again (on the big maps nearly everything came out of the right ear)",
                 "Far-away sounds fade out: you no longer hear fights on the other side of the map (in co-op too)",
                 "Bosses are tankier but hit softer: 30% more HP, 15% less damage (not The Celestial or Ali's final)",
                 "Boss arenas are smaller: the size of the floor's other rooms",

@@ -474,8 +474,6 @@ class ClientGameScene(PlayScene):
             if self.boon_pick is not None:
                 msg["boon"] = self.boon_pick
                 self.boon_pick = None
-            if "strike" in self.stuck_pressed and cw.final_view is not None:
-                msg["sx"] = cw.final_view.local_cursor()
             s.client.send(msg)
             self.stuck_pressed = set()
         if self.autopilot and cw.player and cw.player.boon_choice:
