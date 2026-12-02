@@ -13,7 +13,9 @@ from . import base
 from .common import glow
 from .plan import Plan, tile_seed
 
-THEMES = {}  # floor_idx -> Theme class (the floor tasks register theirs); missing: base.Theme
+from . import f1
+
+THEMES = {0: f1.Theme}  # floor_idx -> Theme class (each floor's own look); missing: base.Theme
 
 _UNDER = frozenset((T.FLOOR, T.STAIRS, T.GATE, T.PIT, T.WATER, T.BRIDGE, T.CRATE))  # tiles with floor beneath
 _TOP = frozenset((T.CRATE, T.CRACK, T.GATE, T.STAIRS))

@@ -965,10 +965,67 @@ def plan_is_deterministic():
     return not bad, bad[:5]
 
 
+# ============================================================================ Tasks 3-8: floor themes
+THEMED_FLOORS = [0]  # floor_idx with their own theme (each floor task adds its floor)
+
+
+def _look_zones(fi, seeds=12):
+    """{look: (map, zone)}: the first zone of every room type of floor fi, over a few seeds."""
+    from game.floorart import looks as L
+    want, got = L.all_looks(fi), {}
+    for seed in range(seeds):
+        m = _gen(fi, 0, 1, f"look{seed}")
+        for z in m.zones:
+            if z.look in want and z.look not in got:
+                got[z.look] = (m, z)
+        if len(got) == len(want):
+            break
+    return got
+
+
+def _zone_chunk(m, z):
+    from game import tilemap as T
+    size = T.TILE * T.CHUNK
+    return z.rect.centerx // size, z.rect.centery // size
+
+
+@check
+def theme_used():
+    """Each themed floor draws every one of its room types differently from base.Theme."""
+    import pygame as pg
+    from game import floorart
+    from game.floorart import looks as L
+    bad, missing = [], []
+    for fi in THEMED_FLOORS:
+        if fi not in floorart.THEMES:
+            bad.append((fi + 1, "no theme"))
+            continue
+        zs = _look_zones(fi)
+        missing += [(fi + 1, k) for k in sorted(L.all_looks(fi) - set(zs)) if k != "final" or fi == 4]
+        w = _art_world(fi)
+        for look, (m, z) in sorted(zs.items()):
+            cx, cy = _zone_chunk(m, z)
+            m._art = None
+            a = pg.image.tobytes(floorart.draw_chunk(w, m, cx, cy, 320), "RGB")
+            th = floorart.THEMES.pop(fi)
+            try:
+                m._art = None
+                b = pg.image.tobytes(floorart.draw_chunk(w, m, cx, cy, 320), "RGB")
+            finally:
+                floorart.THEMES[fi] = th
+                m._art = None
+            if a == b:
+                bad.append((fi + 1, look))
+    return not bad and not missing, (bad[:6], "looks never generated:", missing)
+
+
 # ============================================================================ runner
 def main():
     res = {}
+    only = set(sys.argv[1:])  # check names to run (all when empty), e.g. `maptest.py theme_used`
     for fn in CHECKS:
+        if only and fn.__name__ not in only:
+            continue
         try:
             ok, info = fn()
         except Exception:
