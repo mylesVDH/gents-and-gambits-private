@@ -996,7 +996,7 @@ def plan_is_deterministic():
 
 
 # ============================================================================ Tasks 3-8: floor themes
-THEMED_FLOORS = [0]  # floor_idx with their own theme (each floor task adds its floor)
+THEMED_FLOORS = [0, 1]  # floor_idx with their own theme (each floor task adds its floor)
 
 
 def _look_zones(fi, seeds=12):
