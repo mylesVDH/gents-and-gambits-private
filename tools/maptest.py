@@ -996,7 +996,7 @@ def plan_is_deterministic():
 
 
 # ============================================================================ Tasks 3-8: floor themes
-THEMED_FLOORS = [0, 1]  # floor_idx with their own theme (each floor task adds its floor)
+THEMED_FLOORS = [0, 1, 2]  # floor_idx with their own theme (each floor task adds its floor)
 
 
 def _look_zones(fi, seeds=12):
@@ -1047,6 +1047,16 @@ def theme_used():
             if a == b:
                 bad.append((fi + 1, look))
     return not bad and not missing, (bad[:6], "looks never generated:", missing)
+
+
+@check
+def floor3_renamed():
+    import json
+    from game import content as C
+    zh = json.load(open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "game", "lang", "zh.json"),
+                        encoding="utf-8"))
+    keys = ("Streur Syndicate", "F{0} Streur Syndicate")
+    return C.FLOORS[2]["name"] == "Streur Syndicate" and all(k in zh for k in keys), (C.FLOORS[2]["name"], [k in zh for k in keys])
 
 
 # ============================================================================ runner

@@ -380,7 +380,7 @@ def ai_plumber(self, dt, run):
             b.range = 2200
 
 
-# ------------------------------------------------------------------ Floor 3: Streur Storm
+# ------------------------------------------------------------------ Floor 3: Streur Syndicate
 def ai_baker(self, dt, run):
     """Cinnamon Streur: throws curling cinnamon-roll spirals."""
     self.steer(self.keep_range(280, 400), dt)

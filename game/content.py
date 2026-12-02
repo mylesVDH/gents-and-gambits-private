@@ -423,7 +423,7 @@ ENEMIES = {
                 cost=2),
     "dmario": E(sprite="Random shit/David Mario", name="David Mario", ai="plumber", hp=60, speed=0, dmg=13,
                 height=62, cost=3),
-    # Floor 3 - Streur Storm
+    # Floor 3 - Streur Syndicate
     "streur": E(sprite="StreurPack1/Angela Streur", name="Streur", ai="teacher", hp=60, speed=90, dmg=13, height=62,
                 cost=2),
     "backpack": E(sprite="StreurPack1/Backpack", name="Backpack Streur", ai="summoner", hp=85, speed=60, dmg=12,
@@ -555,12 +555,12 @@ FLOORS = [
                   "yuhaned", "princess", "gentleman"],
          bosses=["ginkel", "shalileh", "blaas", "vanmeow"]),
     # cost_mult: its enemies are the tankiest for their price, so a room buys fewer of them
-    dict(name="Streur Storm", music="floor2", rooms=13, cost_mult=1.3, floor=(62, 44, 52), floor2=(70, 50, 58), wall=(120, 70, 90),
+    dict(name="Streur Syndicate", music="floor2", rooms=13, cost_mult=1.3, floor=(62, 44, 52), floor2=(70, 50, 58), wall=(120, 70, 90),
          enemies=["streur", "backpack", "bluestreur", "cinnamon", "elven", "greenstreur", "sack", "lighthouse",
                   "pinkstreur", "ripped", "trash", "whitestreur", "zwarte"],
          bosses=["maikel", "arnoud", "mikamaid"]),
     # Floor 4: Vault guards end subs 1-2 (VAULT_GUARDS), Golden Arnoud ends sub 3.
-    # cost_mult: it borrows Streur Storm's tankiest enemies (Trash Streur, Lighthouse), so a room buys a few less
+    # cost_mult: it borrows Streur Syndicate's tankiest enemies (Trash Streur, Lighthouse), so a room buys a few less
     # ... made a harder floor: fuller rooms (cost_mult was 1.25), regular enemies hit x1.25 and have x1.1 HP (mob_hp / mob_dmg: bosses unchanged), more elites on top of depth
     dict(name="The Golden Vault", style="vault", cost_mult=1.05, mob_hp=1.1, mob_dmg=1.25, elite_bonus=0.08,
          music="floor3", rooms=15, floor=(70, 60, 36), floor2=(78, 67, 40), wall=(150, 120, 50),

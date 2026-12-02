@@ -3,7 +3,7 @@ of floors 1-4 (the Void and the Ball Room draw their own furniture).
 
     Classroom      brick walls, broken floorboard holes, desks
     David's Domain blue brick walls, bottomless pits, green warp pipes
-    Streur Storm   pink plaster walls, flooded holes, storm crates
+    Streur Syndicate pink plaster walls, flooded holes, storm crates
     Golden Vault   gold stone walls, open trapdoor shafts, gold bar stacks / safes
     The Void       black cliffs with a pink edge, rifts
     The Ball Room  mahogany walls with gold trim, broken marble holes

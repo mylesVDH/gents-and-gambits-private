@@ -13,9 +13,9 @@ from . import base
 from .common import glow
 from .plan import Plan, tile_seed
 
-from . import f1, f2
+from . import f1, f2, f3
 
-THEMES = {0: f1.Theme, 1: f2.Theme}  # floor_idx -> Theme class (each floor's own look); missing: base.Theme
+THEMES = {0: f1.Theme, 1: f2.Theme, 2: f3.Theme}  # floor_idx -> Theme class (each floor's own look); missing: base.Theme
 
 _UNDER = frozenset((T.FLOOR, T.STAIRS, T.GATE, T.PIT, T.WATER, T.BRIDGE, T.CRATE))  # tiles with floor beneath
 _TOP = frozenset((T.CRATE, T.CRACK, T.GATE, T.STAIRS))
