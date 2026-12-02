@@ -470,6 +470,36 @@ def leash_goes_home():
 
 
 @check
+def walking_home_out_of_sight():
+    """An enemy walking home that every player has left far behind is put back in its room (it used to freeze
+    out in a hall, mid-way home, until someone came near)."""
+    from game.enemies import AWAKE
+    random.seed(3)
+    run = new_run()
+    lv, me = run.level, run.player
+    for z in _combat(run):
+        es = _zone_enemies(run, z)
+        if not es:
+            continue
+        e = es[0]
+        spot = None
+        for o in lv.zones:
+            if o is z or o.kind not in ("hall", "combat"):
+                continue
+            p = lv.free_point(o.rect, 30, rng=random.Random(o.id))
+            if p.distance_to(me.pos) > AWAKE + 400 and not z.rect.collidepoint(p):
+                spot = p
+                break
+        if spot is None:
+            continue
+        e.pos = V(spot)
+        e.mode = "return"
+        run.update(1 / 60, IDLE)
+        return e.mode == "patrol" and z.rect.collidepoint(e.pos), (e.mode, e.pos, z.rect)
+    return False, "no spot"
+
+
+@check
 def asleep_far():
     run = new_run()
     me = run.player

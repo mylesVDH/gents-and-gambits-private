@@ -1927,6 +1927,10 @@ class Run(World):
                     if arena is not None and not ROOM.collidepoint(e.pos):
                         continue
                     if not any(e.pos.distance_squared_to(q) < awake2 for q in eyes):
+                        if e.mode == "return" and self.level is not None:  # nobody can see it: it is home
+                            e.pos = self.level.free_point(e.nest.rect.inflate(-60, -60), 30)
+                            e.mode, e.vel, e.stuck_t = "patrol", V(), 0.0
+                            e.target = V(e.pos)
                         continue
                     if not e.woken:
                         e.wake(self)
