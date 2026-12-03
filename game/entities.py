@@ -628,8 +628,13 @@ class Beam:
     """Rotating or static line attack. Telegraph phase deals no damage."""
 
     def __init__(self, origin, angle, length, width, dmg, life, side, telegraph=0.7, rot=0.0, follow=None,
-                 color=(255, 60, 90), once=False, src=None, mark=0.0, proc=1.0):
+                 color=(255, 60, 90), once=False, src=None, mark=0.0, proc=1.0, walls=True, pivot=0.0):
         self.src = src
+        # walls: the laser stops at walls (a0..a1 is the part of it in the open). pivot: how far along it the point
+        # that matters is (a laser that sweeps across a room from outside it): it is cut both ways from there.
+        self.walls = walls
+        self.pivot = pivot
+        self.a0, self.a1 = 0.0, length
         self.mark = mark  # Marked card: enemies it hits take this x damage from everything for a few seconds
         self.proc = proc
         self.by = runlog.label(runlog.SOURCE) if side == "enemy" else None
@@ -649,7 +654,27 @@ class Beam:
         self.alive = True
 
     def end(self):
-        return self.origin + vec_from_angle(self.angle, self.length)
+        if not getattr(self, "walls", True):  # (through walls: always its full, current length)
+            return self.origin + vec_from_angle(self.angle, self.length)
+        return self.origin + vec_from_angle(self.angle, getattr(self, "a1", self.length))
+
+    def start(self):
+        a0 = getattr(self, "a0", 0.0) if getattr(self, "walls", True) else 0.0
+        return self.origin + vec_from_angle(self.angle, a0) if a0 else V(self.origin)
+
+    def clip(self, run):
+        """Cut the laser at the walls (a0..a1: the part in the open)."""
+        lv = getattr(run, "level", None)
+        if not self.walls or lv is None or not hasattr(lv, "beam_span"):
+            self.a0, self.a1 = 0.0, self.length
+            return
+        if self.pivot:
+            p = self.origin + vec_from_angle(self.angle, self.pivot)
+            fwd = lv.beam_reach(p, self.angle, self.length - self.pivot)
+            back = lv.beam_reach(p, self.angle + math.pi, self.pivot)
+            self.a0, self.a1 = self.pivot - back, self.pivot + fwd
+        else:
+            self.a0, self.a1 = lv.beam_span(self.origin, self.angle, self.length)
 
     def update(self, dt, run):
         if self.follow is not None:
@@ -659,13 +684,33 @@ class Beam:
             self.origin = V(self.follow.pos)
         if self.telegraph > 0:
             self.telegraph -= dt
+            self.clip(run)  # (the warning line shows where it will stop too)
             return
         self.life -= dt
         self.angle += self.rot * dt
         if self.life <= 0:
             self.alive = False
             return
-        a, b = self.origin, self.end()
+        self.clip(run)
+        a, b = self.start(), self.end()
+        if self.walls and self.a1 - self.a0 < 1:
+            return
+        if self.walls and self.dmg > 0 and self.a1 < self.length - 1:  # it hits a wall: burns it, throws sparks
+            d = vec_from_angle(self.angle, 1)
+            r = max(10, self.width * 0.8)
+            spot = b - d * (r * 0.2)  # on the wall's edge: half on the wall, half on the floor in front of it
+            last = getattr(self, "burn_at", None)
+            gap = spot.distance_to(last) if last is not None else 0.0
+            if last is not None and r * 0.5 < gap < r * 6:  # a sweep: a continuous scorch line, not dots
+                n = int(gap / (r * 0.45))
+                for i in range(1, n + 1):
+                    run.fx.burn(last.lerp(spot, i / (n + 1)), r, self.color)
+            run.fx.burn(spot, r, self.color)
+            self.burn_at = V(spot)
+            self.spark_t = getattr(self, "spark_t", 0.0) - dt
+            if self.spark_t <= 0:
+                self.spark_t = 0.06
+                run.fx.burst(b - d * 4, self.color, 3, 260, 0.28, 2)
         if self.side == "enemy":
             for p in run.alive_players():
                 if point_seg_dist(p.pos, a, b) < self.width / 2 + p.radius * 0.5:
@@ -681,15 +726,76 @@ class Beam:
                         e.marked_mult = max(self.mark, e.marked_mult if e.marked_t > 0 else 1.0)
                         e.marked_t = 4.0
 
-    def draw(self, surf, off):
-        a = self.origin + off
-        b = self.end() + off
-        if self.telegraph > 0:
-            pygame.draw.line(surf, self.color, a, b, 2)
+    def visible(self):
+        return not getattr(self, "walls", True) or getattr(self, "a1", 1) - getattr(self, "a0", 0) >= 1
+
+    def flick(self):
+        return 0.85 + 0.15 * math.sin(pygame.time.get_ticks() * 0.047 + self.angle * 13)
+
+    def draw_glow(self, layer, off, origin):
+        """The soft glow round the beam, drawn on a shared layer (draw_beams: one layer for every beam)."""
+        if self.telegraph > 0 or not self.visible():
             return
         w = max(1, int(self.width))
-        pygame.draw.line(surf, self.color, a, b, w)
-        pygame.draw.line(surf, WHITE, a, b, max(2, w // 3))
+        f = self.flick()
+        a = self.start() + off - origin
+        b = self.end() + off - origin
+        pygame.draw.line(layer, (*self.color, int(55 * f)), a, b, int(w * 2.4) + 6)
+        pygame.draw.line(layer, (*self.color, int(110 * f)), a, b, int(w * 1.5) + 2)
+
+    def draw(self, surf, off, glow=True):
+        if not self.visible():
+            return
+        from . import fx as FXM
+        a = self.start() + off
+        b = self.end() + off
+        col = self.color
+        if self.telegraph > 0:  # the warning: a thin line and a pulsing dot where it will land
+            pygame.draw.line(surf, col, a, b, 2)
+            if self.width > 6:
+                pulse = 0.5 + 0.5 * math.sin(pygame.time.get_ticks() * 0.02)
+                pygame.draw.circle(surf, col, (int(b.x), int(b.y)), int(3 + 3 * pulse))
+            return
+        w = max(1, int(self.width))
+        flick = self.flick()
+        if glow and FXM.GLOW:  # (on its own: its glow on a layer of its own)
+            draw_beams(surf, off, [self], cores=False)
+        core = max(2, int(w * (0.3 + 0.08 * flick)))
+        pygame.draw.line(surf, col, a, b, w)
+        pygame.draw.line(surf, WHITE, a, b, core)
+        for p in (a, b):  # round ends instead of square cuts
+            pygame.draw.circle(surf, col, (int(p.x), int(p.y)), max(1, w // 2))
+            pygame.draw.circle(surf, WHITE, (int(p.x), int(p.y)), max(1, core // 2))
+        if FXM.GLOW:  # a flare where it comes from and a hot, flickering one where it hits
+            for p, k in ((a, 0.8), (b, 1.25)):
+                h = FXM.halo(col, (w * 1.6 + 12) * k * flick)
+                h.set_alpha(int(200 * flick))
+                surf.blit(h, (p.x - h.get_width() / 2, p.y - h.get_height() / 2))
+            hot = FXM.halo((255, 255, 235), (w * 0.8 + 6) * flick)
+            hot.set_alpha(230)
+            surf.blit(hot, (b.x - hot.get_width() / 2, b.y - hot.get_height() / 2))
+
+
+_BEAM_LAYER = [None]
+
+
+def draw_beams(surf, off, beams, cores=True):
+    """Every beam: their glows together on one see-through layer (one blit, however many beams), then each beam."""
+    from . import fx as FXM
+    if FXM.GLOW and any(b.telegraph <= 0 and b.visible() for b in beams):
+        sw, sh = surf.get_size()
+        pad = 120
+        layer = _BEAM_LAYER[0]
+        if layer is None or layer.get_size() != (sw + 2 * pad, sh + 2 * pad):
+            layer = _BEAM_LAYER[0] = pygame.Surface((sw + 2 * pad, sh + 2 * pad), pygame.SRCALPHA)
+        layer.fill((0, 0, 0, 0))
+        origin = V(-pad, -pad)
+        for b in beams:
+            b.draw_glow(layer, off, origin)
+        surf.blit(layer, (-pad, -pad))
+    if cores:
+        for b in beams:
+            b.draw(surf, off, glow=False)
 
 
 # ============================================================================ allies

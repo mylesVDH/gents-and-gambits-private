@@ -1381,6 +1381,129 @@ def results_screen_votes_and_pit():
 
 
 @check
+def new_events_and_rewards():
+    """Gold Rush doubles enemy gold; Elite Surge sends elites at you for 20 s and Fire Drill fires (a warning ring
+    first) - each pays essence when it is over, and so does leaving a Lights Out floor."""
+    from game import events as EV
+    random.seed(9)
+    gr = new_run({"start_floor": 1, "event": "gold_rush"})
+    gold_ok = EV.gold_mult(gr) == 2.0 and EV.gold_mult(new_run({"start_floor": 1})) == 1.0
+    su = new_run({"start_floor": 1, "event": "elite_surge", "god": True})
+    tick(su, int(60 * (EV.TEST_DELAY + 3)))
+    elites = [e for e in su.enemies if getattr(e, "surge", False) and e.elite and not e.dead]
+    ess0 = su.player.essence
+    tick(su, int(60 * EV.SURGE_TIME))
+    surge_ok = len(elites) >= 1 and su.surge is None and su.player.essence >= ess0 + EV.EVENT_ESSENCE
+    fd = new_run({"start_floor": 1, "event": "fire_drill", "god": True})
+    tick(fd, int(60 * (EV.TEST_DELAY + 2.5)))
+    kinds = {h.kind for h in fd.hazards}
+    ess1 = fd.player.essence
+    tick(fd, int(60 * EV.DRILL_TIME))
+    drill_ok = "warn" in kinds and "fire" in kinds and fd.drill is None and fd.player.essence >= ess1 + EV.EVENT_ESSENCE
+    lo = new_run({"start_floor": 1, "event": "lights_out"})
+    e0 = lo.player.essence
+    lo.next_floor()
+    lo_ok = lo.player.essence == e0 + 5 + EV.EVENT_ESSENCE
+    plain = new_run({"start_floor": 1, "event": "none"})
+    e1 = plain.player.essence
+    plain.next_floor()
+    plain_ok = plain.player.essence == e1 + 5
+    ok = gold_ok and surge_ok and drill_ok and lo_ok and plain_ok
+    return ok, (gold_ok, len(elites), surge_ok, sorted(kinds), drill_ok, lo_ok, plain_ok)
+
+
+@check
+def lasers_stop_at_walls():
+    """Lasers stop at walls: one aimed at you from the far side of a wall never reaches you (nor hurts you), the
+    warning line stops there too, and clients get the cut line. Ali Shali's Piercing Beam still goes through walls;
+    a laser that sweeps across a room from outside it is cut both ways from its middle."""
+    import math
+    from game.entities import Beam
+    from game import netsync
+    random.seed(4)
+    run = new_run({"start_floor": 1, "event": "none"})
+    run.enemies = []
+    p = run.player
+    lv = run.level
+    found = None
+    for k in range(72):  # a direction with a wall, then open floor behind it
+        ang = math.tau * k / 72
+        r = lv.beam_reach(p.pos, ang, 1400)
+        if r >= 1400:
+            continue
+        for extra in range(40, 700, 20):
+            q = p.pos + V(math.cos(ang), math.sin(ang)) * (r + extra)
+            if lv.beam_reach(q, ang, 1) > 0 and lv.beam_span(q, ang + math.pi, 10)[0] == 0:
+                found = (ang, r, q)
+                break
+        if found:
+            break
+    if found is None:
+        return False, "no wall with open floor behind it near the start"
+    ang, r, q = found
+    hp0 = p.hp
+    b = Beam(q, ang + math.pi, 2000, 30, 25, 1.0, "enemy", telegraph=0.2)
+    run.beams.append(b)
+    tick(run, 30)
+    cut = b.a1 < q.distance_to(p.pos) - 20
+    safe = p.hp == hp0
+    out = Beam(p.pos, ang, 2000, 30, 0, 1.0, "enemy", telegraph=0.5)  # what a client is sent: the cut line
+    out.clip(run)
+    run.beams = [out]
+    rows = netsync.common_snapshot(run, [])["bm"]
+    sent = len(rows) == 1 and abs(rows[0][3] - r) <= 30
+    ali = Beam(p.pos, ang, 1500, 30, 10, 1.0, "player", telegraph=0.0, walls=False)
+    ali.clip(run)
+    through = ali.end().distance_to(p.pos) > r + 200
+    mid = p.pos + V(0, 0)
+    sweep = Beam(mid - V(1100, 0), 0.0, 2200, 30, 10, 1.0, "enemy", telegraph=0.5, pivot=1100)
+    sweep.clip(run)
+    both = sweep.a0 < 1100 < sweep.a1 and sweep.a1 - sweep.a0 < 2200
+    ok = cut and safe and through and both and sent
+    return ok, (round(r), round(b.a1), cut, safe, through, round(sweep.a0), round(sweep.a1), sent)
+
+
+@check
+def lasers_burn_walls():
+    """A firing laser that hits a wall leaves burn marks there (a sweep: a continuous line of them, a held one: one
+    spot that stays hot), co-op clients get them, a warning line or Ali Shali's beam leaves none, and they go with
+    the floor."""
+    import math
+    from game.entities import Beam
+    from game.fx import FX
+    random.seed(4)
+    run = new_run({"start_floor": 0, "god": True, "event": "none"})
+    run.enemies = []
+    p = run.player
+    lv = run.level
+    ang = next(math.tau * k / 36 for k in range(36) if lv.beam_reach(p.pos, math.tau * k / 36, 2000) < 900)
+    run.fx.record = []
+    held = Beam(p.pos, ang, 2000, 20, 1, 1.0, "enemy", telegraph=0.0)
+    run.beams = [held]
+    tick(run, 40)
+    one_spot = len(run.fx.marks) <= 2
+    run.fx.marks.clear()
+    run.beams = [Beam(p.pos, ang, 2000, 20, 1, 1.0, "enemy", telegraph=0.0, rot=0.4)]
+    tick(run, 40)
+    swept = len(run.fx.marks)
+    gaps = max((a[0].distance_to(b[0]) for a, b in zip(run.fx.marks, run.fx.marks[1:])), default=0)
+    client = FX(None)
+    for ev in run.fx.record:
+        client.replay(ev)
+    synced = len(client.marks) >= swept * 0.8
+    run.fx.marks.clear()
+    run.beams = [Beam(p.pos, ang, 2000, 20, 1, 1.0, "enemy", telegraph=2.0),
+                 Beam(p.pos, ang, 2000, 20, 5, 1.0, "player", telegraph=0.0, walls=False)]
+    tick(run, 30)
+    none = not run.fx.marks
+    run.fx.burn(p.pos, 20, (255, 0, 0))
+    run.next_floor()
+    cleared = not run.fx.marks
+    ok = one_spot and swept >= 5 and gaps < 40 and synced and none and cleared
+    return ok, (one_spot, swept, round(gaps), synced, none, cleared)
+
+
+@check
 def lights_out_event():
     """Global event Lights Out: rolls only from the second floor (forced by options["event"]), goes to co-op clients
     with the floor map, and blacks out everything but the flashlight: lit along the aim, dark behind the player."""

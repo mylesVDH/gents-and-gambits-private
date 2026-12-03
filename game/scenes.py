@@ -324,6 +324,7 @@ class GameScene(PlayScene):
     def update(self, dt):
         run = self.run
         s = self.session
+        run.fx.apply_settings(self.app.meta.settings)  # (the shake / numbers / glow settings, changed any time)
         for kind, pid, m in s.poll():
             if kind == "leave" and run.player_by_id(pid):
                 run.remove_player(pid)
@@ -452,6 +453,7 @@ class ClientGameScene(PlayScene):
     def update(self, dt):
         s = self.session
         cw = self.cw
+        cw.fx.apply_settings(self.app.meta.settings)
         for kind, pid, m in s.poll():
             if kind == "closed":
                 self.disconnected()

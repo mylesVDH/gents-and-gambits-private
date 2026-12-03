@@ -854,12 +854,12 @@ class Player:
             dmg = 110 * m * (1 + AB.val(self, "beam_over") / 100)
             mark = 1 + AB.val(self, "beam_mark") / 100 if AB.val(self, "beam_mark") else 0.0
             run.beams.append(Beam(self.pos, self.aim, 1500, width, dmg, 0.25, "player", telegraph=0.0,
-                                  color=(255, 255, 200), src=self, mark=mark))
+                                  color=(255, 255, 200), src=self, mark=mark, walls=False))  # (through walls)
             split = AB.val(self, "beam_split")
             for side in ((-1, 1) if split else ()):  # side beams roll no on-hit effects
                 run.beams.append(Beam(self.pos, self.aim + side * math.radians(15), 1500, width, dmg * split / 100,
                                       0.25, "player", telegraph=0.0, color=(255, 255, 200), src=self, mark=mark,
-                                      proc=0.0))
+                                      proc=0.0, walls=False))
             run.fx.add_shake(8)
             run.sound.play("shoot_heavy", pos=self.pos)
         elif sp == "sunbathe":
@@ -1118,6 +1118,8 @@ class Player:
             self.hits_taken += 1
             run.quest_event("hit")
             run.fx.add_shake(7)
+            run.fx.burst(self.pos - V(0, 20), (230, 50, 60), 10, 240, 0.45, 4)
+            run.fx.ring(self.pos - V(0, 20), 46, (255, 90, 90), 0.22)
             run.sound.play("hurt", pos=self.pos)
             run.flash_screen((255, 40, 40), 0.25, self)
             run.stats["hits_taken"] += 1
@@ -1203,10 +1205,12 @@ class Player:
         bob = abs(math.sin(self.walk_t * 12)) * 4 if self.vel.length() > 30 and self.ride_t <= 0 else 0
         variant = "flash" if self.flash > 0 else None
         img = assets.get(self.sprite, self.height, flip=self.facing < 0, variant=variant)
-        if self.dash_t > 0:
-            ghost = img.copy()
-            ghost.set_alpha(90)
-            surf.blit(ghost, ghost.get_rect(midbottom=(x - self.dash_dir.x * 24, y + 18 - bob - self.dash_dir.y * 24)))
+        if self.dash_t > 0:  # afterimages: three cyan ghosts trailing behind, fainter the further back
+            ghost = assets.get(self.sprite, self.height, flip=self.facing < 0, variant="tint", tint=(140, 210, 255))
+            for i, (d, a) in enumerate(((54, 45), (36, 80), (18, 120))):
+                ghost.set_alpha(a)
+                surf.blit(ghost, ghost.get_rect(midbottom=(x - self.dash_dir.x * d, y + 18 - bob - self.dash_dir.y * d)))
+            ghost.set_alpha(255)
         surf.blit(img, img.get_rect(midbottom=(x, y + 18 - bob)))
         if self.ride_t <= 0:  # (on the rocket both paws hold on)
             self.draw_gun(surf, x, y)
@@ -1243,13 +1247,13 @@ class Player:
         fuel limit). Nothing hurts him while he rides."""
         self.ride_t -= dt
         self.ride_age += dt
-        k = min(1.0, self.ride_age / (self.RIDE_RAMP * (1 - AB.val(self, "ride_fuel") / 100)))  # Thrusters
+        k = min(1.0, self.ride_age / self.RIDE_RAMP)
         speed = self.RIDE_SPEED0 + (self.RIDE_SPEED - self.RIDE_SPEED0) * k * k  # ease in: slow, then roaring
         want = self.aim_pos - self.pos
         if want.length_squared() > 100:
             diff = math.atan2(self.ride_dir.cross(want), self.ride_dir.dot(want))
             agile = (self.RIDE_SPEED0 / speed) ** 0.8
-            turn = self.RIDE_TURN * agile * (1 + AB.val2(self, "ride_fuel") / 100) * dt
+            turn = self.RIDE_TURN * agile * (1 + AB.val(self, "ride_fuel") / 100) * dt  # Thrusters
             self.ride_dir.rotate_ip_rad(max(-turn, min(turn, diff)))
             self.ride_dir.normalize_ip()
         self.vel = self.ride_dir * speed
@@ -1348,6 +1352,11 @@ class Player:
             tip = grip + vec_from_angle(ang, length * 0.78)
             col = w.d.get("color", (255, 220, 120))
             r = 4 + (kick - 4.2) * 2.2
+            from . import fx as FXM
+            if FXM.GLOW:  # (Settings > Game > Glow effects)
+                g = FXM.halo(col, r * 5)
+                g.set_alpha(int(110 + 40 * (kick - 4.2)))
+                surf.blit(g, g.get_rect(center=(int(tip.x), int(tip.y))))
             pygame.draw.circle(surf, col, tip, r + 2)
             pygame.draw.circle(surf, (255, 250, 220), tip, max(2, r - 1))
 

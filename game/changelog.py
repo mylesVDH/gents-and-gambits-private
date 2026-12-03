@@ -1,6 +1,16 @@
 """Update log shown on the main menu (newest first). Add an entry at the top for every release."""
 
 UPDATES = [
+    dict(version="0.21", date="2026-12-03", title="Sparks and lasers",
+         notes=["Better effects everywhere: glowing particles and sparks, shockwave rings, light flashes and smoke on explosions and kills, and damage numbers that pop in and arc up (crits bigger)",
+                "Dashing leaves three fading afterimages; level ups, pickups and taking a hit have their own effects",
+                "New setting: Glow effects (Settings > Game). Turn it off for more speed on slower PCs",
+                "Fixed: the Screen shake and Damage numbers settings did nothing in solo or for the co-op host",
+                "Lasers stop at walls: no more getting hit through a wall, and the warning line shows where a laser will stop (Ali Shali's Piercing Beam still goes through walls)",
+                "Lasers look better, with a glow, rounded ends and a hot flare where they hit, and they leave burn marks on the walls",
+                "New global events: GOLD RUSH (every enemy drops double gold), ELITE SURGE (elites hunt you for 20 seconds) and FIRE DRILL (fires break out around you for 20 seconds, with a red ring first)",
+                "Global events pay off: surviving a Braas Infection, Elite Surge or Fire Drill, or leaving a Lights Out floor, gives everyone essence and XP",
+                "Glup's Thrusters upgrade now only makes the Nuke Ride steer sharper (it no longer reaches top speed sooner)"]),
     dict(version="0.20", date="2026-12-03", title="Lights out",
          notes=["New playable character: Glup, The Bombardier (2500 essence). Lots of HP and armour but slow, with the Flash Quad Launcher: four incendiary rockets that burst into fire",
                 "Glup's ability, Nuke Ride: ride your own nuke into the enemy, steering it with the mouse. It starts slow and agile, speeds up, and goes off in a mushroom cloud. Upgrades: Bigger Payload, Thrusters, Napalm Trail and Eject!",

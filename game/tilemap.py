@@ -1,6 +1,7 @@
 """A floor as one big tile map: the grid (walls, floor, pits, gates, stairs), the zones (rooms and halls) laid over
 it, and the queries the game runs against it - solid rects near a spot, line of sight, a free spot, flow fields for
 walking round walls - plus a compact text form for sending the floor to co-op clients (plain JSON, never pickle)."""
+import math
 import random
 import re
 from array import array
@@ -20,6 +21,9 @@ for _k in (VOID, WALL, GATE, CRATE, CRACK):
     _WALK_BLOCK[_k] = _SHOT_BLOCK[_k] = 1
 for _k in (PIT, WATER):
     _WALK_BLOCK[_k] = 1
+_BEAM_BLOCK = bytearray(256)  # lasers stop at structure (walls, gates, the void, cracked walls), not at crates
+for _k in (VOID, WALL, GATE, CRACK):
+    _BEAM_BLOCK[_k] = 1
 CHUNK = 8  # tiles per side of a solids cache chunk
 
 
@@ -410,6 +414,48 @@ class TileMap:
             for cx in range(cx0, cx1 + 1):
                 out.extend(self._chunk_solids(cx, cy, walker))
         return out
+
+    # ------------------------------------------------------------------ lasers
+    def ray_tiles(self, a, ang, length):
+        """Walk the tiles a ray from a crosses: yields (distance where it enters the tile, the tile stops a laser).
+        Off the map counts as a wall. Grid walk (Amanatides-Woo)."""
+        ax, ay = a[0], a[1]
+        c, s = math.cos(ang), math.sin(ang)
+        x, y = int(ax // TILE), int(ay // TILE)
+        sx = 1 if c > 0 else -1
+        sy = 1 if s > 0 else -1
+        inf = float("inf")
+        tdx = TILE / abs(c) if abs(c) > 1e-9 else inf
+        tdy = TILE / abs(s) if abs(s) > 1e-9 else inf
+        nx = ((x + (sx > 0)) * TILE - ax) / c if abs(c) > 1e-9 else inf
+        ny = ((y + (sy > 0)) * TILE - ay) / s if abs(s) > 1e-9 else inf
+        t = 0.0
+        w, h, grid = self.w, self.h, self.grid
+        while t <= length:
+            yield t, not (0 <= x < w and 0 <= y < h) or bool(_BEAM_BLOCK[grid[y * w + x]])
+            if nx < ny:
+                t, nx, x = nx, nx + tdx, x + sx
+            else:
+                t, ny, y = ny, ny + tdy, y + sy
+
+    def beam_reach(self, a, ang, length):
+        """How far a laser from a gets before a wall (0 if a is inside one)."""
+        for t, solid in self.ray_tiles(a, ang, length):
+            if solid:
+                return min(length, t)
+        return length
+
+    def beam_span(self, a, ang, length):
+        """(start, end) distances of the part of a laser from a that is in the open: a laser starting inside a wall
+        (one fired from a room's edge) starts where it comes out, and ends at the next wall."""
+        start = None
+        for t, solid in self.ray_tiles(a, ang, length):
+            if start is None:
+                if not solid:
+                    start = t
+            elif solid:
+                return start, min(length, t)
+        return (start, length) if start is not None else (length, length)
 
     # ------------------------------------------------------------------ sight
     def line_clear(self, a, b, walker=False):

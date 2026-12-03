@@ -89,8 +89,8 @@ def common_snapshot(run, events):
                    KIND_CODE.get(b.kind, 0), r(100 * max(0, b.range) / max(1, b.max_range)), shots.LOOK_CODE.get(b.look, 0)])
     hz = [[r(h.pos.x), r(h.pos.y), r(h.radius), h.kind, ci(h.color), round(h.life, 2), round(h.fuse, 2)]
           for h in run.hazards]
-    bm = [[r(b.origin.x), r(b.origin.y), round(b.angle, 3), r(b.length), r(b.width), round(b.telegraph, 2),
-           ci(b.color)] for b in run.beams]
+    bm = [[r(b.start().x), r(b.start().y), round(b.angle, 3), r(b.end().distance_to(b.start())), r(b.width), round(b.telegraph, 2),
+           ci(b.color)] for b in run.beams if not b.walls or b.a1 - b.a0 >= 1]
     al = [[1 if a.decoy else (2 if isinstance(a, MedStation) else 0), r(a.pos.x), r(a.pos.y), round(a.life, 2), getattr(a, "sprite", ""),
            r(getattr(a, "radius", 0)), round(getattr(a, "max_life", 0), 2)]
           for a in run.allies]
@@ -253,8 +253,7 @@ class ClientWorld(World):
         self.rooms = {}
         self.it_t = {}
         self.got_snapshot = False
-        self.fx.shake_enabled = app.meta.settings.get("screen_shake", True)
-        self.fx.numbers_enabled = app.meta.settings.get("damage_numbers", True)
+        self.fx.apply_settings(app.meta.settings)
 
     # ---------------------------------------------------------------- floor
 

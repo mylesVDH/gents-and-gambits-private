@@ -565,6 +565,7 @@ class World:
             self.sight = None
             surf.blit(self.room_bg(self.room), off)
         vis = self.in_sight
+        self.fx.draw_marks(surf, off, vis)  # lasers' burn marks on the walls (under everything else)
         if f is None and self.floor_def.get("style") == "void" and not self.on_map():  # one-screen ambience
             if getattr(self, "_voidfx", None) is None:
                 from .voidart import VoidFX
@@ -629,8 +630,7 @@ class World:
         for b in self.bullets:
             if vis(b.pos):
                 b.draw(surf, off)
-        for bm in self.beams:
-            bm.draw(surf, off)
+        _ent.draw_beams(surf, off, self.beams)  # (their glows on one shared layer)
         if SHOW_HITBOXES or SHOW_PLAYER_HITBOX:
             self.draw_hitboxes(surf, off, vis)
         if f is not None:

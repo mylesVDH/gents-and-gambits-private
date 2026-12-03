@@ -92,8 +92,7 @@ _card("blink_echo", "blink", "Echo Blink", "After a Blink Strike you can blink o
       (50, 75, 100))
 # Nuke Ride
 _card("ride_boom", "rocketride", "Bigger Payload", "Blast radius +{v}% and damage +{w}%", (20, 35, 50), (15, 30, 45))
-_card("ride_fuel", "rocketride", "Thrusters", "Reaches top speed {v}% sooner and steers {w}% sharper", (25, 45, 65),
-      (20, 40, 60))
+_card("ride_fuel", "rocketride", "Thrusters", "The nuke steers {v}% sharper", (20, 40, 60))
 _card("ride_napalm", "rocketride", "Napalm Trail", "The nuke leaves a trail of fire burning for {v} damage a second",
       (15, 25, 35))
 _card("ride_eject", "rocketride", "Eject!", "After the blast you get {v} barrier", (15, 30, 45))

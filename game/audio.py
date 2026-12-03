@@ -100,6 +100,8 @@ SFX = {
     "stinger": [dict(wave="saw", f0=1400, f1=1900, vol=0.16, d=1.1, vib=0.04, lp=0.4),
                 dict(wave="saw", f0=1480, f1=2010, vol=0.13, d=1.1, vib=0.05, lp=0.4),
                 dict(wave="sine", f0=62, f1=34, vol=0.5, d=1.5), dict(wave="noise", vol=0.22, d=2.5, lp=0.35)],
+    "fire_alarm": [dict(wave="square", f0=960, f1=960, vol=0.11, d=1.4, vib=0.22, lp=0.5),
+                   dict(wave="square", f0=720, f1=720, vol=0.07, d=1.4, vib=0.22, lp=0.4)],
     "infect": [dict(wave="square", f0=90, f1=170, vol=0.18, d=3.0, vib=0.25, lp=0.3),
                dict(wave="noise", vol=0.14, d=5.0, lp=0.2), dict(wave="sine", f0=60, f1=110, vol=0.25, d=3.0)],
     "shoot": [dict(wave="square", f0=1100, f1=420, vol=0.16, d=7), dict(wave="noise", vol=0.12, d=14, lp=0.5)],
@@ -188,7 +190,7 @@ HEAR_FULL, HEAR_MAX = 0.7, 1.7  # positional sounds: full volume within 0.7 scre
 VOID_TRIM = {"void/ICBM_Indicator": 0.5, "void/ICBM_falling_and_exploding": 0.5,
              "void/Voidbound_ICBM_Indicator": 0.3, "void/Voidbound_ICBM_IndicatorFinal": 0.3,
              "void/Voidbound_ICBM_Explosion": 0.3}
-SFX_DUR = {"heart_crack": 0.35, "heart_shatter": 0.7, "power_down": 1.8, "stinger": 1.9, "infect": 0.6, "item": 0.6, "boss": 1.4, "explode": 0.6, "downed": 0.9, "revive": 0.7, "achievement": 0.9,
+SFX_DUR = {"fire_alarm": 1.4, "heart_crack": 0.35, "heart_shatter": 0.7, "power_down": 1.8, "stinger": 1.9, "infect": 0.6, "item": 0.6, "boss": 1.4, "explode": 0.6, "downed": 0.9, "revive": 0.7, "achievement": 0.9,
            "portal": 1.0, "blank": 0.6, "slots": 0.4, "br_organ": 0.9, "br_ding": 0.9, "br_chime": 0.7,
            "br_creak": 0.8, "hurt": 0.3, "kill": 0.25, "door": 0.35, "br_crash": 0.8, "br_trumpet": 0.5,
            "br_bass": 0.6}

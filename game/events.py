@@ -5,6 +5,11 @@ run gets the same ones); the host sends it to co-op clients with the floor map.
                    cone toward the cursor, stopped by walls, and a small glow round each player). No music.
   Braas Infection  (common, goes off partway through the floor) for 15 s Braas keep crawling out round every player
                    and hunt them down.
+  Gold Rush        (common, the whole floor) every enemy carries double gold.
+  Elite Surge      (common, goes off partway through the floor) for 20 s elites keep stepping out round every player.
+  Fire Drill       (common, goes off partway through the floor) for 20 s fires keep breaking out round every player
+                   (a red ring first, then the fire).
+  Surviving a timed one (or finishing a Lights Out floor) pays every player essence and a share of a level.
   Blackout         (rare, goes off partway through the floor) the building goes black, every enemy vanishes, red
                    emergency lights come on... and Shadow Ginkel steps out of the dark, alone. Only his eyes glow.
                    Kill him and the lights (and the enemies) come back.
@@ -23,6 +28,14 @@ EVENTS = {
     "braas": dict(name="BRAAS INFECTION", sub="global event: they are crawling out of the walls", timed=True,
                   desc="Partway through the floor: for 15 s Braas keep crawling out round every player, and they "
                        "hunt you down."),
+    "gold_rush": dict(name="GOLD RUSH", sub="global event: every enemy carries double gold",
+                      desc="The whole floor: every enemy drops twice the gold."),
+    "elite_surge": dict(name="ELITE SURGE", sub="global event: the elites are coming for you", timed=True,
+                        desc="Partway through the floor: for 20 s elites keep stepping out round every player. "
+                             "Survive it for a reward."),
+    "fire_drill": dict(name="FIRE DRILL", sub="global event: this is not a drill", timed=True,
+                       desc="Partway through the floor: for 20 s fires keep breaking out round every player (a red "
+                            "ring shows where, a moment before). Survive it for a reward."),
     "blackout": dict(name="BLACKOUT", sub="something is in the building", timed=True, rare=True,
                      desc="Rare. Partway through the floor the building goes black, every enemy vanishes, red "
                           "lights come on... and Shadow Ginkel finds you. Kill him to bring the lights back."),
@@ -31,6 +44,27 @@ EVENT_CHANCE = 0.3     # per floor, from the second floor on (never on the final
 BLACKOUT_CHANCE = 0.05  # ... or, rarely, the Blackout
 FIRST_FLOOR = 1
 TEST_DELAY = 4.0       # s: a forced timed event (cheats) goes off this soon
+EVENT_ESSENCE = 6      # each player, for surviving a timed event / finishing a Lights Out floor
+EVENT_XP = 0.12        # ... and this share of a level
+
+
+def reward(run, text):
+    """Everyone gets the event's reward (essence + a share of a level)."""
+    for p in run.players:
+        p.essence += EVENT_ESSENCE
+    run.give_level_share(EVENT_XP)
+    run.toast(f"{text}  +{EVENT_ESSENCE} essence", (255, 220, 120))
+    run.sound.play("item")
+
+
+def floor_done(run):
+    """The floor's exit was taken: a whole-floor event that is a hardship pays out."""
+    if getattr(run, "event", None) == "lights_out":
+        reward(run, "You made it through the dark.")
+
+
+def gold_mult(run):
+    return 2.0 if getattr(run, "event", None) == "gold_rush" else 1.0
 
 
 def roll(run, rng):
@@ -73,13 +107,18 @@ def update(run, dt):
         if run.arena is None and not boss_fight(run) and run.level is not None and run.final is None \
                 and not getattr(run, "blackout", None):
             run.event_at = None
-            {"blackout": start_blackout, "braas": start_braas}[ev](run)
+            {"blackout": start_blackout, "braas": start_braas, "elite_surge": start_surge,
+             "fire_drill": start_drill}[ev](run)
         else:
             run.event_at = run.time + 3.0
     if getattr(run, "blackout", None):
         update_blackout(run, dt, run.blackout)
     if getattr(run, "infection", None):
         update_braas(run, dt, run.infection)
+    if getattr(run, "surge", None):
+        update_surge(run, dt, run.surge)
+    if getattr(run, "drill", None):
+        update_drill(run, dt, run.drill)
 
 
 def boss_fight(world):
@@ -143,7 +182,7 @@ def update_braas(run, dt, inf):
         return
     if inf["t"] >= BRAAS_TIME:
         run.infection = None
-        run.toast("The infection stopped spreading. Clean up what is left.", (170, 230, 120))
+        reward(run, "The infection stopped spreading.")
         return
     inf["next"] -= dt
     if inf["next"] > 0:
@@ -162,6 +201,108 @@ def update_braas(run, dt, inf):
         run.fx.burst(e.pos, (120, 200, 80), 10, 160, 0.5, 4)
         alive += 1
     run.sound.play("infect", 0.3)
+
+
+# =============================================================================== Elite Surge
+SURGE_TIME = 20.0      # s they keep coming
+SURGE_EVERY = 2.4      # s between elites, per player
+SURGE_CAP = 5          # alive at once (x players, up to 2x)
+
+
+def start_surge(run):
+    run.surge = dict(t=0.0, next=0.6)
+    d = EVENTS["elite_surge"]
+    run.banner(d["name"], d["sub"])
+    run.sound.play("boss")
+    run.fx.add_shake(5)
+
+
+def surge_pool(run):
+    from . import content as C
+    pool = [e for e in run.floor_def["enemies"] if not C.ENEMIES[e].get("no_elite")]
+    return pool or list(run.floor_def["enemies"])
+
+
+def update_surge(run, dt, su):
+    from .enemies import Enemy
+    from . import content as C
+    su["t"] += dt
+    if boss_fight(run):
+        run.surge = None
+        return
+    if su["t"] >= SURGE_TIME:
+        run.surge = None
+        reward(run, "You weathered the Elite Surge.")
+        return
+    su["next"] -= dt
+    if su["next"] > 0:
+        return
+    su["next"] = SURGE_EVERY
+    players = run.alive_players()
+    alive = sum(1 for e in run.enemies if not e.dead and getattr(e, "surge", False))
+    cap = SURGE_CAP * min(2.0, 1 + 0.5 * (len(players) - 1))
+    pool = surge_pool(run)
+    for p in players:
+        if alive >= cap:
+            break
+        e = Enemy(run, random.choice(pool), braas_spot(run, p), random.choice(list(C.ELITES)))
+        e.woken = True
+        e.surge = True
+        run.enemies.append(e)
+        run.fx.burst(e.pos, C.ELITES[e.elite]["color"], 16, 200, 0.5, 4)
+        alive += 1
+
+
+# =============================================================================== Fire Drill
+DRILL_TIME = 20.0      # s the fires keep breaking out
+DRILL_EVERY = 1.0      # s between fires, per player
+DRILL_WARN = 1.1       # s the red ring shows before it burns
+DRILL_R = 72           # px
+
+
+def start_drill(run):
+    run.drill = dict(t=0.0, next=1.0)
+    d = EVENTS["fire_drill"]
+    run.banner(d["name"], d["sub"])
+    run.sound.play("fire_alarm")
+
+
+def drill_fire(run, pos):
+    from .entities import Hazard
+    if not getattr(run, "drill", None):
+        return
+    h = Hazard(pos, DRILL_R, 14 + 4 * run.floor_idx, 3.5, "enemy", kind="fire")
+    h.by = "Fire Drill"
+    run.hazards.append(h)
+    run.fx.burst(pos, (255, 120, 40), 14, 180, 0.5, 4)
+
+
+def update_drill(run, dt, dr):
+    from .entities import Hazard
+    dr["t"] += dt
+    if boss_fight(run):
+        run.drill = None
+        return
+    if dr["t"] >= DRILL_TIME:
+        run.drill = None
+        reward(run, "Drill over. Everyone made it out.")
+        return
+    if int(dr["t"] / 4) != int((dr["t"] - dt) / 4):  # the alarm keeps ringing
+        run.sound.play("fire_alarm", 0.5)
+    dr["next"] -= dt
+    if dr["next"] > 0:
+        return
+    dr["next"] = DRILL_EVERY
+    for p in run.alive_players():
+        if random.random() < 0.4:  # right where you stand: keep moving
+            c = V(p.pos)
+        else:
+            c = p.pos + vec_from_angle(random.uniform(0, math.tau), random.uniform(90, 280))
+        if run.level is not None and not run.level.spot_free(c, 10):
+            continue
+        warn = Hazard(c, DRILL_R, 0, DRILL_WARN, "player", kind="warn", color=(255, 60, 40))
+        run.hazards.append(warn)
+        run.schedule(DRILL_WARN, lambda c=V(c): drill_fire(run, c))
 
 
 # =============================================================================== Blackout

@@ -1165,7 +1165,7 @@ def house_swing(self, run):
     house = Bullet(V(hpos), V(), self.dmg * 1.5, "enemy", PETAL, 40, 99999, bounce=6 + self.phase, kind="house")
     house.delay = 999.0  # held: the rope moves it, not its own speed
     run.bullets.append(house)
-    rope = Beam(self.pos, 0.0, 70, 3, 0, 99, "enemy", telegraph=99.0, color=(170, 90, 220))
+    rope = Beam(self.pos, 0.0, 70, 3, 0, 99, "enemy", telegraph=99.0, color=(170, 90, 220), walls=False)
     run.beams.append(rope)
     run.fx.ring(hpos, 80, PETAL, 0.5)
     run.sound.play("portal", 0.1, hpos)

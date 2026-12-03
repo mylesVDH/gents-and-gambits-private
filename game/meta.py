@@ -18,6 +18,7 @@ DEFAULT_SETTINGS = dict(
     mute_all_voice=False,
     screen_shake=True,
     damage_numbers=True,
+    glow_effects=True,       # particle halos, light flashes and smoke (off: lighter on slow PCs)
     lang="en",              # en | zh
     auto_update=True,       # the exe checks GitHub on launch and installs a newer release by itself
     fullscreen=False,

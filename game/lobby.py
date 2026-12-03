@@ -2111,9 +2111,11 @@ class SettingsScene(MenuScene):
             T.caps(surf, "GAME", (r.x + 32, r.y + 26), T.MUTED, 14)
             self.ui.toggle(surf, pygame.Rect(x, r.y + 64, w, 40), st["screen_shake"],
                            lambda v: self.set("screen_shake", v), "Screen shake")
-            self.ui.toggle(surf, pygame.Rect(x, r.y + 112, w, 40), st["damage_numbers"],
-                           lambda v: self.set("damage_numbers", v), "Damage numbers")
             half = (w - 24) // 2
+            self.ui.toggle(surf, pygame.Rect(x, r.y + 112, half, 40), st["damage_numbers"],
+                           lambda v: self.set("damage_numbers", v), "Damage numbers")
+            self.ui.toggle(surf, pygame.Rect(x + w - half, r.y + 112, half, 40), st.get("glow_effects", True),
+                           lambda v: self.set("glow_effects", v), "Glow effects")
             self.ui.toggle(surf, pygame.Rect(x, r.y + 160, half, 40), st["fullscreen"],
                            lambda v: self.set("fullscreen", v), "Fullscreen")
             self.ui.toggle(surf, pygame.Rect(x + w - half, r.y + 160, half, 40), st.get("custom_cursor", True),

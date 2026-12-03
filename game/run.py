@@ -226,7 +226,7 @@ class Run(World):
         test = self.forced_boss
         self.level = generate_level(self.floor_idx, self.floor_def, self.loop, len(self.players), rng, test_boss=test)
         from . import events as EV
-        self.blackout = self.infection = None  # (a running Blackout / Braas Infection ends with its floor)
+        self.blackout = self.infection = self.surge = self.drill = None  # (a running Blackout / Braas Infection ends with its floor)
         self.event = EV.roll(self, rng)  # the floor's global event (None most floors)
         self.rooms = {}
         self.room = Level(self)
@@ -340,6 +340,8 @@ class Run(World):
             else:
                 self.over = "victory"
             return
+        from . import events as EV
+        EV.floor_done(self)  # (a Lights Out floor pays out)
         self.floor_idx += 1
         for p in self.players:
             p.essence += 5
@@ -1165,7 +1167,19 @@ class Run(World):
     def make_pickup(self, pos, kind, value=1):
         return Pickup(pos, kind, value)
 
+    PICKUP_FX = {"coin": (255, 215, 90), "heart": (255, 80, 100), "orb": (120, 255, 150), "key": (255, 230, 140),
+                 "blank": (200, 220, 255), "ammo": (255, 200, 120), "essence": (200, 140, 255),
+                 "xp": (120, 230, 255)}
+
     def collect(self, pk, p):
+        got = self._collect(pk, p)
+        col = self.PICKUP_FX.get(pk.kind)
+        if got and col is not None:  # a little sparkle where it was picked up (a coin: just a glint)
+            coin = pk.kind == "coin"
+            self.fx.burst(pk.pos, col, 3 if coin else 8, 90 if coin else 150, 0.3, 2 if coin else 3)
+        return got
+
+    def _collect(self, pk, p):
         k = pk.kind
         if k == "xp":  # shared like gold: everyone gets this share of a level
             self.give_level_share(pk.value)
@@ -1276,7 +1290,10 @@ class Run(World):
                 p.level += 1
                 p.level_bank += 1
                 self.fx.text(p.pos - V(0, 95), "LEVEL UP!", (120, 230, 255), 30, 1.2)
+                self.fx.flash(p.pos, 150, (120, 230, 255), 0.35)
                 self.fx.ring(p.pos, 90, (120, 230, 255), 0.5)
+                self.fx.ring(p.pos, 150, (200, 245, 255), 0.7)
+                self.fx.burst(p.pos, (150, 235, 255), 22, 300, 0.7, 4)
                 self.sound.play("item", pos=p.pos)
                 self.on_chest_open(p.pos, p)  # the Firework Pack celebrates (chests are rare now)
 
@@ -1527,8 +1544,11 @@ class Run(World):
                 radius *= 1.4
             if src.has_syn("wildfire"):
                 burn = max(burn, 10)
+        self.fx.flash(pos, radius * 1.3, color, 0.2)
         self.fx.ring(pos, radius, color, 0.35)
         self.fx.burst(pos, color, 18, radius * 3, 0.4, 5)
+        self.fx.burst(pos, (255, 230, 170), 8, radius * 4.5, 0.3, 3)  # white-hot sparks
+        self.fx.smoke(pos, 3 + int(radius // 40), radius * 0.38, (64, 58, 60), 1.0, radius * 0.45)
         self.fx.add_shake(min(10, radius / 20), player=side == "player")
         self.sound.play("explode", 0.06, pos)
         if side == "player":
@@ -1744,12 +1764,18 @@ class Run(World):
         self.quest_event("kill", elite=bool(e.elite))
         if not e.boss:
             self.give_xp(self.kill_xp(e))
+        self.fx.flash(e.pos, 60 + e.radius * 1.4, (255, 120, 120), 0.16)
         self.fx.burst(e.pos, (255, 255, 255), 10, 200)
         self.fx.burst(e.pos, (230, 60, 80), 14, 260, 0.6, 5)
+        self.fx.ring(e.pos, 34 + e.radius, (255, 140, 150), 0.25)
+        self.fx.smoke(e.pos, 3, 18 + e.radius * 0.4, (60, 52, 58), 0.8, e.radius * 0.6)
         self.sound.play("kill", 0.04, e.pos)
         if e.boss:
             self.fx.add_shake(16)
+            self.fx.flash(e.pos, 340, GOLD, 0.5)
+            self.fx.ring(e.pos, 420, GOLD, 0.7)
             self.fx.burst(e.pos, GOLD, 60, 500, 1.0, 6)
+            self.fx.smoke(e.pos, 12, 50, (70, 60, 50), 1.8, 120)
             self.clear_enemy_bullets(e.pos, 3000)
             self.beams = []
             alive = [b for b in self.enemies if b.boss and not b.dead]
@@ -1768,7 +1794,8 @@ class Run(World):
                 self.room.pickups.append(self.make_pickup(e.pos, "coin", 5))
         luck = killer.stats["luck"]
         if not silent_drops and not e.boss:
-            gold_v = e.gold * (1 + 0.5 * self.floor_idx)
+            from . import events as EV
+            gold_v = e.gold * (1 + 0.5 * self.floor_idx) * EV.gold_mult(self)  # (Gold Rush: double)
             ncoins = 1 if random.random() < 0.65 else 0
             if e.elite:
                 ncoins = 4

@@ -510,7 +510,7 @@ def vbg_burst(self, run):
             ang = base + i * math.pi / lines
             run.beams.append(Beam(b.pos - vec_from_angle(ang, 240), ang, 480, 26, dmg(run, "vbg_beam"), 0.25,
                                   "enemy",
-                                  telegraph=0.5, color=VBG_PURPLE))
+                                  telegraph=0.5, color=VBG_PURPLE, pivot=240))  # (cut both ways from the Guardian)
         run.sound.play("void/Patch5_VoidboundGuardian_Projectile_Impact", 0.08, b.pos)
         run.timers.append([0.5, lambda p=V(b.pos): run.sound.play("void/VoidboundGuardian_Beam1", 0.08, p)])
     self.shots = keep
@@ -747,13 +747,13 @@ class Scrapmaw(_Interactable):
             start = mid - u * 1100
             run.beams.append(Beam(start, ang, 2200, 42, dmg(run, "scrap_laser"), SCRAP_LASER_ON, "enemy",
                                   telegraph=SCRAP_LASER_WARN,
-                                  color=SCRAP_ORANGE))
+                                  color=SCRAP_ORANGE, pivot=1100))  # (cut both ways from the line's middle)
         if extreme(run) and p is not None:  # aimed where you stand, pointing where you look
             look = getattr(p, "aim", 0.0)
             ang2 = look if isinstance(look, (int, float)) else 0.0
             run.beams.append(Beam(p.pos - vec_from_angle(ang2, 1100), ang2, 2200, 42, dmg(run, "scrap_laser"),
                                   SCRAP_LASER_ON,
-                                  "enemy", telegraph=SCRAP_LASER_WARN + 0.5, color=(255, 60, 30)))
+                                  "enemy", telegraph=SCRAP_LASER_WARN + 0.5, color=(255, 60, 30), pivot=1100))
         run.sound.play("void/ScrapmawLazerCharging", 0.2)
         run.timers.append([SCRAP_LASER_WARN, lambda: run.sound.play("void/ScrapmawLazerFire", 0.2)])
 
