@@ -943,6 +943,9 @@ class Boss(Enemy):
         self.final = bd.get("final", False)
         self.weak_trigger = (bd.get("weak") or {}).get("trigger")
         self.since_weak = 0  # attacks picked since the trigger attack last came
+        if bd.get("rage"):  # its own pace per phase (the Blackout's stalker: relentless)
+            self.RAGE = dict(bd["rage"])
+            self.rage = self.RAGE[1]
 
     def contact_enabled(self):
         return self.contact and self.alpha > 120 and self.state != "air" and self.weak_t <= 0
@@ -983,10 +986,12 @@ class Boss(Enemy):
                 atk = self.pick_attack(run)
                 self.tell_atk, self.tell_t = atk, 0.45
                 self.state = "windup"
-                from .boss_moves import attack_name
-                run.fx.text(self.pos - V(0, self.height * 0.75), attack_name(atk), (255, 210, 120), 30, 1.1)
-                run.fx.ring(self.pos, self.radius * 1.6, (255, 210, 120), 0.35)
+                if not self.bd.get("silent"):  # (a stalker gives nothing away)
+                    from .boss_moves import attack_name
+                    run.fx.text(self.pos - V(0, self.height * 0.75), attack_name(atk), (255, 210, 120), 30, 1.1)
+                    run.fx.ring(self.pos, self.radius * 1.6, (255, 210, 120), 0.35)
         else:
+            self.move_while_attacking(dt, run)
             self.gen_wait -= dt * self.rage
             while self.gen is not None and self.gen_wait <= 0:
                 try:
@@ -1014,7 +1019,24 @@ class Boss(Enemy):
         self.last_atk = atk
         return atk
 
+    ATTACK_MOVE = 0.55  # during an attack that doesn't move him, a boss keeps up his own approach at this speed
+
+    def move_while_attacking(self, dt, run):
+        """Bosses used to stand still for every attack: during one that doesn't move him (and outside a wind-up / dash),
+        he keeps moving his own way, slower. Not the Dealer: his way of moving is teleporting."""
+        from .boss_moves import MOVES, STATIC
+        mv = self.bd.get("move", "wander")
+        if getattr(self, "cur_atk", None) not in STATIC or self.state != "idle" or mv == "blink":
+            return
+        sp = self.speed
+        self.speed = sp * self.ATTACK_MOVE
+        try:
+            MOVES.get(mv, MOVES["wander"])(self, dt, run)
+        finally:
+            self.speed = sp
+
     def start_attack(self, atk, run):
+        self.cur_atk = atk
         self.gen = getattr(self, "atk_" + atk)(run)
         self.gen_wait = 0.0
         # phase 3: now and then a second, stationary attack runs alongside (never in an attack test)

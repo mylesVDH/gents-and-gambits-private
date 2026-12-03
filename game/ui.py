@@ -245,6 +245,8 @@ def draw_offscreen(surf, w):
             continue
         if getattr(e, "mode", "alert") != "alert":  # patrolling / walking home / asleep: no arrow, only what's after you
             continue
+        if "Shadow Ginkel" in str(getattr(e, "sprite", "")):  # the Blackout's stalker: no arrow either
+            continue
         sx, sy = (e.pos.x + off[0]) * zf, (e.pos.y + off[1] - getattr(e, "height", 60) * 0.35) * zf
         if seen.collidepoint(sx, sy):
             continue
@@ -292,7 +294,8 @@ def draw_hud(surf, run):
     # top band
     pygame.draw.rect(surf, T.BG_DEEP, (0, 0, W, BAND_H))
     pygame.draw.line(surf, T.LINE, (0, BAND_H - 1), (W, BAND_H - 1))
-    bosses = [e for e in run.enemies if e.boss and not e.dead and e.spawn_t <= 0]
+    bosses = [e for e in run.enemies if e.boss and not e.dead and e.spawn_t <= 0
+              and "Shadow Ginkel" not in str(getattr(e, "sprite", ""))]  # (the Blackout's stalker has no bar)
     pylon = next((it for it in getattr(run.room, "interactables", []) if getattr(it, "surv", 0)
                   and not getattr(it, "done", 0)), None)
     if pylon is not None:

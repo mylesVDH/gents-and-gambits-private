@@ -130,9 +130,58 @@ def mv_prowl(b, dt, run):
         b.steer(V(-n.y, n.x) * side * b.speed * 2.2, dt, 8)
 
 
+def mv_bask(b, dt, run):
+    """Thierry Blossom: a lazy drift to a sunny spot near you, a moment lying there, then on to the next spot."""
+    if not hasattr(b, "bask_to") or b.t > b.bask_until:
+        tp = b.tpos()
+        off = vec_from_angle(random.uniform(0, TAU), random.uniform(240, 360))
+        b.bask_to = V(min(max(tp.x + off.x, ROOM.left + 110), ROOM.right - 110),
+                      min(max(tp.y + off.y, ROOM.top + 110), ROOM.bottom - 110))
+        b.bask_until = b.t + 2.6
+    d = b.bask_to - b.pos
+    if d.length() > 24 and b.t < b.bask_until - 0.8:
+        b.steer(d.normalize() * b.speed, dt, 3)
+    else:
+        b.steer(V(), dt, 4)
+
+
+def mv_waddle(b, dt, run):
+    """Kebab Glup: waddles at you in a zigzag, food in both hands, and backs off when he is right on top of you."""
+    d = b.tpos() - b.pos
+    dist = max(1.0, d.length())
+    n = d / dist
+    side = V(-n.y, n.x) * math.sin(b.t * 3.2) * 0.9
+    b.steer((n * (1 if dist > 220 else -0.6) + side) * b.speed, dt, 4)
+
+
+def mv_creep(b, dt, run):
+    """Shadow Ginkel stalks. While a flashlight is on him he barely moves; the moment nobody looks his way he
+    rushes in. Get away from him and he is suddenly behind you again. The first time he gets close: a scream."""
+    from .events import LIGHT_LEN, LIGHT_HALF
+    d = b.tpos() - b.pos
+    dist = max(1.0, d.length())
+    seen = False
+    for q in run.alive_players():
+        to = b.pos - q.pos
+        if to.length() < LIGHT_LEN:
+            diff = (math.atan2(to.y, to.x) - getattr(q, "aim", 0.0) + math.pi) % TAU - math.pi
+            seen = seen or abs(diff) < LIGHT_HALF + 0.1
+    b.blink_cd = getattr(b, "blink_cd", 3.0) - dt
+    if dist > 900 and b.blink_cd <= 0:  # lost him? no
+        tgt = min(run.alive_players() or run.players, key=lambda q: q.pos.distance_to(b.pos))
+        b.pos = V(run.free_spot(tgt.pos - vec_from_angle(getattr(tgt, "aim", 0.0), 400), 60))
+        b.vel = V()
+        b.blink_cd = 5.0
+        return
+    b.steer(d / dist * b.speed * (0.22 if seen else 2.4), dt, 8 if seen else 5)
+    if dist < 260 and not getattr(b, "screamed", False):
+        b.screamed = True
+        run.sound.play("stinger", 0, b.pos)
+
+
 MOVES = dict(wander=mv_wander, chase=mv_chase, kite=mv_kite, orbit=mv_orbit, hover=mv_hover, hop=mv_hop,
              drift=mv_drift, blink=mv_blink, stalk=mv_stalk, sweep=mv_sweep,
-             prowl=mv_prowl)
+             prowl=mv_prowl, bask=mv_bask, waddle=mv_waddle, creep=mv_creep)
 
 
 # ======================================================================= helpers
@@ -985,17 +1034,367 @@ def scratch(self, run):
     yield 0.4
 
 
+# ======================================================================= THIERRY BLOSSOM - in full bloom
+PETAL = (255, 170, 215)
+PETAL2 = (235, 120, 185)
+LEAF = (170, 90, 220)  # (the vines: purple)
+SUN = (255, 150, 230)  # (the sun rays: hot pink)
+
+
+def petal_storm(self, run):
+    """Blossom petals swirl off him in curving spirals, turning both ways at once."""
+    self.vel = V()
+    t, base = 0.0, random.uniform(0, TAU)
+    arms = self.v(5)
+    while t < 3.2:
+        for k in range(arms):
+            a = base + t * 1.1 + TAU * k / arms
+            self.shoot(a, 170, size=8, color=PETAL).spin = 0.35
+            self.shoot(-a + TAU / (2 * arms), 150, size=7, color=PETAL2).spin = -0.35
+        t += 0.2
+        yield 0.2
+    yield 0.4
+
+
+def pollen(self, run):
+    """Seed pods lobbed at you: each pops into a ring of seeds and leaves a cloud of pollen hanging there."""
+    for i in range(self.n(4)):
+        p = random.choice(targets(run))
+        self.lob_at(p.pos + p.vel * 0.5, 0.8, 13, split=self.n(8), color=(200, 120, 235),
+                    haz=(60, self.dmg * 0.35, 3.5, "poison", (215, 140, 240)))
+        run.sound.play("shoot_heavy", 0.1, self.pos)
+        yield 0.4
+    yield 0.4
+
+
+def thorn_vines(self, run):
+    """Thorny vines shoot out at you in a fan (each shows where first), then shed their thorns sideways."""
+    self.vel = V()
+    for w in range(self.n(2)):
+        base = self.aim(0.2, 900)
+        vines = 5
+        angs = [base + (i - (vines - 1) / 2) * 0.34 for i in range(vines)]
+        for a in angs:
+            beam(run, self.pos, a, 900, 16, self.dmg, 0.35, 0.7, LEAF)
+        run.sound.play("enemy_shot", pos=self.pos)
+        yield 1.05
+        for a in angs:
+            for d in range(170, 900, 160):
+                pos = self.pos + vec_from_angle(a, d)
+                for side in (-1, 1):
+                    self.shoot_from(pos, a + side * math.pi / 2, 110, size=6, color=LEAF, dmg=self.dmg * 0.7)
+        yield 0.5
+    yield 0.4
+
+
+def bloom(self, run):
+    """Blossom buds sprout round you; each one bursts open into a ring of petals."""
+    buds = []
+    for p in targets(run):
+        k = self.n(5)
+        for i in range(k):
+            buds.append(p.pos + vec_from_angle(TAU * i / k + random.uniform(-0.3, 0.3), random.uniform(70, 230)))
+        buds.append(V(p.pos))
+    for b in buds:
+        run.hazards.append(Hazard(b, 46, 0, 0, "enemy", "bomb", PETAL, fuse=1.1, burst=self.dmg))
+    yield 1.15
+    for b in buds:
+        off = random.uniform(0, TAU)
+        for i in range(6):
+            self.shoot_from(V(b), off + TAU * i / 6, 170, size=7, color=PETAL2, dmg=self.dmg * 0.7)
+    run.sound.play("explode", 0.1, self.pos)
+    yield 0.8
+
+
+def lounger_slide(self, run):
+    """He rides his sun lounger at you like a sled, wall to wall, shedding petals as he goes."""
+    for k in range(self.n_moves(2) + 1):
+        self.vel = V()
+        self.state = "windup"
+        for _ in range(6):
+            self.lock_ang = self.aim(0.25, 850)
+            yield 0.06
+        yield from lock_on(self, 0.4 if k == 0 else 0.3)  # the lane flashes and stops following you
+        self.state = "charge"
+        t, drop = 0.0, 0.0
+        while t < 1.3:
+            self.vel = vec_from_angle(self.lock_ang, 850)
+            if t > 0.08 and near_wall(self):
+                break
+            drop += 0.02
+            if drop >= 0.12:
+                drop = 0.0
+                self.shoot(self.lock_ang + math.pi + random.uniform(-0.6, 0.6), 90, size=7, color=PETAL)
+            t += 0.02
+            yield 0.02
+        self.vel = V()
+        self.state = "windup"
+        run.fx.add_shake(6)
+        self.fan(self.n(5), 70, 240, color=PETAL2)
+        yield 0.25
+    self.state = "idle"
+    yield 0.4
+
+
+def sunbathe(self, run):
+    """He lies back to sunbathe: rays of sun sweep slowly round him... and then he dozes off."""
+    self.vel = V()
+    rays = self.v(3)
+    rot = random.choice([-1, 1]) * 0.55
+    base = self.aim()
+    for i in range(rays):
+        beam(run, self.pos, base + TAU * i / rays + math.pi / rays, 1100, 24, self.dmg, 3.0, 0.9, SUN, rot=rot,
+             follow=self)
+    yield 1.6
+    self.ring(self.n(12), 150, random.uniform(0, 1), color=SUN)
+    yield 2.2
+    self.go_weak_own(run)  # asleep in the sun
+
+
+def house_swing(self, run):
+    """HOUSE CALL: a house appears on the end of a rope. He whirls it round him, faster and faster (a point mass on a
+    springy rope: it swings out smoothly and stretches as it speeds up), then lets go when it is heading for you; it
+    flies off, bounces round the room and finally breaks into planks."""
+    from .entities import Bullet, Beam
+    self.vel = V()
+    self.state = "idle"  # (no windup: its aim line would point nowhere useful)
+    L, K, DAMP = 200.0, 140.0, 5.0  # rope length, stiffness (1/s^2), damping along the rope (1/s)
+    spin = random.choice([-1, 1])
+    hpos = self.pos + vec_from_angle(self.aim() + math.pi, 70)  # appears close, swings out to the rope's length
+    hv = V()
+    house = Bullet(V(hpos), V(), self.dmg * 1.5, "enemy", PETAL, 40, 99999, bounce=6 + self.phase, kind="house")
+    house.delay = 999.0  # held: the rope moves it, not its own speed
+    run.bullets.append(house)
+    rope = Beam(self.pos, 0.0, 70, 3, 0, 99, "enemy", telegraph=99.0, color=(170, 90, 220))
+    run.beams.append(rope)
+    run.fx.ring(hpos, 80, PETAL, 0.5)
+    run.sound.play("portal", 0.1, hpos)
+    t, T_MIN, T_MAX, dt = 0.0, 1.6, 2.8, 0.02
+    while house.alive:
+        for _ in range(4):  # 4 substeps a frame keep the springy rope steady
+            h = dt / 4
+            rel = hpos - self.pos
+            d = max(1.0, rel.length())
+            n = rel / d
+            tang = V(-n.y, n.x) * spin
+            push = 700 + 1500 * min(1.0, t / T_MIN)  # he spins it up
+            hv += tang * push * h
+            hv -= n * (K * (d - L)) * h  # the rope pulls it back to its length (only a little give)
+            hv -= n * (hv.dot(n) * DAMP) * h
+            hv *= 1 - 0.35 * h  # air drag: the speed levels off
+            hpos += hv * h
+            pad = house.size
+            hpos.x = min(max(hpos.x, ROOM.left + pad), ROOM.right - pad)
+            hpos.y = min(max(hpos.y, ROOM.top + pad), ROOM.bottom - pad)
+        house.pos = V(hpos)
+        rel = hpos - self.pos
+        rope.origin, rope.angle, rope.length = V(self.pos), math.atan2(rel.y, rel.x), rel.length()
+        t += dt
+        if t >= T_MIN:
+            tgt = run.target_pos(hpos)
+            to = tgt - hpos
+            aimed = hv.length_squared() > 1 and to.length_squared() > 1 \
+                and hv.normalize().dot(to.normalize()) > 0.98  # heading for you (within ~11 degrees)
+            if aimed or t >= T_MAX:
+                break
+        yield dt
+    rope.alive = False
+    if not house.alive:  # cleared while it was still on the rope (a blank)
+        self.state = "idle"
+        return
+    sp = max(600.0, min(780.0, hv.length())) * run.enemy_bullet_speed()
+    house.vel = hv.normalize() * sp
+    house.delay = 0.0
+    house.range = house.max_range = 99999
+    run.sound.play("shoot_heavy", 0.1, hpos)
+    run.fx.add_shake(5)
+    self.state = "idle"
+    t = 0.0
+    last = V(house.pos)
+    while house.alive and t < 7.0:  # it bounces round the room; on its last wall it breaks
+        last = V(house.pos)
+        t += 0.05
+        yield 0.05
+    house.alive = False
+    for i in range(self.n(12)):
+        self.shoot_from(last, TAU * i / self.n(12) + random.uniform(0, 0.2), 210, size=8, color=PETAL2,
+                        dmg=self.dmg * 0.7)
+    run.fx.ring(last, 110, PETAL, 0.4)
+    run.sound.play("explode", 0.1, last)
+    yield 0.5
+
+
+# ======================================================================= KEBAB GLUP - the party animal
+DONER = (176, 82, 24)
+DONER2 = (214, 120, 50)
+TORTILLA = (240, 214, 160)
+SALSA = (225, 45, 40)
+CONFETTI = [(255, 90, 120), (255, 210, 70), (90, 200, 255), (140, 255, 140), (200, 120, 255)]
+
+
+def doner_spin(self, run):
+    """He spins the doner on its skewer: shavings fly off in a turning spiral, and a last wide ring."""
+    self.vel = V()
+    t, base = 0.0, random.uniform(0, TAU)
+    arms = self.v(3)
+    spin = random.choice([-1, 1]) * 2.4
+    while t < 3.0:
+        for k in range(arms):
+            self.shoot(base + t * spin + TAU * k / arms, 230, size=7, color=DONER)
+        t += 0.1
+        yield 0.1
+    self.ring(self.n(16), 180, random.uniform(0, 1), color=DONER2)
+    run.sound.play("enemy_shot", pos=self.pos)
+    yield 0.5
+
+
+def burrito_bomb(self, run):
+    """Burritos lobbed at you: each bursts into a ring of salsa and leaves a puddle of burning hot sauce."""
+    for i in range(self.n(3)):
+        p = random.choice(targets(run))
+        self.lob_at(p.pos + p.vel * 0.5, 0.9, 16, split=self.n(10), color=TORTILLA,
+                    haz=(70, self.dmg * 0.4, 3.5, "fire", SALSA))
+        run.sound.play("shoot_heavy", 0.1, self.pos)
+        yield 0.5
+    yield 0.4
+
+
+def party_popper(self, run):
+    """Party poppers: cones of confetti at you, every colour, all at different speeds."""
+    for w in range(self.n(3)):
+        a = self.aim(0.2, 260)
+        for i in range(self.v(9)):
+            self.shoot(a + random.uniform(-0.45, 0.45), random.uniform(170, 330), size=6,
+                       color=random.choice(CONFETTI))
+        run.sound.play("enemy_shot", pos=self.pos)
+        yield 0.55
+    yield 0.3
+
+
+def skewer_throw(self, run):
+    """He throws the whole doner skewer like a javelin (its line shows first); where it lands the meat bursts."""
+    for k in range(self.n(2)):
+        self.vel = V()
+        a = self.aim(0.3, 700)
+        beam(run, self.pos, a, 1400, 8, 0, 0.0, 0.6, (240, 200, 120))  # only the line (life 0: gone before it can touch anyone)
+        yield 0.6
+        b = self.shoot(a, 700, size=14, color=DONER, dmg=self.dmg * 1.5)
+        b.split = self.n(10)
+        run.sound.play("shoot_heavy", 0.1, self.pos)
+        yield 0.6
+    yield 0.3
+
+
+def big_bite(self, run):
+    """BIG BITE: he lunges at you mouth first (the lane flashes first), crumbs flying at every landing... and then
+    all that food catches up with him."""
+    for k in range(self.n_moves(2) + 1):
+        self.vel = V()
+        self.state = "windup"
+        for _ in range(5):
+            self.lock_ang = self.aim(0.25, 900)
+            yield 0.06
+        yield from lock_on(self, 0.4 if k == 0 else 0.3)
+        self.state = "charge"
+        t = 0.0
+        while t < 0.55:
+            self.vel = vec_from_angle(self.lock_ang, 900)
+            if t > 0.08 and near_wall(self):
+                break
+            t += 0.02
+            yield 0.02
+        self.vel = V()
+        self.state = "windup"
+        run.fx.add_shake(6)
+        self.ring(self.n(10), 200, random.uniform(0, 1), color=TORTILLA)
+        yield 0.25
+    self.state = "idle"
+    yield 0.3
+    self.go_weak_own(run)  # food coma
+
+
+# ======================================================================= SHADOW GINKEL - the Blackout's
+BLOOD = (215, 25, 45)
+EYE = (255, 196, 60)
+
+
+def _eye_level(self):
+    return self.pos + V(0, self.radius * 0.6 - self.height * 0.85)
+
+
+def shadow_step(self, run):
+    """He melts into the dark and steps out right behind you (a red ring shows where), lashing out in a ring."""
+    for k in range(self.n(2)):
+        self.vel = V()
+        self.contact = False
+        for i in range(10):
+            self.alpha = int(255 * (1 - (i + 1) / 10))
+            yield 0.03
+        p = random.choice(targets(run))
+        spot = run.free_spot(p.pos - vec_from_angle(getattr(p, "aim", 0.0), 170), 50)
+        run.fx.ring(spot, 80, BLOOD, 0.55)
+        yield 0.55
+        self.pos = V(spot)
+        for i in range(6):
+            self.alpha = int(255 * (i + 1) / 6)
+            yield 0.03
+        self.contact = True
+        self.ring(self.v(14), 270, random.uniform(0, 1), color=BLOOD)
+        run.sound.play("shoot_heavy", 0.1, self.pos)
+        yield 0.6
+    self.alpha = 255
+    yield 0.3
+
+
+def creeping_dark(self, run):
+    """Slow red orbs in turning spirals, one wave turning each way."""
+    self.vel = V()
+    base = random.uniform(0, TAU)
+    arms = self.v(8)
+    for w in range(self.n(4)):
+        for k in range(arms):
+            b = self.shoot(base + TAU * k / arms + w * 0.2, 150, size=10, color=BLOOD)
+            b.spin = 0.55 * (1 if w % 2 else -1)
+        run.sound.play("enemy_shot", pos=self.pos)
+        yield 0.45
+    yield 0.4
+
+
+def grasp(self, run):
+    """Hands out of the floor: thrown under each player (where they are going), they burst in a ring."""
+    for i in range(self.n(3)):
+        for p in targets(run):
+            self.lob_at(p.pos + p.vel * 0.4, 0.8, 12, split=self.n(8), color=BLOOD)
+        run.sound.play("enemy_shot", pos=self.pos)
+        yield 0.6
+    yield 0.4
+
+
+def eye_beams(self, run):
+    """STARE: two beams from his eyes, either side of you, sweep together onto you."""
+    self.vel = V()
+    self.state = "windup"
+    a = self.aim(0.0, 1)
+    for side in (-1, 1):
+        beam(run, _eye_level(self), a + side * 0.6, 1300, 16, self.dmg * 1.2, 1.7, 0.8, EYE, rot=-side * 0.34)
+    run.sound.play("boss", pos=self.pos)
+    yield 2.6
+    self.state = "idle"
+
+
 def attack_name(atk):
     """The name card shown above a boss as an attack starts, e.g. DESK TOSS."""
     return NAMES.get(atk, atk.replace("_", " ").upper()) + "."
 
 
 NAMES = {"midas_touch": "MIDAS TOUCH", "hit_or_stand": "HIT OR STAND", "david_wall": "THE DAVID WALL",
-         "nya_pounce": "NYA POUNCE", "laser_dot": "THE RED DOT", "glacier_wall": "GLACIER WALL"}
+         "nya_pounce": "NYA POUNCE", "laser_dot": "THE RED DOT", "glacier_wall": "GLACIER WALL",
+         "house_swing": "HOUSE CALL", "skewer_throw": "SKEWER", "eye_beams": "STARE"}
 # attacks that don't move the boss: in phase 3 one of these can run alongside another attack
 MOVING = {"bulldoze", "rampage", "stomp_chain", "shell_kick", "pipe_warp", "ground_pound", "swap_dash", "midas_touch",
           "roar", "clone_army", "hire", "quake", "spiral_arms", "summon_students", "tie_whip", "nya_pounce", "zoomies",
-          "laser_dot", "glacier_wall"}  # (glacier_wall stands still, but never runs alongside another attack)
+          "laser_dot", "glacier_wall", "lounger_slide", "house_swing",
+          "big_bite", "shadow_step"}  # (glacier_wall stands still, but never runs alongside another attack)
 
 
 ATTACKS = dict(bulldoze=bulldoze, quake=quake, desk_toss=desk_toss, roar=roar, rampage=rampage, stomp_chain=stomp_chain,
@@ -1009,6 +1408,11 @@ ATTACKS = dict(bulldoze=bulldoze, quake=quake, desk_toss=desk_toss, roar=roar, r
                gold_bars=gold_bars, midas_touch=midas_touch, jackpot=jackpot, hit_or_stand=hit_or_stand,
                roulette=roulette, bust=bust, tea_service=tea_service, feather_duster=feather_duster,
                mop_sweep=mop_sweep, nya_pounce=nya_pounce, serving_trays=serving_trays, yarn_ball=yarn_ball,
-               zoomies=zoomies, hairball=hairball, laser_dot=laser_dot, scratch=scratch)
+               zoomies=zoomies, hairball=hairball, laser_dot=laser_dot, scratch=scratch,
+               petal_storm=petal_storm, pollen=pollen, thorn_vines=thorn_vines, bloom=bloom,
+               lounger_slide=lounger_slide, sunbathe=sunbathe, house_swing=house_swing,
+               doner_spin=doner_spin, burrito_bomb=burrito_bomb, party_popper=party_popper,
+               skewer_throw=skewer_throw, big_bite=big_bite,
+               shadow_step=shadow_step, creeping_dark=creeping_dark, grasp=grasp, eye_beams=eye_beams)
 
 STATIC = {k for k in ATTACKS if k not in MOVING}

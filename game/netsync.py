@@ -13,7 +13,7 @@ from . import celestial as _celestial  # noqa: F401  (registers the Pylon intera
 from . import content as C
 from . import shots
 
-KIND_CODE = {None: 0, "coin": 1, "card": 2, "rain": 3, "note": 4, "petal": 5, "shard": 6, "heal": 7}
+KIND_CODE = {None: 0, "coin": 1, "card": 2, "rain": 3, "note": 4, "petal": 5, "shard": 6, "heal": 7, "house": 8}
 CODE_KIND = {v: k for k, v in KIND_CODE.items()}
 
 
@@ -30,7 +30,12 @@ def floor_msg(run):
     """The floor's map, sent once a floor: the tiles (run-length text) and the zones. Plain JSON."""
     lv = run.level
     return {"t": "floor", "fl": run.floor_idx, "lp": run.loop, "tw": lv.w, "th": lv.h, "grid": lv.encode(),
-            "zones": lv.zone_rows(), "keys": getattr(run, "boss_keys", 0)}
+            "zones": lv.zone_rows(), "keys": getattr(run, "boss_keys", 0), "gev": getattr(run, "event", None)}
+
+
+def _blackout(run):
+    from .events import snap
+    return snap(run)
 
 
 SNAP_RANGE = 1900  # a client gets what is within ~1.5 screens of its player (and every player)
@@ -58,7 +63,8 @@ def common_snapshot(run, events):
     pl = []
     for p in run.players:
         flags = ((p.inv > 0) * 1 | (p.dash_t > 0) * 2 | (p.facing < 0) * 4 | (p.flash > 0) * 8 | p.downed * 16 |
-                 (p.sick_t > 0) * 32 | (p.bubble_t > 0) * 64 | bool(p.boon_choice) * 128 | p.dead * 256)
+                 (p.sick_t > 0) * 32 | (p.bubble_t > 0) * 64 | bool(p.boon_choice) * 128 | p.dead * 256 |
+                 (p.ride_t > 0) * 512)
         pl.append([p.pid, p.name, p.char["id"], r(p.pos.x), r(p.pos.y), r(p.vel.x), r(p.vel.y), round(p.hp, 1),
                    p.max_hp, flags, r(p.aim * 100), p.weapon.id, r(p.walk_t * 100), r(p.revive_t * 100),
                    r(p.dash_dir.x * 100), r(p.dash_dir.y * 100), r(p.inv * 100), [0, 0]])
@@ -102,7 +108,7 @@ def common_snapshot(run, events):
             "rm": [run.room.gx, run.room.gy], "zs": zs, "ar": arena.id if arena is not None else -1,
             "bk": getattr(run, "boss_keys", 0), "qs": run.quest_view, "pl": pl, "en": en, "bu": bu, "hz": hz,
             "bm": bm, "al": al, "pk": pk, "it": it, "mk": mk, "hl": hl, "zp": zp, "sw": sw,
-            "bn": run.banner_data, "fd": round(run.fade, 2), "ev": events, "st": run.stats,
+            "bn": run.banner_data, "fd": round(run.fade, 2), "ev": events, "st": run.stats, "bo": _blackout(run),
             "ov": run.over, "ff": run.final.to_net() if run.final is not None else None,
             "fs": [run.floor_idx, run.loop, len(lv.zones) if lv is not None else 0, 0],
             "tc": lv.changes if lv is not None else []}
@@ -271,6 +277,7 @@ class ClientWorld(World):
         self.level = lv
         self.arena = None
         self.boss_keys = m.get("keys", 0)
+        self.event = m.get("gev")  # the floor's global event (Lights Out...)
         self.room = Level(self)
         self.final_room = None
         set_room_rect(lv.rect)
@@ -337,6 +344,7 @@ class ClientWorld(World):
                 set_room_rect(lv.rect)
             room_changed = True
         self.banner_data = s.get("bn")
+        self.blackout = s.get("bo")  # a Blackout's dark and red lights (events.snap)
         self.fade = max(self.fade, s.get("fd", 0))
         # players
         seen = set()
@@ -363,6 +371,7 @@ class ClientWorld(World):
             v.sick_t = 1 if flags & 32 else 0
             v.bubble_t = 1 if flags & 64 else 0
             v.dead = bool(flags & 256)
+            v.ride_t = 1.0 if flags & 512 else 0.0
             v.walk_t = walk / 100
             v.revive_t = rev / 100
             v.dash_dir = V(ddx / 100, ddy / 100)

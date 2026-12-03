@@ -135,6 +135,30 @@ assert lob.cheats_open, "cheat menu did not open"
 step()
 shot("cheats")
 assert "cheater" in app.meta.achievements, "cheat achievement missing"
+# SOUNDS tab: the sound tester lists every effect (synthesized + the Celestial's and the Void's files) and every song
+from game.audio import SFX, TRACKS  # noqa: E402
+lob.cheat_tab = "sounds"
+fx, songs = app.sound.catalog()
+assert set(SFX) <= set(fx) and any(n.startswith("void/") for n in fx) and any(n.startswith("cel/") for n in fx), fx
+assert set(TRACKS) <= set(songs) and not any("Music" in n or "Intro" in n for n in fx), songs
+step()
+shot("cheats_sounds")
+lob.snd_try(fx[0])
+assert lob.snd_last == fx[0]
+lob.snd_pick_kind("songs")
+step()
+shot("cheats_songs")
+lob.snd_try("floor2_b")
+assert app.sound.wanted_track == "floor2_b" and app.sound.exact, "song preview not requested"
+lob.snd_stop()
+assert app.sound.wanted_track == "menu" and not app.sound.exact, "STOP did not bring the menu music back"
+lob.snd_try("boss_marcel")
+lob.cheats_open = False
+step()
+assert app.sound.wanted_track == "menu", "closing the cheat menu kept the song preview"
+lob.cheats_open = True
+lob.cheat_tab = "run"
+lob.snd_pick_kind("fx")
 lob.cheat["start_floor"] = next(i for i, f in enumerate(C.FLOORS) if f.get("style") == "void")
 step()
 lob.start(floor_now=True)

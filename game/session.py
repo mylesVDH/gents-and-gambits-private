@@ -109,11 +109,18 @@ class Session:
         return {}
 
     # ------------------------------------------------------------- actions
+    def send_upgrades(self):
+        """A client bought an upgrade: the host plays it with the new ranks."""
+        if self.me:
+            self.me["upgrades"] = dict(self.app.meta.upgrades)
+        if self.mode == "client":
+            self.client.send({"t": "lobby_set", "upgrades": dict(self.app.meta.upgrades)})
+
     def set_char(self, cid):
         if self.me:
             self.me["char"] = cid
         if self.mode == "client":
-            self.client.send({"t": "lobby_set", "char": cid})
+            self.client.send({"t": "lobby_set", "char": cid, "upgrades": dict(self.app.meta.upgrades)})
         elif self.mode == "host":
             self.host.broadcast(self.lobby_state())
 
@@ -121,7 +128,7 @@ class Session:
         if self.me:
             self.me["ready"] = ready
         if self.mode == "client":
-            self.client.send({"t": "lobby_set", "ready": bool(ready)})
+            self.client.send({"t": "lobby_set", "ready": bool(ready), "upgrades": dict(self.app.meta.upgrades)})
         elif self.mode == "host":
             self.host.broadcast(self.lobby_state())
 
@@ -210,6 +217,8 @@ class Session:
                             self.players[pid]["char"] = m["char"]
                         if "ready" in m:
                             self.players[pid]["ready"] = bool(m["ready"])
+                        if "upgrades" in m:  # what the client owns now (bought after joining / between runs)
+                            self.players[pid]["upgrades"] = clean_upgrades(m.get("upgrades"))
                         self.host.broadcast(self.lobby_state())
                     elif t == "chat" and pid in self.players:
                         text = str(m.get("text", ""))[:120].strip()

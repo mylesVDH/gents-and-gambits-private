@@ -268,7 +268,7 @@ def floor_bosses_rules():
         f4 = G.floor_bosses(4, rng)
         f3 = G.floor_bosses(3, rng)
         ok &= len(f0) == 4 and {"marcel", "mario"} <= set(f0) and len(set(f0)) == 4
-        ok &= len(set(f2)) == 4 and sum(b in C.VAULT_GUARDS and b not in C.FLOORS[2]["bosses"] for b in f2) == 1
+        ok &= set(f2) == set(C.FLOORS[2]["bosses"])  # Streur: its own four (Thierry Blossom took the guest slot)
         ok &= f4 == ["pylon", "pylon", "pylon", "celestial"]
         ok &= "golden" in f3 and len(set(f3)) == 4
         ok &= all(len(set(G.floor_bosses(i, rng))) == 4 for i in (1, 5))
@@ -1143,7 +1143,7 @@ def bosses_tanky_softer():
 
 @check
 def music_per_keys_and_boss():
-    """Each floor has three songs (one more per Boss Key held) and each regular boss its own theme, the same on a
+    """Each floor has three songs (played in a random order) and each regular boss its own theme, the same on a
     co-op client (which only knows the boss by its sprite); a duo shares its leader's theme."""
     from types import SimpleNamespace as NS
     from game.scenes import track_for
@@ -1165,7 +1165,9 @@ def music_per_keys_and_boss():
     b = next(e for e in run.enemies if e.boss and not e.dead)
     host = track_for(run)
     lead = next((x for x, d in C.BOSSES.items() if d.get("partner") == b.bid), b.bid)
-    ok = (songs == ["floor0", "floor0_b", "floor0_c"] and all(t in TRACKS for t in songs)
+    from game.audio import PLAYLISTS
+    ok = (songs == ["floor0"] * 3 and PLAYLISTS["floor0"] == ["floor0", "floor0_b", "floor0_c"]
+          and all(t in TRACKS for t in PLAYLISTS["floor0"])
           and track_for(view) == "boss_vanmeow" and track_for(duo) == "boss_mario" and host == "boss_" + lead
           and host in TRACKS)
     return ok, (songs, track_for(view), track_for(duo), host)
@@ -1203,6 +1205,247 @@ def spectate_when_down():
 
 
 @check
+def thierry_blossom_boss():
+    """Thierry Blossom: a Streur Syndicate boss (so every Streur map has him) with his own sprite, theme and
+    achievement; each of his six attacks runs to the end in a real boss room, throws something, and Sunbathe ends in
+    his weak stage (DOZED OFF!)."""
+    import os
+    from game import content as C
+    from game.audio import TRACKS
+    from game.achievements import ACHIEVEMENTS
+    from game.settings import ROOT
+    from game.mapgen import floor_bosses
+    bd = C.BOSSES["blossom"]
+    streur = next(i for i, f in enumerate(C.FLOORS) if f["name"] == "Streur Syndicate")
+    always = all("blossom" in floor_bosses(streur, random.Random(k)) for k in range(20))
+    sprite = os.path.exists(os.path.join(ROOT, "assets", "sprites", bd["sprite"] + ".png"))
+    out = {}
+    for atk in bd["attacks"]:
+        random.seed(3)
+        run = new_run({"boss": "blossom", "boss_attack": atk})
+        boss = next(e for e in run.enemies if getattr(e, "bid", "") == "blossom")
+        boss.invuln = False
+        boss.gen = None
+        boss.start_attack(atk, run)
+        shots, frames = 0, 0
+        while boss.gen is not None and frames < 60 * 15:
+            n0 = len(run.bullets) + len(run.beams) + len(run.hazards)
+            tick(run, 1)
+            shots = max(shots, len(run.bullets) + len(run.beams) + len(run.hazards), n0)
+            frames += 1
+        out[atk] = (shots, frames, boss.weak_t > 0)
+    ok_atk = all(v[0] > 0 and v[1] < 60 * 15 for v in out.values()) and out["sunbathe"][2]         and not any(v[2] for k, v in out.items() if k != "sunbathe")
+    ach = any(a[0] == "b_blossom" for a in ACHIEVEMENTS)
+    return always and sprite and ok_atk and ach and "boss_blossom" in TRACKS, (always, sprite, ach, out)
+
+
+@check
+def glup_rockets_and_ride():
+    """Glup: tanky and slow; his Flash launcher's rockets burst into fire pools; Nuke Ride starts slow and speeds up, turns toward the mouse,
+    nothing hurts him on it, and it blows up on the first enemy it reaches for a big hit."""
+    from game import content as C
+    from game.run import Run
+    from game.session import Session
+    from game.settings import ROOM
+    from game.util import V
+    random.seed(4)
+    s = Session.solo(app())
+    roster = s.roster()
+    roster[0]["char"] = "glup"
+    run = Run(app(), roster, 1, {"boss": "marcel", "god": False}, 0)
+    me = run.player
+    boss = next(e for e in run.enemies if e.boss)
+    stats = me.char["id"] == "glup" and me.weapon.id == "flash" and me.speed() < 290 and me.max_hp >= 150
+    tick(run, 60)
+    boss.gen, boss.speed = None, 0
+    # the launcher: a rocket at the far wall leaves a fire pool
+    me.pos = V(ROOM.centerx, ROOM.bottom - 120)
+    boss.pos = V(ROOM.left + 150, ROOM.top + 120)
+    fires0 = sum(h.kind == "fire" and h.side == "player" for h in run.hazards)
+    me.weapon.try_fire(me, run, -1.5708)
+    for _ in range(120):
+        run.update(1 / 60, {run.local_pid: dict(move=(0, 0), aim=(me.pos.x, ROOM.top), fire=False, pressed=set())})
+    fire = sum(h.kind == "fire" and h.side == "player" for h in run.hazards) > fires0
+    # the ride: launched straight up, the mouse held off to the right: it curves right; bullets can't hurt him
+    me.special_cd = 0
+    me.pos = V(ROOM.centerx - 300, ROOM.bottom - 100)
+    boss.pos = V(ROOM.right - 120, ROOM.top + 100)
+    me.use_special(run, V(me.pos.x, ROOM.top))
+    riding = me.ride_t > 0
+    run.update(1 / 60, {run.local_pid: dict(move=(0, 0), aim=(me.pos.x, ROOM.top), fire=False, pressed=set())})
+    slow_start = me.vel.length() < 400
+    hp0 = me.hp
+    me.hurt(50, run)
+    safe = me.hp == hp0
+    x0, hp_b = me.pos.x, boss.hp
+    boss.invuln = False
+    frames = 0
+    while me.ride_t > 0 and frames < 200:
+        run.update(1 / 60, {run.local_pid: dict(move=(0, 0), aim=(boss.pos.x, boss.pos.y), fire=False, pressed=set())})
+        frames += 1
+    curved = me.pos.x > x0 + 150
+    fast_later = frames > 30
+    dealt = hp_b - boss.hp
+    near = me.pos.distance_to(boss.pos) < 260
+    # no fuel limit: only a wall or an enemy ends it (ride_t is just a 30 s safety stop)
+    me.special_cd, me.pos = 0, V(ROOM.centerx, ROOM.centery)
+    me.use_special(run, V(ROOM.right, ROOM.centery))
+    endless = me.ride_t >= 29
+    me.ride_t = 0
+    return stats and fire and riding and slow_start and safe and curved and near and dealt > 150 and endless,         dict(stats=stats, fire=fire, riding=riding, slow_start=slow_start, safe=safe, curved=curved, near=near,
+             dealt=round(dealt), frames=frames, endless=endless)
+
+
+@check
+def blackout_and_braas_events():
+    """Blackout: goes off TEST_DELAY s in (forced), every enemy vanishes, red lights, then Shadow Ginkel - no boss
+    bar, no banner of his own; killing him brings the lights and the enemies back. Braas Infection: Braas crawl out
+    round the player for 15 s, then stop. Lights Out silences the music; the Blackout plays its own song."""
+    from game import events as EV
+    from game.scenes import track_for
+    from game.ui import draw_hud
+    import pygame
+    random.seed(5)
+    run = new_run({"start_floor": 1, "event": "blackout"})
+    before = len([e for e in run.enemies if not e.dead])
+    tick(run, int(60 * (EV.TEST_DELAY + 0.2)))
+    bo = run.blackout
+    dark_ok = bo is not None and bo["ph"] == "dark" and not run.enemies and len(bo["lights"]) > 3
+    music_dark = track_for(run)
+    powered = EV.powered_off(run)
+    run.start_dealer_fight(run.player.pos)  # (no boss fights in the dark)
+    no_fight = not run.enemies and not getattr(run, "dealer_fight", False)
+    tick(run, int(60 * (bo["at"] - 2)) if bo else 1)
+    hidden = bo is not None and bo["ph"] == "dark" and bo["boss"] is None  # (still nothing, a minute in)
+    tick(run, int(60 * 2.5))
+    shadow = bo["boss"] if bo else None
+    hunt_ok = shadow is not None and shadow.key == "boss:shadow" and run.enemies == [shadow]
+    banner_ok = (run.banner_data or ["BLACKOUT"])[0] == "BLACKOUT"
+    surf = pygame.Surface((1280, 720))
+    draw_hud(surf, run)  # (no boss bar: nothing to check but that it draws)
+    run.kill_enemy(shadow)
+    tick(run, 3)
+    back = len([e for e in run.enemies if not e.dead])
+    tick(run, 120)
+    over = run.blackout is None
+    run2 = new_run({"start_floor": 1, "event": "braas"})
+    tick(run2, int(60 * (EV.TEST_DELAY + 3)))
+    braas = [e for e in run2.enemies if e.eid.startswith("braas_") and not e.dead]
+    near = all(e.pos.distance_to(run2.player.pos) < 900 for e in braas)
+    tick(run2, int(60 * EV.BRAAS_TIME))
+    stopped = run2.infection is None
+    lo = new_run({"start_floor": 1, "event": "lights_out"})
+    lo_dark = EV.dark_now(lo)
+    from game.enemies import Boss
+    lo.enemies.append(Boss(lo, "marcel", V(lo.player.pos) + V(300, 0)))  # a boss fight: the lights come on
+    lo_fight = EV.dark_now(lo) == 0 and track_for(lo) != "silence"
+    lo.enemies = []
+    run3 = new_run({"start_floor": 1, "event": "braas"})
+    tick(run3, int(60 * (EV.TEST_DELAY + 1)))
+    had = run3.infection is not None
+    run3.enemies.append(Boss(run3, "marcel", V(run3.player.pos) + V(300, 0)))
+    tick(run3, 2)
+    braas_fight = had and run3.infection is None
+    ok = (dark_ok and powered and no_fight and hidden and 50 <= bo["at"] <= 70 and music_dark == "blackout" and hunt_ok and banner_ok and back >= before - 2 and over
+          and len(braas) >= 2 and near and stopped and track_for(lo) == "silence" and lo_dark == 1.0 and lo_fight
+          and braas_fight)
+    return ok, (dark_ok, powered, no_fight, hidden, music_dark, hunt_ok, banner_ok, before, back, over, len(braas), near, stopped, lo_dark, lo_fight, braas_fight)
+
+
+@check
+def results_screen_votes_and_pit():
+    """The results: a ball pit with a ball per kill (smaller when there are lots), up to 8 players listed; solo a
+    click on PLAY AGAIN starts a new run with the same options."""
+    import pygame
+    from game.scenes import ResultScene, GameScene
+    from game.session import Session
+    from game import content as C
+    a = app()
+    s = Session.solo(a)
+    run = new_run({"start_floor": 1}, players=8)
+    run.kill_log = ["Pack1/Default"] * 30 + ["B:Random shit/Kebab Glup"]
+    run.over = "dead"
+    r = ResultScene(a, s, run=run)
+    few = r.pit.r
+    for _ in range(300):
+        r.update(1 / 60)
+    surf = pygame.Surface((1280, 720))
+    r.draw(surf)
+    landed = len(r.pit.balls) == 31 and all(b[1] <= r.pit.rect.bottom for b in r.pit.balls)
+    run.kill_log = ["Pack1/Default"] * 2000
+    r2 = ResultScene(a, s, run=run)
+    smaller = r2.pit.r < few and len(r2.pit.queue) <= 420
+    r.vote("again")
+    again = isinstance(a.scene, GameScene) and a.scene.run is not run
+    return landed and smaller and again and len(r.results) == 8, (few, r2.pit.r, landed, again, len(r.results))
+
+
+@check
+def lights_out_event():
+    """Global event Lights Out: rolls only from the second floor (forced by options["event"]), goes to co-op clients
+    with the floor map, and blacks out everything but the flashlight: lit along the aim, dark behind the player."""
+    import math
+    import pygame
+    from game import events as EV
+    from game.netsync import floor_msg
+    rolls = []
+    for i in range(200):  # normal floors: about EVENT_CHANCE of floors past the first, never the first
+        run = new_run({"start_floor": 1})
+        rolls.append(run.event)
+    rate = sum(r is not None for r in rolls) / len(rolls)
+    first = new_run({}).event
+    none = new_run({"start_floor": 1, "event": "none"}).event
+    run = new_run({"start_floor": 1, "event": "lights_out"})
+    sent = floor_msg(run).get("gev")
+    p = run.player
+    for _ in range(30):
+        tick(run, 1)
+    surf = pygame.Surface((1280, 720))
+    lit = {}
+    for ang in (0.0, math.pi):
+        p.aim = ang
+        surf.fill((200, 200, 200))
+        EV.draw_lights_out(run, surf, (640 - p.pos.x, 360 - p.pos.y))
+        reach = EV._reach(run, (p.pos.x, p.pos.y), ang, 200, EV._blocks(run.level))
+        lit[ang] = (sum(surf.get_at((640 + int(math.cos(ang) * reach * 0.6), 360))[:3]),
+                    sum(surf.get_at((640 - int(math.cos(ang) * 260), 360))[:3]))
+    ok_draw = all(v[0] > 200 and v[1] < 30 for v in lit.values())
+    return (first is None and none is None and sent == "lights_out" and 0.15 < rate < 0.45 and ok_draw,
+            (first, none, sent, rate, lit))
+
+
+@check
+def kebab_glup_boss():
+    """Kebab Glup: a David's Domain boss (one of its five) with his own sprite, theme and achievement; each of his
+    five attacks runs to the end in a real boss room and throws something; only Big Bite ends in FOOD COMA."""
+    import os
+    from game import content as C
+    from game.audio import TRACKS
+    from game.achievements import ACHIEVEMENTS
+    from game.settings import ROOT
+    bd = C.BOSSES["kebab"]
+    dd = next(f for f in C.FLOORS if f["name"] == "David's Domain")
+    sprite = os.path.exists(os.path.join(ROOT, "assets", "sprites", bd["sprite"] + ".png"))
+    out = {}
+    for atk in bd["attacks"]:
+        random.seed(3)
+        run = new_run({"boss": "kebab", "boss_attack": atk})
+        boss = next(e for e in run.enemies if getattr(e, "bid", "") == "kebab")
+        boss.invuln = False
+        boss.gen = None
+        boss.start_attack(atk, run)
+        shots, frames = 0, 0
+        while boss.gen is not None and frames < 60 * 15:
+            tick(run, 1)
+            shots = max(shots, len(run.bullets) + len(run.hazards))
+            frames += 1
+        out[atk] = (shots, frames, boss.weak_t > 0)
+    ok_atk = all(v[0] > 0 and v[1] < 60 * 15 for v in out.values()) and out["big_bite"][2]         and not any(v[2] for k, v in out.items() if k != "big_bite")
+    ach = any(a[0] == "b_kebab" for a in ACHIEVEMENTS)
+    return "kebab" in dd["bosses"] and sprite and ok_atk and ach and "boss_kebab" in TRACKS, (sprite, ach, out)
+
+
+@check
 def ali_body_no_touch():
     """Ali's final: standing inside his (big) picture doesn't hurt; only his WALTZ dash hits on contact."""
     random.seed(1)
@@ -1219,6 +1462,58 @@ def ali_body_no_touch():
     dash = ali.contact_enabled()
     ali.engine.spc.pop("waltz", None)
     return (not idle) and dash, (idle, dash)
+
+
+@check
+def pylon_fight_whole():
+    """A Void pylon room on a full floor: its waves come (the type caps counted every room's patrols, so nothing
+    spawned), and once charged the pylon's light draws when it is above the screen (it crashed) and The Celestial's
+    dialogue box is on screen (it used map coordinates)."""
+    from game.settings import VIEW, W, H
+    random.seed(2)
+    run = new_run({"start_floor": 4})
+    pz = next(z for z in run.level.zones if z.kind == "pylon")
+    me = run.player
+    me.pos = V(pz.center) + V(0, 60)
+    run.enter_arena(pz)
+    pyl = run.pylon_event["pylon"]
+    inp = {run.local_pid: dict(move=(0, 0), aim=(640, 360), fire=False, pressed=set())}
+    most = 0
+    for _ in range(int(31 * 60)):
+        me.pos = V(pyl.pos) + V(0, 60)
+        run.update(1 / 60, inp)
+        most = max(most, len(run.fight_enemies()))
+    vis = [i for i in run.room.interactables if type(i).__name__ == "CelestialVision"]
+    me.pos = V(pyl.pos) + V(0, 700)
+    for _ in range(90):
+        run.update(1 / 60, inp)
+    surf = pygame.Surface((W, H))
+    run.draw_world(surf)  # the pylon is above the screen now
+    above = run.world_to_screen(pyl.pos).y < 0
+    box_top = None
+    if vis:
+        vis[0].vt = vis[0].FADE + 0.5
+        boxes = []
+        orig = pygame.draw.rect
+        pygame.draw.rect = lambda s_, c, r, *a, **k: (boxes.append(pygame.Rect(r)), orig(s_, c, r, *a, **k))[1]
+        try:
+            vis[0].draw_ui(surf, run.assets)
+        finally:
+            pygame.draw.rect = orig
+        box_top = boxes[0] if boxes else None
+    ok = most >= 4 and pyl.done and above and box_top is not None and surf.get_rect().contains(box_top)
+    return ok, (most, pyl.done, above, box_top)
+
+
+@check
+def ballroom_rooms_thinner():
+    """The Ball Room's rooms hold 60% as many enemies as the usual cap (its musicians fill the screen with notes)."""
+    random.seed(0)
+    run = new_run({"start_floor": 5})
+    full = 2 * (4 + 5 // 2 + run.coop()["cap"])
+    most = max(sum(1 for e in run.enemies if getattr(e, "nest", None) is z) for z in run.level.zones
+               if z.kind == "combat")
+    return most <= int(full * 0.6), (most, full)
 
 # ============================================================================ runner
 def main():

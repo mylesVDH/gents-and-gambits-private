@@ -24,6 +24,51 @@ def shown_price(base):
 
 
 # ============================================================================ bullets
+_HOUSE_CACHE = {}
+
+
+def house_image(size):
+    """Thierry Blossom's house (his HOUSE CALL attack), drawn in code: a stone footing, pink walls between wooden
+    corner posts, a door and a window, under a three-step plank roof. `size` is its half-width."""
+    img = _HOUSE_CACHE.get(size)
+    if img is not None:
+        return img
+    import random as _r
+    rng = _r.Random(7)
+    w = size * 2
+    s = pygame.Surface((w, w), pygame.SRCALPHA)
+    u = w / 32.0  # one "pixel" of the house
+
+    def box(x, y, bw, bh, col):
+        pygame.draw.rect(s, col, (round(x * u), round(y * u), max(1, round(bw * u)), max(1, round(bh * u))))
+
+    for yy in range(25, 31):  # stone footing
+        for xx in range(4, 28):
+            g = rng.randint(95, 150)
+            box(xx, yy, 1, 1, (g, g, g + 4))
+    box(4, 13, 24, 12, (236, 182, 214))  # pink walls
+    for xx in (4, 26):  # corner posts
+        box(xx, 13, 2, 18, (176, 128, 70))
+        box(xx + 1, 13, 1, 18, (150, 106, 58))
+    box(9, 17, 5, 11, (128, 84, 44))  # door
+    for dy in (18, 21, 24):
+        box(10, dy, 1.4, 2, (176, 128, 80))
+        box(12, dy, 1.4, 2, (176, 128, 80))
+    box(12.8, 23, 0.8, 0.8, (60, 60, 70))
+    box(18, 17, 5, 4, (110, 70, 140))  # window, purple glass
+    box(18.6, 17.6, 1.6, 1.4, (215, 190, 240))
+    for (x0, y0, x1) in ((0, 9, 32), (3, 5, 29), (8, 1, 24)):  # the roof, three steps of planks
+        y1 = y0 + 4
+        box(x0, y0, x1 - x0, y1 - y0, (186, 140, 84))
+        box(x0, y1 - 1, x1 - x0, 1, (128, 92, 50))
+        for py in range(y0, y1 - 1):
+            off = 3 if py % 2 else 0
+            for px in range(x0 + off, x1, 6):
+                box(px, py, 0.4, 1, (150, 110, 62))
+    _HOUSE_CACHE[size] = s
+    return s
+
+
 class Bullet:
     spin = 0.0     # rad/s: curving bullets
     rev = 0.0      # seconds until the bullet reverses (boomerang)
@@ -211,6 +256,10 @@ class Bullet:
                 run.explode(self.pos, self.explode, self.dmg * getattr(self, "explode_mult", 0.8), "player",
                             (255, 150, 60), crit=self.crit,
                             src=self.src)
+                nap = getattr(self, "napalm", None)
+                if nap:  # Glup's Flash rockets: a pool of fire where it bursts
+                    run.hazards.append(Hazard(self.pos, nap[0], nap[1], nap[2], "player", "fire", (255, 120, 40),
+                                              src=self.src))
                 if self.src is not None and (self.cluster or self.sticky):
                     self.src.grenade_after(run, self.pos, self.explode, self.dmg * getattr(self, "explode_mult", 0.8),
                                            self.cluster, self.sticky)
@@ -263,6 +312,12 @@ class Bullet:
                 pygame.draw.circle(surf, self.color, (int(x), int(y)), s)
                 pygame.draw.circle(surf, WHITE, (int(x), int(y)), max(1, s // 2))
         else:
+            if self.kind == "house":  # Thierry Blossom's house: it tumbles as it flies (turned by where it is, so a
+                # co-op client's copy tumbles the same without knowing its age)
+                img = pygame.transform.rotate(house_image(int(self.size)), (self.pos.x + self.pos.y) * 0.6 % 360)
+                pygame.draw.circle(surf, (170, 90, 220), (int(x), int(y)), int(self.size * 1.15), 3)
+                surf.blit(img, img.get_rect(center=(int(x), int(y))))
+                return
             if CONTRAST:  # every enemy bullet gets a black and a white rim: readable on any floor, for any eyes
                 z0 = getattr(self, "z", 0) if self.lob is not None else 0
                 if z0:  # a lobbed shot: its shadow shows where it lands
@@ -412,6 +467,85 @@ class Pickup:
 
 
 # ============================================================================ hazards
+_FLAME = {}
+_GLOW = {}
+
+
+def _flame_frame(h, frame, col):
+    """One flame tongue, h px tall, in animation frame 0..7 (it sways and stretches): a dark-red outer flame, the
+    hazard's colour, then a yellow-white core. Cached: hundreds of fires cost one blit per tongue."""
+    key = (h, frame, col)
+    img = _FLAME.get(key)
+    if img is not None:
+        return img
+    w = max(6, int(h * 0.62))
+    s = pygame.Surface((w, h), pygame.SRCALPHA)
+    ph = frame / 8 * math.tau
+    sway = math.sin(ph) * w * 0.18
+    stretch = 0.86 + 0.14 * math.sin(ph * 2 + 1)
+    outer = (max(0, col[0] - 60), max(0, col[1] - 90), max(0, col[2] - 30))
+    core = (255, 244, 190)
+    for scale, c, a in ((1.0, outer, 150), (0.72, col, 215), (0.42, core, 235)):
+        r = w * 0.5 * scale
+        cx, base = w / 2, h - 1 - r * 0.15
+        tip = (cx + sway * scale, h - 1 - (h - 2) * stretch * scale)
+        pts = [tip]
+        for i in range(13):  # the round bottom of the teardrop
+            t = math.pi * (1.0 + i / 12)
+            pts.append((cx + math.cos(t) * r * -1, base - r + math.sin(t) * -r))
+        pygame.draw.polygon(s, (*c, a), pts)
+    _FLAME[key] = s
+    return s
+
+
+def _fire_glow(rad, col):
+    """The scorched, glowing ground under a fire (an ellipse, darker at the edge)."""
+    key = (rad, col)
+    img = _GLOW.get(key)
+    if img is None:
+        img = pygame.Surface((rad * 2, int(rad * 1.3)), pygame.SRCALPHA)
+        r = img.get_rect()
+        pygame.draw.ellipse(img, (40, 10, 5, 110), r)
+        pygame.draw.ellipse(img, (*col, 70), r.inflate(-rad * 0.35, -rad * 0.25))
+        pygame.draw.ellipse(img, (255, 220, 140, 60), r.inflate(-rad * 1.1, -rad * 0.75))
+        _GLOW[key] = img
+    return img
+
+
+def draw_fire(h, surf, x, y):
+    """A fire hazard: the glow, a few flickering tongues spread over it and embers floating up. Every fire gets its
+    own layout and timing (made the first time it is drawn, so a co-op client's copy has one too)."""
+    lay = getattr(h, "_flames", None)
+    if lay is None:
+        rng = random.Random(id(h))
+        n = max(3, min(9, int(h.radius / 9)))
+        lay = []
+        for i in range(n):
+            a = rng.uniform(0, math.tau)
+            d = rng.uniform(0, 0.62) ** 0.7
+            lay.append((math.cos(a) * d * h.radius, math.sin(a) * d * h.radius * 0.6, rng.uniform(0.6, 1.0),
+                        rng.uniform(0, 8), rng.uniform(9, 14)))
+        lay.sort(key=lambda f: f[1])  # back to front
+        h._flames = lay
+    k = min(1.0, h.life / 0.5) if h.life < 0.5 else 1.0  # dying fires sink down
+    col = tuple(int(c) // 8 * 8 for c in h.color)
+    rad = max(4, int(h.radius) // 4 * 4)
+    glow = _fire_glow(rad, col)
+    surf.blit(glow, glow.get_rect(center=(x, y)))
+    now = pygame.time.get_ticks() / 1000.0
+    for ox, oy, hs, ph, fps in lay:
+        fh = int(h.radius * 1.05 * hs * k) // 3 * 3
+        if fh < 6:
+            continue
+        img = _flame_frame(fh, int(now * fps + ph) % 8, col)
+        surf.blit(img, img.get_rect(midbottom=(int(x + ox), int(y + oy + 4))))
+    for i in range(3):  # embers drifting up
+        t = (now * 0.9 + i * 0.33 + lay[0][3]) % 1.0
+        ex = x + math.sin(now * 3 + i * 2.1) * h.radius * 0.4
+        ey = y - t * h.radius * 1.6
+        pygame.draw.circle(surf, (255, 200 - int(120 * t), 80), (int(ex), int(ey)), 2 if t < 0.6 else 1)
+
+
 class Hazard:
     """Ground effect. side 'enemy' hurts players, 'player' hurts enemies."""
     grow = 0.0  # px/s radius growth (clouds)
@@ -478,6 +612,9 @@ class Hazard:
             pygame.draw.circle(surf, (60, 40, 0), (x, y), 12)
             pygame.draw.circle(surf, GOLD if blink else (255, 90, 40), (x, y), 9)
             pygame.draw.circle(surf, (255, 120, 60), (x, y), int(self.radius), 1)
+            return
+        if self.kind == "fire":
+            draw_fire(self, surf, x, y)
             return
         k = min(1.0, self.life / 0.4) if self.life < 0.4 else 1.0
         rad = max(2, int(self.radius * (0.85 + 0.15 * math.sin(self.life * 9))))
@@ -1027,6 +1164,9 @@ class Shopkeeper(Interactable):
         self.flash -= dt
 
     def on_shot(self, run):
+        from . import events as EV
+        if EV.powered_off(run):  # (no fight with him in the Blackout: he just waits in the dark)
+            return
         self.anger += 1
         self.flash = 0.1
         warn = ["Hey!", "Watch it.", "Last warning.", "...", "YOU'RE DONE."]

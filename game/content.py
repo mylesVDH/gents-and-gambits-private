@@ -35,6 +35,11 @@ WEAPONS = {
                     speed=900, range=650, ammo=900, size=4, color=(255, 255, 160)),
     "rocket": dict(name="Rocket Launcher", dmg=100, delay=0.75, mag=4, reload=1.4, spread=0, pellets=1,
                    speed=620, range=900, ammo=48, size=9, color=(255, 120, 60), explode=130, guided=True),
+    # Glup's: an M202-style four-tube incendiary launcher. Four rockets, a long reload; every rocket bursts and
+    # leaves a pool of fire (napalm = radius, burn damage a second, seconds)
+    "flash": dict(name="Flash Quad Launcher", dmg=55, delay=0.32, mag=4, reload=2.3, spread=12, pellets=1,
+                  speed=400, range=820, ammo=None, size=9, color=(255, 130, 50), explode=100, burn=15,
+                  napalm=(55, 22, 2.5), look="rocket", wobble=0.5),  # (was speed 600, spread 3, no wobble)
     "railgun": dict(name="Railgun", dmg=110, delay=1.1, mag=2, reload=1.6, spread=0, pellets=1,
                     speed=2800, range=1500, ammo=30, size=6, color=(120, 255, 255), pierce=99, streak=True),
     "crossbow": dict(name="Crossbow", dmg=34, delay=0.42, mag=1, reload=0.45, spread=0, pellets=1,
@@ -54,7 +59,7 @@ WEAPONS = {
     "frostgun": dict(name="Freeze Ray", dmg=9, delay=0.09, mag=40, reload=1.3, spread=6, pellets=1,
                      speed=700, range=600, ammo=400, size=6, color=(160, 230, 255), chill=1.0),
     # rev: seconds until the shot turns round and flies back (it can hit again on the way back)
-    "boomerang": dict(name="Boomerang Ruler", dmg=18, delay=0.36, mag=5, reload=1.1, spread=2, pellets=1,
+    "boomerang": dict(name="Boomerang Cane", dmg=18, delay=0.36, mag=5, reload=1.1, spread=2, pellets=1,
                       speed=720, range=1100, ammo=150, size=8, color=(230, 200, 120), pierce=3, rev=0.42),
     "paperplane": dict(name="Paper Plane Launcher", dmg=36, delay=0.40, mag=6, reload=1.2, spread=10, pellets=1,
                        speed=460, range=1300, ammo=160, size=7, color=(240, 240, 255), homing=1.6),
@@ -121,6 +126,11 @@ CHARACTERS = [
          weapon="beehive", special="grenade", cost=80,
          desc="Sharp claws, sharper bees. Special: lob a Grenade at the cursor.",
          stats=dict(speed=0.08, dash=1, crit=0.05)),
+    dict(id="glup", name="Glup", title="The Bombardier", sprite="Everyoen/Glup",
+         weapon="flash", special="rocketride", cost=2500,
+         desc="Slow, armoured and very hard to kill. Flash Quad Launcher: four incendiary rockets that leave fire. "
+              "Special: Nuke Ride - ride a nuke, steered with the mouse, into an enemy.",
+         stats=dict(max_hp=70, armor=0.10, speed=-0.2)),
 ]
 
 def starter_weapon(ch):
@@ -140,6 +150,7 @@ SPECIALS = {
     "sunbathe": dict(name="Sunbathe", cd=16.0),
     "grenade": dict(name="Grenade", cd=5.0),
     "blink": dict(name="Blink Strike", cd=6.0),
+    "rocketride": dict(name="Nuke Ride", cd=14.0),  # (id from when it was a rocket)
 }
 
 # --------------------------------------------------------------------------- items
@@ -158,7 +169,7 @@ ITEMS = {
                      icon="StreurPack1/Cinnamon Rolls"),
     "gum": dict(name="Gum Bomb", rarity="common", desc="9% chance on hit to stick a bomb (180% dmg)"),
     "pillow": dict(name="Nap Pillow", rarity="common", desc="Stand still to heal 4% HP/s"),
-    "hallpass": dict(name="Hall Pass", rarity="common", desc="Kills grant 10 temporary barrier (max 40% HP)"),
+    "hallpass": dict(name="VIP Pass", rarity="common", desc="Kills grant 10 temporary barrier (max 40% HP)"),
     "hoodie": dict(name="Hoodie", rarity="common", desc="+20 slowly regenerating shield", stats=dict(shield=20)),
     "lighter": dict(name="Lighter Fluid", rarity="common", desc="Kills ignite nearby enemies"),
     "clip": dict(name="Extra Clip", rarity="common", desc="+30% magazine size", stats=dict(mag=0.3)),
@@ -180,7 +191,7 @@ ITEMS = {
                      stats=dict(crit=0.05)),
     "stinkbomb": dict(name="Stink Bomb", rarity="uncommon", desc="Enemies explode on death"),
     "trampoline": dict(name="Trampoline", rarity="uncommon", desc="+1 dash charge", stats=dict(dash=1)),
-    "badge": dict(name="Hall Monitor Badge", rarity="uncommon", desc="+5% crit. Crits heal 3 HP",
+    "badge": dict(name="Sheriff Badge", rarity="uncommon", desc="+5% crit. Crits heal 3 HP",
                   stats=dict(crit=0.05)),
     "juicebox": dict(name="Juice Box", rarity="uncommon", desc="30% of hits heal 1 HP"),
     "copier": dict(name="Photocopier", rarity="uncommon", desc="+1 projectile", stats=dict(proj=1)),
@@ -200,17 +211,17 @@ ITEMS = {
     # legendary
     "sock": dict(name="Lucky Sock", rarity="legendary", desc="+1 luck: every chance effect is 50% likelier",
                  stats=dict(luck=1)),
-    "volcano": dict(name="Volcano Project", rarity="legendary", desc="All bullets explode"),
+    "volcano": dict(name="Volcano Kit", rarity="legendary", desc="All bullets explode"),
     "compass": dict(name="Compass Set", rarity="legendary", desc="Kills fire 3 homing needles"),
-    "spare": dict(name="Spare Uniform", rarity="legendary", desc="Revive once with full HP (consumed)"),
-    "detention": dict(name="Detention Slip", rarity="legendary", desc="Killing elites resets all cooldowns"),
+    "spare": dict(name="Spare Suit", rarity="legendary", desc="Revive once with full HP (consumed)"),
+    "detention": dict(name="Encore Ticket", rarity="legendary", desc="Killing elites resets all cooldowns"),
     "d20": dict(name="Lucky D20", rarity="legendary", desc="+1 projectile, +1 luck, +8% damage",
                 stats=dict(proj=1, luck=1, dmg=0.08)),
     "laserpointer": dict(name="Laser Pointer", rarity="legendary", desc="+2 pierce, +10% dmg, +40% shot speed",
                          stats=dict(pierce=2, dmg=0.1, shot_speed=0.4)),
     "goldcalc": dict(name="Golden Calculator", rarity="legendary", desc="+15% damage, +25% crit damage",
                      stats=dict(dmg=0.15, critdmg=0.25)),
-    "sash": dict(name="Valedictorian Sash", rarity="legendary",
+    "sash": dict(name="Champion's Sash", rarity="legendary",
                  desc="+8% damage, +8% fire rate, +5% crit, +10 max HP",
                  stats=dict(dmg=0.08, firerate=0.08, crit=0.05, max_hp=10)),
     "timeout": dict(name="Time-Out Card", rarity="legendary",
@@ -253,24 +264,24 @@ ITEMS = {
 
 ACTIVES = {
     "alarm": dict(name="Fire Alarm", rarity="active", cd=40, desc="Q: 250% damage to all enemies, stun"),
-    "sicknote": dict(name="Sick Note", rarity="active", cd=35, desc="Q: invulnerable + fast for 3s"),
+    "sicknote": dict(name="Vanishing Act", rarity="active", cd=35, desc="Q: invulnerable + fast for 3s"),
     "shredder": dict(name="Paper Shredder", rarity="active", cd=22, desc="Q: 3 waves of 30 bullets"),
-    "lunch": dict(name="Lunch Money", rarity="active", cd=55, desc="Q: heal 40% HP"),
-    "bell": dict(name="School Bell", rarity="active", cd=30, desc="Q: enemy bullets turn into coins"),
+    "lunch": dict(name="Pocket Money", rarity="active", cd=55, desc="Q: heal 40% HP"),
+    "bell": dict(name="Last Call Bell", rarity="active", cd=30, desc="Q: enemy bullets turn into coins"),
     "megaphone": dict(name="Megaphone", rarity="active", cd=16, desc="Q: blast cone, 200% damage"),
     "drill": dict(name="Fire Drill", rarity="active", cd=28, desc="Q: a ring of fire where you stand (5s)"),
-    "reading": dict(name="Silent Reading", rarity="active", cd=32,
+    "reading": dict(name="Stare Down", rarity="active", cd=32,
                     desc="Q: the 4 nearest enemies freeze for 4s (bosses 1s)"),
     "cutout": dict(name="Cardboard Cutout", rarity="active", cd=24,
                    desc="Q: a cardboard you that enemies go after; it bursts after 4s"),
-    "projector": dict(name="Overhead Projector", rarity="active", cd=30, desc="Q: a turret that shoots for 8s"),
+    "projector": dict(name="Slide Projector", rarity="active", cd=30, desc="Q: a turret that shoots for 8s"),
     "espresso": dict(name="Double Espresso", rarity="active", cd=34, desc="Q: +50% fire rate and +25% speed for 6s"),
-    "groupwork": dict(name="Group Project", rarity="active", cd=30,
+    "groupwork": dict(name="Team Huddle", rarity="active", cd=30,
                       desc="Q: you and teammates near you block the next hit"),
     "lostfound": dict(name="Lost & Found", rarity="active", cd=45,
                       desc="Q: every pickup in the room flies to you, plus some coins"),
-    "fieldtrip": dict(name="Field Trip", rarity="active", cd=12, desc="Q: blink toward the cursor (a short hop)"),
-    "recess": dict(name="Recess", rarity="active", cd=30, desc="Q: enemy bullets move at half speed for 5s"),
+    "fieldtrip": dict(name="Quick Step", rarity="active", cd=12, desc="Q: blink toward the cursor (a short hop)"),
+    "recess": dict(name="Slow Dance", rarity="active", cd=30, desc="Q: enemy bullets move at half speed for 5s"),
     "squadron": dict(name="Paper Squadron", rarity="active", cd=26, desc="Q: 8 homing paper planes"),
 }
 
@@ -283,21 +294,21 @@ SYNERGIES = [
          stats=dict(speed=0.08, dash=1)),
     dict(id="bedtime", name="Bedtime Story", items=("teddy", "pillow"), desc="+8% block, +0.5 HP/s regen",
          stats=dict(block=0.08, regen=0.5)),
-    dict(id="olympiad", name="Math Olympiad", items=("calculator", "goldcalc"),
+    dict(id="olympiad", name="Number Cruncher", items=("calculator", "goldcalc"),
          desc="+8% damage, +15% crit damage", stats=dict(dmg=0.08, critdmg=0.15)),
-    dict(id="prefect", name="Prefect", items=("glasses", "badge"), desc="+5% crit chance", stats=dict(crit=0.05)),
+    dict(id="prefect", name="Eagle Eye", items=("glasses", "badge"), desc="+5% crit chance", stats=dict(crit=0.05)),
     dict(id="layers", name="Layered Up", items=("hoodie", "hallpass"), desc="+20 shield", stats=dict(shield=20)),
     dict(id="copy_that", name="Copy That", items=("copier", "mustache"), desc="+1 projectile", stats=dict(proj=1)),
-    dict(id="ricochet", name="Ricochet Lab", items=("bouncy", "pencil"), desc="+1 bounce, +1 pierce",
+    dict(id="ricochet", name="Trick Shot", items=("bouncy", "pencil"), desc="+1 bounce, +1 pierce",
          stats=dict(bounce=1, pierce=1)),
     dict(id="deep_freeze", name="Deep Freeze", items=("icepack", "bluepaint"),
          desc="Chilled enemies take 15% more damage"),
-    dict(id="chemistry", name="Chemistry Class", items=("gum", "stinkbomb"), desc="Your explosions are 40% bigger"),
+    dict(id="chemistry", name="Big Bang", items=("gum", "stinkbomb"), desc="Your explosions are 40% bigger"),
     dict(id="wildfire", name="Wildfire", items=("lighter", "volcano"), desc="Your explosions set enemies on fire"),
     dict(id="snack_time", name="Snack Time", items=("cinnamon", "juicebox"), desc="Healing orbs heal twice as much"),
     dict(id="interest", name="Compound Interest", items=("piggy", "goldtooth"),
          desc="Gold Tooth goes up to +40% damage"),
-    dict(id="study_group", name="Study Group", items=("highlighter", "glasses"),
+    dict(id="study_group", name="Marked Men", items=("highlighter", "glasses"),
          desc="Marks last 6s and add 12% instead of 8%"),
     dict(id="packed_lunch", name="Packed Lunch", items=("lunchbox", "thermos"),
          desc="Room clears drop a heart half the time; new rooms heal 6 HP"),
@@ -481,6 +492,23 @@ ENEMIES = {
                     speed=135, dmg=14, height=86, cost=6, cap=2),
     "trumpet": dict(sprite="Musical/Trumpeng", name="Trumpeng", ai="mg_trumpet", hp=64, speed=120, dmg=15, height=82,
                     cost=6, cap=2),
+    # the Braas Infection (a global event: events.py) - they come with it and nowhere else
+    "braas_ali": dict(sprite="Braas/Ali Braasileh", name="Ali Braasileh", ai="braas", hp=30, speed=150, dmg=10,
+                      height=62, cost=1),
+    "braas_arnoud": dict(sprite="Braas/Arnoud van Braas", name="Arnoud van Braas", ai="braas", hp=40, speed=135,
+                         dmg=11, height=62, cost=1),
+    "braas_david": dict(sprite="Braas/David van Braas", name="David van Braas", ai="braas", hp=36, speed=140, dmg=10,
+                        height=62, cost=1),
+    "braas_marcel": dict(sprite="Braas/Marcel van Braas", name="Marcel van Braas", ai="braas", hp=48, speed=125,
+                         dmg=12, height=64, cost=1),
+    "braas_mika": dict(sprite="Braas/Mika ten Brase", name="Mika ten Brase", ai="braas", hp=30, speed=155, dmg=9,
+                       height=60, cost=1),
+    "braas_myles": dict(sprite="Braas/Myles van der Braas", name="Myles van der Braas", ai="braas", hp=38, speed=140,
+                        dmg=10, height=62, cost=1),
+    "braas_thierry": dict(sprite="Braas/Thierry Petitbraas", name="Thierry Petitbraas", ai="braas", hp=26, speed=165,
+                          dmg=9, height=56, cost=1),
+    "braas_the": dict(sprite="Braas/The Braas", name="The Braas", ai="braas", hp=160, speed=115, dmg=16, height=88,
+                      cost=3),
 }
 
 # The whole game is about twice as hard as it used to be: every enemy and boss (not The Celestial) gets this much
@@ -531,6 +559,19 @@ BOSSES = {
     "vanmeow": dict(name="David van Meow", sprite="Random shit/David van Meow", hp=1500, height=112, dmg=14,  # was 1650 / 15
                     attacks=["yarn_ball", "zoomies", "hairball", "laser_dot", "scratch"], move="prowl",
                     subtitle="nine lives", item="suit", speed=140),
+    # the Blackout's (a rare global event: events.py) - on no floor's list
+    # a stalker, not a boss fight: no bar, no name cards, no weak stage, and very hard (events.py, boss_moves.mv_creep)
+    "shadow": dict(name="Shadow Ginkel", sprite="Random shit/Shadow Ginkel", hp=5200, height=175, dmg=32,
+                   attacks=["shadow_step", "creeping_dark", "grasp", "eye_beams"], move="creep",
+                   subtitle="he found you", item="essheart", speed=125, event=True, silent=True,
+                   rage={1: 1.7, 2: 2.0, 3: 2.4}),
+    "kebab": dict(name="Kebab Glup", sprite="Random shit/Kebab Glup", hp=2000, height=140, dmg=15,
+                  attacks=["doner_spin", "burrito_bomb", "party_popper", "skewer_throw", "big_bite"],
+                  move="waddle", subtitle="party animal", item="essheart", speed=120),
+    "blossom": dict(name="Thierry Blossom", sprite="Random shit/Thierry Blossom", hp=3600, height=150, dmg=19,
+                    attacks=["petal_storm", "pollen", "thorn_vines", "bloom", "lounger_slide", "sunbathe",
+                             "house_swing"],
+                    move="bask", subtitle="in full bloom", item="essheart", speed=125),  # (was 3000 HP / 17 dmg / 115)
     "dealer": dict(name="Blackjack Dealer", sprite="Random shit/Blackjack Dealer", hp=2200, height=140, dmg=16,
                    attacks=["cards", "hit_or_stand", "roulette", "bust"], move="blink", subtitle="the house always wins", item="deck", speed=125),
 }
@@ -544,7 +585,8 @@ for _bid, (_trig, _secs, _word) in {
         "shalileh": ("stock_crash", 4, "SHOCKED!"), "maikel": ("pop_quiz", 4, "GRADING..."),
         "blaas": ("freeze_field", 4, "FROZEN!"), "arnoud": ("memo_storm", 4, "BURIED!"),
         "golden": ("jackpot", 3.5, "COUNTING..."), "mikamaid": ("mop_sweep", 4.5, "SLIPPED!"),
-        "vanmeow": ("zoomies", 4, "CAT NAP"), "dealer": ("bust", 4, "BUST!")}.items():
+        "vanmeow": ("zoomies", 4, "CAT NAP"), "dealer": ("bust", 4, "BUST!"),
+        "blossom": ("sunbathe", 4, "DOZED OFF!"), "kebab": ("big_bite", 4, "FOOD COMA!")}.items():
     BOSSES[_bid]["weak"] = dict(trigger=_trig, secs=_secs, word=_word)
 
 # --------------------------------------------------------------------------- floors
@@ -557,36 +599,37 @@ FLOORS = [
     dict(name="David's Domain", music="floor1", rooms=11, floor=(44, 56, 66), floor2=(50, 63, 74), wall=(60, 80, 110),
          enemies=["davides", "esvandavid", "sonion", "catboy", "zwarte", "dmario", "jason", "triplet", "skibidi",
                   "yuhaned", "princess", "gentleman"],
-         bosses=["ginkel", "shalileh", "blaas", "vanmeow"]),
+         bosses=["ginkel", "shalileh", "blaas", "vanmeow", "kebab"]),
     # cost_mult: its enemies are the tankiest for their price, so a room buys fewer of them
     dict(name="Streur Syndicate", music="floor2", rooms=13, cost_mult=1.3, floor=(62, 44, 52), floor2=(70, 50, 58), wall=(120, 70, 90),
          enemies=["streur", "backpack", "bluestreur", "cinnamon", "elven", "greenstreur", "sack", "lighthouse",
                   "pinkstreur", "ripped", "trash", "whitestreur", "zwarte"],
-         bosses=["maikel", "arnoud", "mikamaid"]),
+         bosses=["maikel", "arnoud", "mikamaid", "blossom"]),
     # Floor 4: Vault guards end subs 1-2 (VAULT_GUARDS), Golden Arnoud ends sub 3.
     # cost_mult: it borrows Streur Syndicate's tankiest enemies (Trash Streur, Lighthouse), so a room buys a few less
     # ... made a harder floor: fuller rooms (cost_mult was 1.25), regular enemies hit x1.25 and have x1.1 HP (mob_hp / mob_dmg: bosses unchanged), more elites on top of depth
     dict(name="The Golden Vault", style="vault", cost_mult=1.05, mob_hp=1.1, mob_dmg=1.25, elite_bonus=0.08,
-         music="floor3", rooms=15, floor=(70, 60, 36), floor2=(78, 67, 40), wall=(150, 120, 50),
+         music="floor3", rooms=13, floor=(70, 60, 36), floor2=(78, 67, 40), wall=(150, 120, 50),
          enemies=["trash", "lighthouse", "esvandavid", "catboy", "zwarte", "elven", "bluestreur", "backpack",
                   "sonion", "triplet", "yuhaned", "jason", "ripped", "whitestreur", "gentleman", "skibidi"],
          bosses=["golden"]),
     # Floor 5, the last: inspired by NULLSCAPE. Subs 1-2 end in pylon survival rooms, sub 3 is THE CELESTIAL
     # (game/celestial.py); then Ali Shalileh. Its "bosses" list is unused.
     # cost_mult: its enemies cost twice the usual, so rooms were half empty; this fills them like other floors
-    dict(name="The Void", music="void", rooms=14, style="void", cost_mult=0.5, mob_hp=1.1, mob_dmg=1.3, elite_bonus=0.08,
+    dict(name="The Void", music="void", rooms=12, style="void", cost_mult=0.5, mob_hp=1.1, mob_dmg=1.3, elite_bonus=0.08,
          floor=(16, 8, 26), floor2=(22, 12, 34), wall=(10, 4, 18),
          enemies=["baby", "icbm", "mart", "guardian", "vbaby", "vbicbm", "vbguardian"],  # NULLSCAPE's enemies (+ Operator, a per-player event) (game/void_enemies.py); more to come
          bosses=["arnoud", "maikel", "blaas"]),
     # Floor 6, the last and hardest: Ali Shalileh's ballroom (Bach is his favourite). Subs 1-2 end in a tough boss,
     # sub 3's boss door opens onto THE FINAL ENCOUNTER with Ali. hard_hp/hard_dmg = extra on top of depth scaling.
     # Its enemies are its own (game/ballroom_enemies.py).
-    dict(name="The Ball Room", style="ballroom", music="ballroom", rooms=16, floor=(222, 210, 186),
+    dict(name="The Ball Room", style="ballroom", music="ballroom", rooms=13, floor=(222, 210, 186),
          # cost_mult: its musicians cost 6-9 each, so rooms were thin and they rarely got a note in; more of them,
          # each hitting a little softer (hard_dmg was 1.3): the danger comes from how many, not from single hits
          # ... made harder: fuller rooms (cost_mult was 0.55), musicians x1.15 HP (mob_hp, bosses unchanged), more elites
          floor2=(34, 28, 30), wall=(64, 30, 18), hard_hp=1.1, hard_dmg=1.15, elite_bonus=0.12, cost_mult=0.47,
          mob_hp=1.15,
+         room_cap=0.6,  # ... but every musician fills the screen with notes: rooms hold 60% as many (paying the same)
          enemies=["drummer", "ballet", "harp", "keyboard", "bass", "mozart", "pianist", "trumpet"],
          bosses=["golden", "dealer", "blaas", "arnoud", "mikamaid"]),
 ]

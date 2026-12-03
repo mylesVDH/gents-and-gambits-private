@@ -225,6 +225,9 @@ class Run(World):
         rng = random.Random(f"{seed}:{self.loop}:{self.floor_idx}") if seed is not None else random.Random(random.random())
         test = self.forced_boss
         self.level = generate_level(self.floor_idx, self.floor_def, self.loop, len(self.players), rng, test_boss=test)
+        from . import events as EV
+        self.blackout = self.infection = None  # (a running Blackout / Braas Infection ends with its floor)
+        self.event = EV.roll(self, rng)  # the floor's global event (None most floors)
         self.rooms = {}
         self.room = Level(self)
         self.main_room = self.room
@@ -246,6 +249,7 @@ class Run(World):
                     self.spawn_room(z)
         sub = f"Floor {self.floor_idx + 1}  -  Boss Keys 0/3" + (f"  -  Loop {self.loop}" if self.loop else "")
         self.banner(self.floor_def["name"].upper(), sub)
+        EV.announce(self)  # a whole-floor global event: announced after the floor's own banner
         self.emit("floor", None, floor=self.floor_idx)
         for z in self.level.zones:  # the fight rooms' altars: the whole team gathers, someone presses E
             if z.kind in ("boss", "pylon", "challenge"):
@@ -601,6 +605,7 @@ class Run(World):
         # the old trickle never had more than alive_cap() up at once; a room holds at most twice that. The enemies left
         # out still pay: the ones there give their XP and gold too, so a room is worth what it always was
         cap = 2 * (4 + f // 2 + self.coop()["cap"])
+        cap = max(3, int(cap * self.floor_def.get("room_cap", 1.0)))  # a floor whose enemies fill the screen holds fewer
         pay = 1.0
         if len(picks) > cap:
             total = sum(c for _e, _l, c in picks)
@@ -714,9 +719,8 @@ class Run(World):
         n = 0
         cap = cap if cap is not None else 10 + 2 * (len(self.players) - 1)
         alive_of = {}
-        for e in self.enemies:
-            if not e.dead:
-                alive_of[e.eid] = alive_of.get(e.eid, 0) + 1
+        for e in self.fight_enemies():  # this fight's own: the other rooms' patrols filled every type's cap
+            alive_of[e.eid] = alive_of.get(e.eid, 0) + 1
         coop_cap = 1 + 0.5 * (len(self.players) - 1)
         cm = self.floor_def.get("cost_mult", 1.0)  # a late floor re-using cheap early enemies prices them up
         while budget >= 1 and n < cap:
@@ -782,6 +786,9 @@ class Run(World):
         self.boss_hits_start = {p.pid: p.hits_taken for p in self.players}
 
     def start_dealer_fight(self, pos):
+        from . import events as EV
+        if EV.powered_off(self):  # (no boss fights in the Blackout)
+            return
         z = self.level.zone_at(pos) if self.level is not None else None
         if z is not None and z.gates and self.arena is None:  # the shrine's gate shuts: the dealer's table
             self.enter_arena(z)
@@ -1650,7 +1657,7 @@ class Run(World):
         return dmg
 
     def leech_heal(self, p, amt):
-        """Healing from hitting things (Juice Box, Hall Monitor Badge, Gilded attack): capped per second so fast
+        """Healing from hitting things (Juice Box, Sheriff Badge, Gilded attack): capped per second so fast
         guns can't out-heal everything."""
         amt = min(amt, getattr(p, "leech", 0.0))
         if amt > 0:
@@ -1729,6 +1736,9 @@ class Run(World):
             p = None
         killer = p or self.players[0]
         killer.kills += 1
+        kl = self.__dict__.setdefault("kill_log", [])  # every kill's look, for the results screen's ball pit
+        if len(kl) < 3000:
+            kl.append(("B:" if e.boss else "") + str(e.sprite))
         self.stats["kills"] += 1
         self.emit("kill", killer, key=e.key, elite=bool(e.elite))
         self.quest_event("kill", elite=bool(e.elite))
@@ -1842,6 +1852,8 @@ class Run(World):
         for p in self.players:
             p.update(dt, self, inputs.get(p.pid, EMPTY_INPUT))
         self.update_zones()
+        from . import events as EV
+        EV.update(self, dt)  # global events: a timed one going off, a Blackout / Braas Infection playing out
         self._reveal_t = getattr(self, "_reveal_t", 0.0) - dt
         if self._reveal_t <= 0 and self.level is not None and self.players and not isinstance(self.room, ArenaRoom):
             # the team's map: one teammate's view a tick, round the team (the local view is the draw's own)
@@ -1877,7 +1889,10 @@ class Run(World):
             pressed = inputs.get(p.pid, EMPTY_INPUT).get("pressed", ())
             if "interact" in pressed:
                 it = self.nearest_interactable(p)
-                if it is not None:
+                from . import events as EV
+                if it is not None and EV.powered_off(self) and type(it).__name__ in EV.POWERLESS:
+                    self.gate_toast(p, "The power is out.", (220, 120, 140))
+                elif it is not None:
                     it.interact(self, p)
             for it in self.room.interactables:
                 if isinstance(it, BoonOrb) and it.alive and p.pid not in it.claimed and \
@@ -2037,7 +2052,7 @@ class Run(World):
                         shopkeeper.on_shot(self)
             else:
                 for p in alive_players:
-                    if p.bubble_t > 0 and b.pos.distance_to(p.pos - V(0, 20)) < 62:
+                    if p.bubble_t > 0 and b.kind != "house" and b.pos.distance_to(p.pos - V(0, 20)) < 62:
                         b.alive = False
                         self.fx.trail(b.pos, (150, 220, 255), 4)
                         p.bubble_eaten += 1
@@ -2051,6 +2066,8 @@ class Run(World):
                             continue
                         if p.hurt(b.dmg, self, source=b.by) and b.chill:
                             p.chill_t = 2.0
+                        if b.kind == "house":  # a whole house: it hits you and keeps going (your hit time saves you)
+                            continue
                         b.alive = False
                         break
 

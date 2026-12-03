@@ -141,6 +141,7 @@ class Weapon:
 
 
 class Player:
+    ride_t = 0.0  # Glup's Nuke Ride: > 0 while he rides it (a safety stop counts down; 0 = on foot)
     def __init__(self, run, char, upgrades, pid=0, name="Player"):
         self.run = run
         self.pid = pid
@@ -415,7 +416,7 @@ class Player:
                              bullet=_SWING)
             if self.slots["attack"] == "bw_attack" and not e.boss and e.pos != self.pos:
                 e.knock += (e.pos - self.pos).normalize() * 180
-        if targets and self.items.get("volcano"):  # Volcano Project: one small pop on the nearest hit
+        if targets and self.items.get("volcano"):  # Volcano Kit: one small pop on the nearest hit
             near = min(targets, key=lambda e: e.pos.distance_to(origin))
             run.explode(near.pos, 75, base * 0.25 * proc ** 0.5, "player", (255, 150, 60), src=self)
         riposte = AB.val(self, "blade_riposte")  # Riposte: batted bullets hit harder and fly faster
@@ -481,9 +482,14 @@ class Player:
         if d.get("guided"):
             b.guided, b.homing = True, 0  # steers toward the cursor; the homing item must not pull it to enemies
         if volcano:
-            b.explode_mult = 0.25 * proc ** 0.5  # Volcano Project: a small pop for crowds, not a second bullet
+            b.explode_mult = 0.25 * proc ** 0.5  # Volcano Kit: a small pop for crowds, not a second bullet
         if d.get("rev"):
             b.rev = d["rev"]  # boomerang: turns round and comes back
+        if d.get("wobble"):  # Glup's Flash rockets: each one curves off a little, its own way
+            b.spin = random.uniform(-d["wobble"], d["wobble"])
+        if d.get("napalm"):  # Glup's Flash rockets: a pool of fire where each one bursts
+            r, dps, life = d["napalm"]
+            b.napalm = (r, dps * self.damage_mult(), life)
         if d.get("shards"):  # Star Cannon: bursts into shards where it hits
             b.shards, b.shard_dmg = d["shards"], d.get("shard_dmg", 0.35)
 
@@ -563,6 +569,9 @@ class Player:
             self.aim = angle_to(self.pos, aim)
         self.facing = 1 if math.cos(self.aim) >= 0 else -1
 
+        if self.ride_t > 0:  # Glup on his rocket: it does the moving (no walking, dashing or shooting)
+            self.update_ride(dt, run)
+            return
         mv = V(inp.get("move", (0, 0)))
         if mv.length_squared() > 0:
             mv = mv.normalize()
@@ -870,6 +879,8 @@ class Player:
             if spf:
                 self.shield_hp = max(self.shield_hp, min(self.shield_hp + spf, self.stats["shield"] + spf))
             run.sound.play("pickup", pos=self.pos)
+        elif sp == "rocketride":
+            self.start_ride(run, aim)
         elif sp == "blink":
             to = aim - self.pos
             a, b = self.travel(run, to.normalize() if to.length_squared() > 1 else vec_from_angle(self.aim),
@@ -1061,7 +1072,7 @@ class Player:
         """soft = damage over time (no i-frames granted, ignored during i-frames)."""
         if self.dead or self.downed or dmg <= 0 or self.boon_choice or self.god:
             return False
-        if self.inv > 0 or self.dash_t > 0 or self.sick_t > 0:
+        if self.inv > 0 or self.dash_t > 0 or self.sick_t > 0 or self.ride_t > 0:
             return False
         if not soft and getattr(self, "umbrella", 0) > 0:  # Umbrella: the first hit in a room
             self.umbrella -= 1
@@ -1187,7 +1198,9 @@ class Player:
             return
         if self.inv > 0 and self.dash_t <= 0 and int(self.inv * 20) % 2 == 0 and self.sick_t <= 0:
             return self.draw_gun(surf, x, y)
-        bob = abs(math.sin(self.walk_t * 12)) * 4 if self.vel.length() > 30 else 0
+        if self.ride_t > 0:
+            self.draw_ride(surf, x, y)
+        bob = abs(math.sin(self.walk_t * 12)) * 4 if self.vel.length() > 30 and self.ride_t <= 0 else 0
         variant = "flash" if self.flash > 0 else None
         img = assets.get(self.sprite, self.height, flip=self.facing < 0, variant=variant)
         if self.dash_t > 0:
@@ -1195,13 +1208,122 @@ class Player:
             ghost.set_alpha(90)
             surf.blit(ghost, ghost.get_rect(midbottom=(x - self.dash_dir.x * 24, y + 18 - bob - self.dash_dir.y * 24)))
         surf.blit(img, img.get_rect(midbottom=(x, y + 18 - bob)))
-        self.draw_gun(surf, x, y)
+        if self.ride_t <= 0:  # (on the rocket both paws hold on)
+            self.draw_gun(surf, x, y)
         if self.bubble_t > 0:
             pygame.draw.circle(surf, (140, 220, 255), (int(x), int(y - 20)), 62, 3)
         if self.sick_t > 0:
             pygame.draw.circle(surf, (255, 255, 160), (int(x), int(y - 20)), 50, 2)
         if self.boon_choice:
             draw_text(surf, assets.font(20, True), "choosing a blessing...", (x, y - 70), (255, 230, 150), "center")
+
+    # ------------------------------------------------------------------ Glup's Nuke Ride (special id "rocketride")
+    RIDE_SPEED0 = 280.0  # px/s at launch: slow and nimble...
+    RIDE_SPEED = 1150.0  # ...speeding up to this (ease-in over RIDE_RAMP seconds)
+    RIDE_RAMP = 3.2      # s to top speed (was 1.3)
+    RIDE_TURN = 7.0      # rad/s at launch speed; it turns less the faster it goes (x (speed0 / speed) ^ 0.8)
+    RIDE_TIME = 30.0     # no fuel limit: it flies until it hits an enemy or a wall (this is only a safety stop)
+    RIDE_DMG = 520       # the nuke (x the special multiplier): his special is slow and hits very hard
+    RIDE_RADIUS = 300
+
+    def start_ride(self, run, aim):
+        """Nuke Ride: Glup hops on a nuke, launched at the cursor."""
+        to = V(aim) - self.pos
+        self.ride_dir = to.normalize() if to.length_squared() > 1 else vec_from_angle(self.aim)
+        self.ride_t = self.RIDE_TIME
+        self.ride_m = self.special_mult()
+        self.ride_age = 0.0
+        self.ride_drop = 0.0
+        self.dash_t = 0.0
+        run.fx.add_shake(5, player=True)
+        run.sound.play("shoot_heavy", pos=self.pos)
+
+    def update_ride(self, dt, run):
+        """Steer the nuke at the cursor (the mouse); it goes off on the first enemy it reaches or against a wall (no
+        fuel limit). Nothing hurts him while he rides."""
+        self.ride_t -= dt
+        self.ride_age += dt
+        k = min(1.0, self.ride_age / (self.RIDE_RAMP * (1 - AB.val(self, "ride_fuel") / 100)))  # Thrusters
+        speed = self.RIDE_SPEED0 + (self.RIDE_SPEED - self.RIDE_SPEED0) * k * k  # ease in: slow, then roaring
+        want = self.aim_pos - self.pos
+        if want.length_squared() > 100:
+            diff = math.atan2(self.ride_dir.cross(want), self.ride_dir.dot(want))
+            agile = (self.RIDE_SPEED0 / speed) ** 0.8
+            turn = self.RIDE_TURN * agile * (1 + AB.val2(self, "ride_fuel") / 100) * dt
+            self.ride_dir.rotate_ip_rad(max(-turn, min(turn, diff)))
+            self.ride_dir.normalize_ip()
+        self.vel = self.ride_dir * speed
+        before = V(self.pos)
+        self.move(dt, run)
+        blocked = self.pos.distance_to(before) < speed * dt * 0.5
+        run.fx.trail(self.pos - self.ride_dir * 40, (255, 150, 60), int(5 + 5 * k), 0.35)
+        nap = AB.val(self, "ride_napalm")
+        if nap:  # Napalm Trail
+            self.ride_drop -= dt
+            if self.ride_drop <= 0:
+                self.ride_drop = 0.07
+                run.hazards.append(Hazard(self.pos - self.ride_dir * 30, 36, nap * self.ride_m, 2.5, "player", "fire",
+                                          (255, 110, 40), src=self))
+        hit = any(e.active and not e.dead and not getattr(e, "invuln", False) and e.alpha >= 90
+                  and e.pos.distance_to(self.pos) < e.radius + self.radius + 12 for e in run.enemies)
+        if hit or blocked or self.ride_t <= 0:
+            self.ride_boom(run)
+
+    def ride_boom(self, run):
+        """The nuke goes off under him: a white flash, a huge blast with two shockwaves, a mushroom cloud and a field
+        of fire. Glup walks out of it."""
+        self.ride_t = 0.0
+        self.vel = V()
+        big = AB.val(self, "ride_boom")
+        radius = self.RIDE_RADIUS * (1 + big / 100)
+        dmg = self.RIDE_DMG * self.ride_m * (1 + AB.val2(self, "ride_boom") / 100)
+        c = V(self.pos)
+        run.explode(c, radius, dmg, "player", (255, 230, 160), burn=25, src=self)
+        run.flash_screen((255, 250, 230), 0.35)
+        run.fx.add_shake(22)
+        run.fx.ring(c, radius * 1.35, (255, 200, 120), 0.7)
+        run.schedule(0.15, lambda: run.fx.ring(c, radius * 1.8, (255, 140, 60), 0.9))
+        run.fx.burst(c, (255, 250, 220), 30, 520, 0.5, 7)  # sparks off the fireball
+        run.fx.nuke(c, radius / self.RIDE_RADIUS)  # the mushroom cloud
+        for i in range(10):  # fire everywhere it went off
+            p = c + vec_from_angle(math.tau * i / 10 + random.uniform(-0.2, 0.2), radius * random.uniform(0.25, 0.75))
+            run.hazards.append(Hazard(p, 52, 26 * self.ride_m, 4.0, "player", "fire", (255, 120, 40), src=self))
+        run.sound.play("explode", pos=c)
+        run.schedule(0.12, lambda: run.sound.play("explode", 0.0, c))
+        self.inv = max(self.inv, 0.5)  # a moment to land
+        ej = AB.val(self, "ride_eject")
+        if ej:  # Eject!
+            self.barrier += ej
+
+    def draw_ride(self, surf, x, y):
+        """The nuke under his feet while he rides it, pointing where he flies (he is drawn on top of it): a white
+        bomb with a radiation sign, red fins and nose."""
+        d = self.vel.normalize() if self.vel.length_squared() > 1 else vec_from_angle(self.aim)
+        c = V(x, y + 12)
+        tail, nose = c - d * 62, c + d * 62
+        side = V(-d.y, d.x)
+        flame = tail - d * (22 + random.uniform(0, 16))
+        pygame.draw.circle(surf, (255, 120, 30), (int(flame.x), int(flame.y)), 13)
+        pygame.draw.circle(surf, (255, 230, 140), (int(tail.x - d.x * 8), int(tail.y - d.y * 8)), 9)
+        for k in (1, -1):  # fins
+            pygame.draw.polygon(surf, (30, 20, 20), [tail + d * 22, tail - d * 6 + side * 24 * k, tail + d * 4])
+            pygame.draw.polygon(surf, (200, 50, 40), [tail + d * 19, tail - d * 3 + side * 20 * k, tail + d * 6])
+        pygame.draw.line(surf, (30, 30, 34), tail, nose, 30)
+        pygame.draw.line(surf, (226, 228, 232), tail, nose, 24)
+        pygame.draw.line(surf, (255, 255, 255), tail + side * 5, nose + side * 5, 4)
+        pygame.draw.circle(surf, (30, 20, 20), (int(nose.x), int(nose.y)), 15)
+        pygame.draw.circle(surf, (220, 60, 50), (int(nose.x), int(nose.y)), 13)
+        mid = (tail + nose) / 2  # the radiation sign: yellow disc, three black blades, a black hub
+        pygame.draw.circle(surf, (30, 30, 34), (int(mid.x), int(mid.y)), 12)
+        pygame.draw.circle(surf, (255, 214, 40), (int(mid.x), int(mid.y)), 11)
+        base = math.atan2(d.y, d.x)
+        for b in range(3):
+            a0 = base + b * math.tau / 3
+            pts = [(mid.x, mid.y)] + [(mid.x + math.cos(a0 + t / 6 * 1.05) * 10, mid.y + math.sin(a0 + t / 6 * 1.05) * 10)
+                                      for t in range(7)]
+            pygame.draw.polygon(surf, (30, 30, 34), pts)
+        pygame.draw.circle(surf, (255, 214, 40), (int(mid.x), int(mid.y)), 4)
+        pygame.draw.circle(surf, (30, 30, 34), (int(mid.x), int(mid.y)), 2)
 
     def draw_gun(self, surf, x, y):
         """The weapon's own model in the hand: kicks back a little on every shot, tips up while reloading."""

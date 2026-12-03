@@ -79,6 +79,9 @@ class App:
         s = self.meta.settings
         from . import entities
         entities.CONTRAST = s.get("bullet_style") == "contrast"
+        from . import world
+        world.SHOW_HITBOXES = bool(s.get("show_hitboxes"))
+        world.SHOW_PLAYER_HITBOX = bool(s.get("show_player_hitbox"))
         self.presence.enabled = bool(s.get("discord", True))
         self.presence_t = 0.0
         from . import i18n

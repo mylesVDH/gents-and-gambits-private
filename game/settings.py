@@ -36,8 +36,12 @@ ROOM_SCALE = 1.2  # every room 20% wider and taller than it used to be (The Cele
 #                   rooms and Ali's arena keep one screen: their fights are laid out for it)
 
 
+ROOM_GROWTH_LATE = 0.05  # ... and only 5% a floor past floor 4 (the late maps were getting huge): F5 1.35x, F6 1.4x
+
+
 def room_size_for(floor_idx):
-    k = ROOM_SCALE * (1 + ROOM_GROWTH * max(0, min(5, floor_idx)))
+    f = max(0, min(5, floor_idx))
+    k = ROOM_SCALE * (1 + ROOM_GROWTH * min(f, 3) + ROOM_GROWTH_LATE * max(0, f - 3))
     return (int(BASE_ROOM[0] * k) // 2 * 2, int(BASE_ROOM[1] * k) // 2 * 2)
 
 

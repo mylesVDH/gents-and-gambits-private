@@ -15,6 +15,7 @@ from .session import Session, clean_name
 from .achievements import ACHIEVEMENTS
 from .voice import capture_devices
 from .audio import TRACKS
+from .i18n import verbatim
 from . import content as C
 from . import abilities as AB
 
@@ -223,7 +224,7 @@ class UpgradeTreeScene(MenuScene):
             self.app.tracker.check()
             sess = getattr(self.back, "session", None)
             if sess is not None and sess.me:
-                sess.me["upgrades"] = dict(m.upgrades)
+                sess.send_upgrades()  # (a client: the host hears about it)
         else:
             self.msg, self.msg_t = ("Needs the upgrade before it first" if locked else "Not enough essence"), 2.5
 
@@ -876,8 +877,12 @@ class LobbyScene(MenuScene):
         self.code = ""
         self.cheats_open = False
         self.keypad = None  # the code screen: dict(digits, shake, wrong)
-        self.cheat_tab = "run"  # run | test | profile
-        self.cheat = dict(god=False, start_floor=0, boss="", items=0, gold=0, enemy="", phase=1, attack="")
+        self.cheat_tab = "run"  # run | test | profile | sounds
+        self.snd_kind = "fx"  # the sound tester's list: fx | songs
+        self.snd_scroll = 0
+        self.snd_last = None  # the sound tester's last pick (shown as "playing")
+        self.snd_song = False  # a song preview is playing (the lobby's music comes back when the menu closes)
+        self.cheat = dict(god=False, start_floor=0, boss="", items=0, gold=0, enemy="", phase=1, attack="", event="")
         self.msg = ""
         self.msg_t = 0.0
         self.confirm_reset = 0.0
@@ -934,6 +939,8 @@ class LobbyScene(MenuScene):
         c = self.cheat
         if c["god"]:
             opts["god"] = True
+        if c.get("event"):
+            opts["event"] = c["event"]
         if c["start_floor"] or floor_now:
             opts["start_floor"] = c["start_floor"]
         if c["items"]:
@@ -987,6 +994,9 @@ class LobbyScene(MenuScene):
             elif e.unicode and e.unicode.isdigit():
                 self.keypad_digit(e.unicode)
             return
+        if e.type == pygame.MOUSEWHEEL and self.cheats_open and self.cheat_tab == "sounds":
+            self.snd_scroll = max(0, self.snd_scroll - e.y * 2)
+            return
         if e.type == pygame.KEYDOWN:
             if e.key == pygame.K_ESCAPE:
                 if self.cheats_open:
@@ -1008,6 +1018,8 @@ class LobbyScene(MenuScene):
 
     def update(self, dt):
         super().update(dt)
+        if self.snd_song and not self.cheats_open:  # the cheat menu closed on a song preview: the lobby's music again
+            self.snd_stop()
         self.msg_t -= dt
         self.confirm_reset -= dt
         if self.keypad is not None:
@@ -1309,7 +1321,7 @@ class LobbyScene(MenuScene):
             T.text(surf, T.body(11), k, (b.x + 12, b.y + 8), T.MUTED)
             T.text(surf, T.display(20), v, (b.x + 12, b.y + 26), T.TEXT)
         y += 90
-        bonus = ", ".join((f"+{int(v * 100)}% {k}" if isinstance(v, float) and v < 1 else f"+{v:g} {k}")
+        bonus = ", ".join((f"{int(v * 100):+d}% {k}" if isinstance(v, float) and v < 1 else f"{v:+g} {k}")
                           for k, v in ch.get("stats", {}).items()) or "none"
         wnames = " + ".join(C.WEAPONS[k]["name"] for k in ch.get("weapons", [C.starter_weapon(ch)]))
         special_desc = ch["desc"].split(" Special:")[1].split(" - ", 1)[-1].strip() if " Special:" in ch.get("desc", "") else ""
@@ -1462,7 +1474,7 @@ class LobbyScene(MenuScene):
         if not s.online:
             info = pygame.Rect(r.x + cw + gap, r.y + 28, r.width - cw - gap, ch_)
             T.box(surf, info, T.SURF, T.LINE, 2)
-            lines = ["Solo run: downed means dead, but Death Defiance", "and the Spare Uniform still save you.",
+            lines = ["Solo run: downed means dead, but Death Defiance", "and the Spare Suit still save you.",
                      "Host co-op from the main menu to play with up to 8."]
             for i, ln in enumerate(lines):
                 T.text(surf, T.body(15), ln, (info.x + 20, info.y + 22 + i * 26), T.TEXT_2)
@@ -1545,7 +1557,7 @@ class LobbyScene(MenuScene):
                 ("SPECIAL", f"{sp['name']} (right mouse) · {sp['cd']:g}s cooldown")]
         if " Special:" in ch.get("desc", ""):
             rows.append(("", ch["desc"].split(" Special:")[1].split(" - ", 1)[-1].strip()))
-        bonus = ", ".join((f"+{int(v * 100)}% {k}" if isinstance(v, float) and v < 1 else f"+{v:g} {k}")
+        bonus = ", ".join((f"{int(v * 100):+d}% {k}" if isinstance(v, float) and v < 1 else f"{v:+g} {k}")
                           for k, v in ch.get("stats", {}).items())
         rows.append(("BONUS", bonus or "none"))
         for label, val in rows:
@@ -1630,7 +1642,7 @@ class LobbyScene(MenuScene):
 
     # --------------------------------------------------------------- cheats
     def draw_cheats(self, surf):
-        """The cheat menu: three tabs (RUN, TEST, PROFILE) so only one group of cheats shows at a time."""
+        """The cheat menu: four tabs (RUN, TEST, PROFILE, SOUNDS) so only one group of cheats shows at a time."""
         m = self.app.meta
         s = self.session
         c = self.cheat
@@ -1653,7 +1665,8 @@ class LobbyScene(MenuScene):
         nav = pygame.Rect(r.x, top, 200, foot - top)
         pygame.draw.line(surf, T.LINE, (nav.right, nav.y + 1), (nav.right, nav.bottom - 1))
         tabs = [("run", "RUN", "God mode, floor, bonuses"), ("test", "TEST", "Bosses, attacks, enemies"),
-                ("profile", "PROFILE", "Unlocks and resets")]
+                ("profile", "PROFILE", "Unlocks and resets"), ("sounds", "SOUNDS", "Every sound and song"),
+                ("events", "EVENTS", "Test the global events")]
         mouse = pygame.mouse.get_pos()
         for i, (tid, label, sub) in enumerate(tabs):
             tr = pygame.Rect(nav.x + 12, nav.y + 16 + i * 68, nav.width - 24, 62)
@@ -1669,10 +1682,14 @@ class LobbyScene(MenuScene):
         host = s.mode != "client"
         if self.cheat_tab == "profile":
             self.cheats_profile(surf, body, m, s)
+        elif self.cheat_tab == "sounds":
+            self.cheats_sounds(surf, body)
         elif not host:
             T.text(surf, T.body(16), "Only the host sets up the run.", body.center, T.MUTED, "center")
         elif self.cheat_tab == "run":
             self.cheats_run(surf, body, c)
+        elif self.cheat_tab == "events":
+            self.cheats_events(surf, body, c)
         else:
             self.cheats_test(surf, body, c)
         # footer: the last message, else the rules
@@ -1684,6 +1701,65 @@ class LobbyScene(MenuScene):
             T.text(surf, T.body(13), "Cheats apply when the run starts.", (r.right - 26, foot + 21), T.MUTED,
                    "midright")
 
+    def cheats_sounds(self, surf, b):
+        """The sound tester: every sound effect and every song in the game, click one to hear it."""
+        snd = self.app.sound
+        fx, songs = snd.catalog()
+        items = fx if self.snd_kind == "fx" else songs
+        half = (b.width - 20) // 2
+        self.chips(surf, pygame.Rect(b.x, b.y, half + 120, 40), ["fx", "songs"], self.snd_kind, self.snd_pick_kind,
+                   {"fx": "EFFECTS", "songs": "SONGS"})
+        self.ui.button(surf, pygame.Rect(b.right - 140, b.y, 140, 40), "STOP", self.snd_stop, size=18,
+                       accent=T.RED)
+        cols, rh = 2, 32
+        area = pygame.Rect(b.x, b.y + 54, b.width, b.height - 54 - 26)
+        rows_vis = area.height // rh
+        max_scroll = max(0, (len(items) + cols - 1) // cols - rows_vis)
+        self.snd_scroll = max(0, min(self.snd_scroll, max_scroll))
+        cw = (area.width - 8 * (cols - 1)) // cols
+        with verbatim():  # sound and song ids, as the code names them
+            for i, name in enumerate(items):
+                row = i // cols - self.snd_scroll
+                if not 0 <= row < rows_vis:
+                    continue
+                br = pygame.Rect(area.x + (i % cols) * (cw + 8), area.y + row * rh, cw, rh - 4)
+                ready = self.snd_kind == "fx" or name in snd.music_ready
+                self.ui.button(surf, br, name, lambda n=name: self.snd_try(n), size=17,
+                               selected=name == self.snd_last, color=None if ready else T.MUTED)
+            T.text(surf, T.body(13), f"{len(items)}", (b.x + half + 140, b.y + 20), T.MUTED, "midleft")
+        if self.snd_song and self.snd_last not in snd.music_ready:
+            T.text(surf, T.body(13), "Making that song...", (b.x, b.bottom - 4), T.MUTED, "bottomleft")
+        elif not self.snd_last:
+            T.text(surf, T.body(13), "Click a sound to hear it.", (b.x, b.bottom - 4), T.MUTED, "bottomleft")
+        if max_scroll:
+            T.text(surf, T.body(12, True), "scroll for more", (b.right, b.bottom - 4), T.MUTED, "bottomright")
+
+    def snd_pick_kind(self, kind):
+        if kind != self.snd_kind and not self.snd_song:
+            self.snd_last = None
+        self.snd_kind = kind
+        self.snd_scroll = 0
+
+    def snd_try(self, name):
+        """Play one entry of the sound tester (a song replaces the lobby's music until STOP or the menu closes)."""
+        self.snd_last = name
+        if self.snd_kind == "fx":
+            self.app.sound.play(name, min_gap=0)
+        else:
+            self.app.sound.music(name, exact=True)
+            self.snd_song = True
+
+    def snd_stop(self):
+        """Cut every sound the tester started and bring the lobby's music back."""
+        try:
+            pygame.mixer.stop()
+        except pygame.error:
+            pass
+        self.snd_last = None
+        if self.snd_song:
+            self.snd_song = False
+            self.app.sound.music(self.music)
+
     def chips(self, surf, rect, values, current, on_pick, labels=None):
         """A row of one-click choices (the selected one lit)."""
         n = len(values)
@@ -1692,6 +1768,38 @@ class LobbyScene(MenuScene):
             cr = pygame.Rect(int(rect.x + i * (w + 6)), rect.y, int(w), rect.height)
             self.ui.button(surf, cr, (labels or {}).get(v, str(v)), lambda v=v: on_pick(v), size=18,
                            selected=v == current)
+
+    def cheats_events(self, surf, b, c):
+        """The event tester: every global event, with a button that starts a run (floor 2 or the floor picked on
+        the RUN tab) where it happens - a timed one goes off a few seconds in."""
+        from .events import EVENTS
+        T.caps(surf, "GLOBAL EVENTS", (b.x, b.y), T.MUTED, 12)
+        y = b.y + 26
+        for k, d in EVENTS.items():
+            row = pygame.Rect(b.x, y, b.width, 78)
+            pygame.draw.rect(surf, T.SURF_HI, row)
+            name = d["name"] + ("  (rare)" if d.get("rare") else "")
+            T.text(surf, T.display(17), name, (row.x + 16, row.y + 10), T.TEXT)
+            for i, ln in enumerate(T.wrap(T.body(13), d["desc"], row.width - 200)[:2]):
+                T.text(surf, T.body(13), ln, (row.x + 16, row.y + 36 + i * 18), T.TEXT_2)
+            self.ui.button(surf, pygame.Rect(row.right - 160, row.y + 17, 144, 44), "TEST",
+                           lambda k=k: self.test_event(c, k), primary=True, accent=T.RED, size=18)
+            y += 90
+        T.caps(surf, "ON NORMAL RUNS", (b.x, y + 6), T.MUTED, 12)
+        evs = ["", "none"] + list(EVENTS)
+        self.chips(surf, pygame.Rect(b.x, y + 30, b.width, 44), evs, c.get("event", ""),
+                   lambda v: c.update(event=v), dict({"": "Random", "none": "Never"},
+                                                     **{k: d["name"].title() for k, d in EVENTS.items()}))
+
+    def test_event(self, c, k):
+        keep = c.get("event", "")
+        c["event"] = k
+        if c["start_floor"] < 1:
+            c["start_floor"] = 1
+        try:
+            self.start(floor_now=True)
+        finally:
+            c["event"] = keep
 
     def cheats_run(self, surf, b, c):
         self.ui.toggle(surf, pygame.Rect(b.x, b.y, b.width, 44), c["god"], lambda v: c.update(god=v), "God mode")
@@ -2015,10 +2123,14 @@ class SettingsScene(MenuScene):
             seen = bool(self.app.meta.hints_seen)
             self.ui.button(surf, pygame.Rect(x + w - 136, r.y + 208, 136, 40), "SHOW AGAIN", self.reset_hints,
                            size=16, enabled=seen)
-            self.ui.cycle(surf, pygame.Rect(x, r.y + 256, w, 40), ["normal", "contrast"], st.get("bullet_style", "normal"),
+            self.ui.toggle(surf, pygame.Rect(x, r.y + 256, half, 40), st.get("show_hitboxes", False),
+                           lambda v: self.set("show_hitboxes", v), "Hitboxes")
+            self.ui.toggle(surf, pygame.Rect(x + w - half, r.y + 256, half, 40), st.get("show_player_hitbox", False),
+                           lambda v: self.set("show_player_hitbox", v), "Player hitbox")
+            self.ui.cycle(surf, pygame.Rect(x, r.y + 304, w, 40), ["normal", "contrast"], st.get("bullet_style", "normal"),
                           lambda v: self.set("bullet_style", v), "Enemy bullets",
                           {"normal": "Normal", "contrast": "High contrast"})
-            self.ui.cycle(surf, pygame.Rect(x, r.y + 304, w, 40), [47474, 47475, 47476, 27015, 7777], st["port"],
+            self.ui.cycle(surf, pygame.Rect(x, r.y + 352, w, 40), [47474, 47475, 47476, 27015, 7777], st["port"],
                           lambda v: self.set("port", v), "Network port (host & join)")
             from . import i18n
             self.ui.cycle(surf, pygame.Rect(r.centerx + 20, r.y + 70, w, 40), list(i18n.LANGS), st.get("lang", "en"),
@@ -2028,12 +2140,12 @@ class SettingsScene(MenuScene):
                        T.ORANGE)
             self.draw_updates(surf, pygame.Rect(r.centerx + 20, r.y + 160, w, 230))
             # reset progress: two clicks within 3 s
-            T.caps(surf, "PROGRESS", (x, r.y + 376), T.MUTED, 13)
+            T.caps(surf, "PROGRESS", (x, r.y + 424), T.MUTED, 13)
             T.text(surf, T.body(14), "Wipes essence, upgrades, unlocked characters, trophies, the index and run "
-                                     "stats.", (x, r.y + 400), T.TEXT_2)
-            T.text(surf, T.body(14), "Your settings and name stay. This cannot be undone.", (x, r.y + 420), T.TEXT_2)
+                                     "stats.", (x, r.y + 448), T.TEXT_2)
+            T.text(surf, T.body(14), "Your settings and name stay. This cannot be undone.", (x, r.y + 468), T.TEXT_2)
             armed = self.confirm_reset > 0
-            self.ui.button(surf, pygame.Rect(x, r.y + 452, 300, 48),
+            self.ui.button(surf, pygame.Rect(x, r.y + 500, 300, 48),
                            "CLICK AGAIN TO RESET" if armed else "RESET PROGRESS", self.reset_progress,
                            accent=T.RED, color=T.RED, selected=armed, size=22)
         if self.msg_t > 0:

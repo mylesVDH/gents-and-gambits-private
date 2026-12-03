@@ -1,6 +1,21 @@
 """Update log shown on the main menu (newest first). Add an entry at the top for every release."""
 
 UPDATES = [
+    dict(version="0.20", date="2026-12-03", title="Lights out",
+         notes=["New playable character: Glup, The Bombardier (2500 essence). Lots of HP and armour but slow, with the Flash Quad Launcher: four incendiary rockets that burst into fire",
+                "Glup's ability, Nuke Ride: ride your own nuke into the enemy, steering it with the mouse. It starts slow and agile, speeds up, and goes off in a mushroom cloud. Upgrades: Bigger Payload, Thrusters, Napalm Trail and Eject!",
+                "Global events: some floors have one. LIGHTS OUT: the whole floor is dark, your flashlight (it points at your cursor) is all you see by, and there is no music",
+                "BRAAS INFECTION: partway through the floor, Braas crawl out all around you and hunt you down for 15 seconds",
+                "Global events never start during a boss fight, and the lights come back on for a boss fight on a Lights Out floor",
+                "New boss on David's Domain: Kebab Glup, the party animal (each run picks four of the floor's five bosses)",
+                "New boss on the Streur Syndicate: Thierry Blossom, in full bloom. Petals, pollen, thorn vines, a sun lounger charge, and HOUSE CALL: he whirls a house on a rope and lets it fly round the arena",
+                "New death animation: when everyone is down, your character splits in half and the screen fades to the results",
+                "New results screen: your run's stats on the left, and every enemy you killed piles up in a ball pit on the right (push them about with the mouse)",
+                "Co-op results: everyone votes to RETURN TO LOBBY or PLAY AGAIN, and up to 8 players are listed",
+                "Fixed: in co-op, Death Defiance and other upgrades bought after joining the lobby (or between runs) didn't count in the game",
+                "Floors 5 and 6 are smaller: their rooms grow less from floor to floor",
+                "Renamed the school-themed items, actives, synergies, the Boomerang Cane and seven achievements (anything you unlocked stays unlocked)",
+                "Cheat menu: a SOUNDS tab plays every sound and song, and an EVENTS tab starts a global event"]),
     dict(version="0.19", date="2026-12-02", title="Sound, spectating and bosses",
          notes=["Fixed: in co-op, pressing SPACE (dash) in Ali's final or The Celestial's fight crashed everyone but the host",
                 "Ali Shalileh's final: touching his body no longer hurts (his picture is much bigger than he is); only his WALTZ dash hits",

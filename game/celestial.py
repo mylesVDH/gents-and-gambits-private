@@ -19,7 +19,7 @@ import math
 import os
 import random
 import pygame
-from .settings import W, H, ROOM, ROOM_OUTER, SPRITE_DIR
+from .settings import W, H, ROOM, ROOM_OUTER, VIEW, SPRITE_DIR
 from .util import V, vec_from_angle, draw_text, wrap_text
 from .enemies import Enemy
 from .entities import Interactable, Beam
@@ -30,7 +30,7 @@ RED = (235, 40, 70)
 TAU = math.tau
 
 INTRO_LINES = ["...SO. THE INSECTS FOUND THEIR WAY DOWN.",
-               "YOU CRAWLED THROUGH EVERY FLOOR OF THIS DREAMING SCHOOL, CHASING LIGHT.",
+               "YOU CRAWLED THROUGH EVERY FLOOR OF THIS DREAMING WORLD, CHASING LIGHT.",
                "EVERY STEP ONLY SANK YOU DEEPER INTO THE VOID.",
                "A FLOWER THAT BLOOMS IN THE DARK STILL WITHERS.",
                "COME, THEN. WILT WITH ME."]
@@ -271,7 +271,7 @@ class Pylon(Interactable):
             pygame.draw.circle(ring, (255, 90, 200, a // 3), (reach + 2, reach + 2), reach)
             pygame.draw.circle(ring, (255, 90, 200, a + 60), (reach + 2, reach + 2), reach, 2)
             surf.blit(ring, (x - reach - 2, y - reach - 2))
-        if self.done:
+        if self.done and y >= 1:  # its light, from the top of the screen down (none when it's above the screen)
             beam = pygame.Surface((int(14 * big), int(y)), pygame.SRCALPHA)
             beam.fill((255, 90, 200, int(110 + 60 * math.sin(self.t * 4))))
             surf.blit(beam, (x - 7 * big, 0))
@@ -358,7 +358,7 @@ class CelestialVision(Interactable):
         if 0 <= i < len(lines):
             line = lines[i]
             shown = line[:int((vt - self.FADE - i * self.LINE_T) * 34)]
-            box = pygame.Rect(W // 2 - 380, ROOM.top + 4, 760, 96)
+            box = pygame.Rect(W // 2 - 380, VIEW.top + 4, 760, 96)  # on screen (ROOM is in map coordinates on the big maps)
             s = pygame.Surface(box.size, pygame.SRCALPHA)
             s.fill((0, 0, 0, int(215 * k)))
             surf.blit(s, box)

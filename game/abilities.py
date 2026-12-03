@@ -22,6 +22,7 @@ OWNER_NAMES = {
     "fan": "FAN THE HAMMER", "slam": "DESK SLAM", "overclock": "OVERCLOCK", "orbital": "ORBITAL STRIKE",
     "bubble": "BUBBLE SHIELD", "medstation": "MED STATION", "beam": "PIERCING BEAM", "sunbathe": "SUNBATHE",
     "grenade": "GRENADE", "blink": "BLINK STRIKE", "healgun": "HEAL GUN", "blade": "CYCLOPS BLADE",
+    "rocketride": "NUKE RIDE",
 }
 
 ABILITIES = {}
@@ -89,6 +90,13 @@ _card("blink_razor", "blink", "Razor Line", "Damage +{v}% and the cut is {w} px 
 _card("blink_after", "blink", "Afterimage", "The path cuts again a beat later for {v}% damage", (40, 60, 80))
 _card("blink_echo", "blink", "Echo Blink", "After a Blink Strike you can blink once more at {v}% damage",
       (50, 75, 100))
+# Nuke Ride
+_card("ride_boom", "rocketride", "Bigger Payload", "Blast radius +{v}% and damage +{w}%", (20, 35, 50), (15, 30, 45))
+_card("ride_fuel", "rocketride", "Thrusters", "Reaches top speed {v}% sooner and steers {w}% sharper", (25, 45, 65),
+      (20, 40, 60))
+_card("ride_napalm", "rocketride", "Napalm Trail", "The nuke leaves a trail of fire burning for {v} damage a second",
+      (15, 25, 35))
+_card("ride_eject", "rocketride", "Eject!", "After the blast you get {v} barrier", (15, 30, 45))
 # Heal Gun
 _card("heal_triage", "healgun", "Triage", "Heals +{v}% more", (30, 60, 90), coop=True)
 _card("heal_rapid", "healgun", "Rapid Doses", "Fires {v}% faster", (15, 30, 45), needs="heal_antidote")

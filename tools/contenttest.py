@@ -203,7 +203,7 @@ def new_content(app):
         run.clear_room()
         hearts += sum(1 for pk in run.room.pickups if pk.kind == "heart")
     res["lunchbox"] = 4 <= hearts <= 20
-    # Valedictorian Sash
+    # Champion's Sash
     run, me, e = fresh_fight(app, ["sash"])
     res["sash"] = abs(me.stats["dmg"] - 1.08) < 1e-6 and me.max_hp == 110
     # upgrades
@@ -244,13 +244,13 @@ def new_content(app):
     me.inv, me.hp = 0, 5
     me.hurt(50, run)
     res["gr_defy"] = first and me.dead and me.boon("gr_defy") == 20
-    # Recess: enemy bullets at half speed
+    # Slow Dance: enemy bullets at half speed
     run, me, e = fresh_fight(app)
     me.active, me.active_cd = "recess", 0
     sp = run.enemy_bullet_speed()
     me.use_active(run, me.pos + V(100, 0))
     res["recess"] = abs(run.enemy_bullet_speed() - sp * 0.5) < 1e-6
-    # Field Trip: a blink toward the cursor
+    # Quick Step: a blink toward the cursor
     run, me, e = fresh_fight(app)
     me.active, me.active_cd = "fieldtrip", 0
     p0 = V(me.pos)
@@ -1948,6 +1948,7 @@ def rocket(app):
     e.pos = V(me.pos) + V(120, 0)
     e.hp = e.max_hp = 10 ** 6
     hp0 = e.hp
+    me.stats["crit"] = 0.0  # a random crit would double the shot before it is made
     rb = me.make_bullet(run, V(me.pos), 0.0, W)
     rb.crit = False
     rb.die(run)  # the real explosion path (blast = 0.8 x the shot's damage, as for every explosive)
@@ -2244,7 +2245,7 @@ def boss_weak(app):
     res["constants"] = R.GUARD_MULT == 0.6 and R.WEAK_CAP_MULT == 3.0
     res["every boss has a weak entry"] = all(
         isinstance(bd.get("weak"), dict) and bd["weak"].get("trigger") in bd["attacks"] and bd["weak"].get("secs", 0) >= 3
-        and bd["weak"].get("word") for bd in C.BOSSES.values())
+        and bd["weak"].get("word") for bd in C.BOSSES.values() if not bd.get("event"))  # (the Blackout's stalker: none)
     run, sc = new_run(app, {"start_floor": 1, "god": True})
     me = run.player
     scr = pygame.Surface((900, 600))
@@ -2367,6 +2368,8 @@ def boss_weak(app):
     run.enemies = []
     # attack choice: the trigger attack never waits more than 2 other attacks
     for bid, bd in C.BOSSES.items():
+        if "weak" not in bd:  # (Shadow Ginkel, the Blackout's stalker: no weak stage on purpose)
+            continue
         run.options.pop("boss_attack", None)
         b = make(bid)
         random.seed(7)
@@ -2380,7 +2383,7 @@ def boss_weak(app):
     from game import i18n
     i18n.load("zh")
     try:
-        words = [bd["weak"]["word"] for bd in C.BOSSES.values()] + ["OUT OF CHIPS!", "WEAK"]
+        words = [bd["weak"]["word"] for bd in C.BOSSES.values() if "weak" in bd] + ["OUT OF CHIPS!", "WEAK"]
         res["every weak word has Chinese"] = all(i18n.has_cjk(i18n.tr(w)) for w in words)
     finally:
         i18n.load("en")
@@ -2752,6 +2755,8 @@ def boss_weak_triggers(app):
         return False
 
     for bid, bd in C.BOSSES.items():
+        if "weak" not in bd:  # (Shadow Ginkel: no weak stage on purpose)
+            continue
         w = bd["weak"]
         if bid == "marcel":
             continue
@@ -2871,6 +2876,8 @@ def boss_weak_triggers(app):
     from game.boss_moves import STATIC
     stacked, as_trig = 0, []
     for bid, bd in C.BOSSES.items():
+        if "weak" not in bd:  # (Shadow Ginkel: no weak stage on purpose)
+            continue
         trig = bd["weak"]["trigger"]
         b = fresh(bid)
         b.phase = 3
@@ -3061,10 +3068,10 @@ def abilities(app):
     per = {}
     for c in AB.ABILITIES.values():
         per[c["owner"]] = per.get(c["owner"], 0) + 1
-    res["50 cards: 4 per special, 5 heal gun, 5 blade"] = len(AB.ABILITIES) == 50 and per.pop("healgun") == 5 and \
+    res["54 cards: 4 per special, 5 heal gun, 5 blade"] = len(AB.ABILITIES) == 54 and per.pop("healgun") == 5 and \
         per.pop("blade") == 5 and set(per) == set(AB.OWNER_NAMES) - {"healgun", "blade"} and \
         all(v == 4 for v in per.values())
-    prefixes = ("fan", "slam", "oc", "orb", "bub", "med", "beam", "sun", "gren", "blink", "heal", "blade")
+    prefixes = ("fan", "slam", "oc", "orb", "bub", "med", "beam", "sun", "gren", "blink", "heal", "blade", "ride")
     res["every card: 3 vals, a name, {v} in the text, an owner prefix"] = all(
         len(c["vals"]) == 3 and c["name"] and "{v}" in c["desc"] and a.split("_")[0] in prefixes and
         (not c["needs"] or c["needs"] in AB.ABILITIES) and ("{w}" in c["desc"]) == bool(c["extra"])
@@ -4023,7 +4030,7 @@ def abilities_c(app):
         traceback.print_exc()
         ok = False
     res["index: the ABILITIES tab draws for every character"] = ok
-    res["index: all 50 cards belong to a character the tab lists"] = len(seen) == 50 == len(AB.ABILITIES)
+    res["index: all 54 cards belong to a character the tab lists"] = len(seen) == 54 == len(AB.ABILITIES)
     for k, v in res.items():
         print(f"  {k:70s} {'OK' if v else 'FAIL'}")
     return all(res.values())

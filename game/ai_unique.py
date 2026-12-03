@@ -89,6 +89,28 @@ def ai_lunger(self, dt, run):
             self.fan(5, 50, 190, size=6, color=(255, 200, 120))
             run.sound.play("enemy_shot", 0.05, self.pos)
 
+def ai_braas(self, dt, run):
+    """A Braas (the Braas Infection): runs you down and leaps the last bit. It never stops hunting."""
+    if self.state == "idle":
+        d = self.tpos() - self.pos
+        dist = max(1.0, d.length())
+        self.steer(d / dist * self.speed, dt, 6)
+        self.st += dt
+        if self.st > 0.9 and dist < 210:
+            self.state, self.st = "windup", 0.0
+    elif self.state == "windup":
+        self.vel *= 0.75
+        self.st += dt
+        self.lock_ang = self.aim(0.3, 600)
+        if self.st > 0.3:
+            self.state, self.st = "charge", 0.0
+    else:
+        self.vel = vec_from_angle(self.lock_ang, self.speed * 3.6)
+        self.st += dt
+        if self.st > 0.2:
+            self.state, self.st = "idle", 0.0
+
+
 def ai_driveby(self, dt, run):
     """Gangsta: circles you at range and fires 3-shot bursts while driving by."""
     if not hasattr(self, "odir"):

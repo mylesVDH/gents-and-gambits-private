@@ -3,6 +3,9 @@ import math
 import random
 import pygame
 from .settings import VIEW, VIEW_INNER, world_size, ROOM, ROOM_OUTER, W, H, GOLD
+
+SHOW_HITBOXES = False      # Settings > Game "Hitboxes": enemies' bodies and enemy bullets (set by App.apply_settings)
+SHOW_PLAYER_HITBOX = False  # Settings > Game "Player hitbox": where a bullet hits you
 from .util import V, draw_text
 from .entities import Pedestal, draw_swing
 from . import content as C
@@ -341,6 +344,26 @@ class World:
         w = self.watched(self.player, getattr(self, "spec_i", 0))
         return None if w is self.player else w
 
+    def draw_hitboxes(self, surf, off, vis):
+        """What actually hits: an enemy's body hurts within its radius plus yours; an enemy bullet hits you when its
+        circle (its size) touches your hit circle (3/4 of your radius, a little above your feet: run.py)."""
+        ox, oy = off
+        if SHOW_HITBOXES:
+            for e in self.enemies:
+                if not e.dead and vis(e.pos):
+                    pygame.draw.circle(surf, (255, 70, 70), (int(e.pos.x + ox), int(e.pos.y + oy)), max(2, int(e.radius)), 1)
+            for b in self.bullets:
+                if b.owner == "enemy" and vis(b.pos):
+                    pygame.draw.circle(surf, (255, 255, 90), (int(b.pos.x + ox), int(b.pos.y + oy)), max(1, int(b.size)), 1)
+        if SHOW_PLAYER_HITBOX:
+            me = self.player
+            if me is not None and not getattr(me, "dead", False) and not getattr(me, "downed", False):
+                c = (int(me.pos.x + ox), int(me.pos.y - 14 + oy))
+                r = max(2, int(me.radius * 0.75))
+                pygame.draw.circle(surf, (0, 0, 0), c, r + 2, 2)
+                pygame.draw.circle(surf, (120, 255, 255), c, r, 2)
+                pygame.draw.circle(surf, (255, 255, 255), c, 2)
+
     def update_camera(self):
         """The camera follows your player (a teammate you spectate while you're down) inside rooms bigger than the
         screen."""
@@ -608,10 +631,15 @@ class World:
                 b.draw(surf, off)
         for bm in self.beams:
             bm.draw(surf, off)
+        if SHOW_HITBOXES or SHOW_PLAYER_HITBOX:
+            self.draw_hitboxes(surf, off, vis)
         if f is not None:
             f.draw_over(surf, off, self.assets)
         self.fx.draw_world(surf, off)
         self.fx.draw_texts(surf, off)
+        if f is None:  # global events: Lights Out / Blackout (draws nothing with the lights on)
+            from .events import draw_lights_out
+            draw_lights_out(self, surf, off)
         if self.sight is not None:
             self.draw_fog(surf, off)
             self.draw_map_labels(surf, off)
@@ -626,6 +654,9 @@ class World:
         it = self.nearest_interactable(me)
         if it is not None:
             txt = it.prompt(self, me)
+            from . import events as EV
+            if txt and type(it).__name__ in EV.POWERLESS and EV.powered_off(self):
+                txt = "The power is out."
             if txt:
                 f = self.assets.font(24, True)
                 pos = (it.pos.x + off[0], it.pos.y - 92 + off[1])  # world -> screen

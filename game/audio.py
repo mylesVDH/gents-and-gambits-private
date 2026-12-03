@@ -88,6 +88,20 @@ def to_pcm(samples, gain=1.0):
 
 
 SFX = {
+    # the death screen: the heart cracking, then shattering
+    "heart_crack": [dict(wave="square", f0=1500, f1=700, vol=0.22, d=14, lp=0.6),
+                    dict(wave="noise", vol=0.3, d=20, lp=0.7), dict(wave="sine", f0=180, f1=90, vol=0.35, d=10)],
+    "heart_shatter": [dict(wave="noise", vol=0.4, d=6, lp=0.8), dict(wave="square", f0=2200, f1=900, vol=0.12, d=8),
+                      dict(wave="square", f0=1700, f1=600, vol=0.1, d=7, delay=0.05),
+                      dict(wave="sine", f0=140, f1=50, vol=0.4, d=5)],
+    # global events: the Blackout's power cut and Shadow Ginkel showing up; the Braas Infection spreading
+    "power_down": [dict(wave="saw", f0=200, f1=24, vol=0.32, d=0.9, lp=0.3),
+                   dict(wave="sine", f0=100, f1=30, vol=0.4, d=1.2), dict(wave="noise", vol=0.18, d=4.0, lp=0.15)],
+    "stinger": [dict(wave="saw", f0=1400, f1=1900, vol=0.16, d=1.1, vib=0.04, lp=0.4),
+                dict(wave="saw", f0=1480, f1=2010, vol=0.13, d=1.1, vib=0.05, lp=0.4),
+                dict(wave="sine", f0=62, f1=34, vol=0.5, d=1.5), dict(wave="noise", vol=0.22, d=2.5, lp=0.35)],
+    "infect": [dict(wave="square", f0=90, f1=170, vol=0.18, d=3.0, vib=0.25, lp=0.3),
+               dict(wave="noise", vol=0.14, d=5.0, lp=0.2), dict(wave="sine", f0=60, f1=110, vol=0.25, d=3.0)],
     "shoot": [dict(wave="square", f0=1100, f1=420, vol=0.16, d=7), dict(wave="noise", vol=0.12, d=14, lp=0.5)],
     "shoot_heavy": [dict(wave="saw", f0=240, f1=60, vol=0.32, d=4), dict(wave="noise", vol=0.35, d=6, lp=0.3),
                     dict(wave="sine", f0=90, f1=40, vol=0.4, d=3)],
@@ -174,7 +188,7 @@ HEAR_FULL, HEAR_MAX = 0.7, 1.7  # positional sounds: full volume within 0.7 scre
 VOID_TRIM = {"void/ICBM_Indicator": 0.5, "void/ICBM_falling_and_exploding": 0.5,
              "void/Voidbound_ICBM_Indicator": 0.3, "void/Voidbound_ICBM_IndicatorFinal": 0.3,
              "void/Voidbound_ICBM_Explosion": 0.3}
-SFX_DUR = {"item": 0.6, "boss": 1.4, "explode": 0.6, "downed": 0.9, "revive": 0.7, "achievement": 0.9,
+SFX_DUR = {"heart_crack": 0.35, "heart_shatter": 0.7, "power_down": 1.8, "stinger": 1.9, "infect": 0.6, "item": 0.6, "boss": 1.4, "explode": 0.6, "downed": 0.9, "revive": 0.7, "achievement": 0.9,
            "portal": 1.0, "blank": 0.6, "slots": 0.4, "br_organ": 0.9, "br_ding": 0.9, "br_chime": 0.7,
            "br_creak": 0.8, "hurt": 0.3, "kill": 0.25, "door": 0.35, "br_crash": 0.8, "br_trumpet": 0.5,
            "br_bass": 0.6}
@@ -229,6 +243,7 @@ TRACKS = {
                    seed=73),
     "ballroom_b": dict(custom="bach", shift=-5, bpm=82, seed=1717),  # the Bach piece again in A minor, livelier
     "ballroom_c": dict(custom="bach", shift=3, bpm=70, seed=1750),   # ... and in F minor, slower
+    "blackout": dict(custom="horror", seed=666),  # the Blackout (a global event): compose_horror()
 }
 # every regular boss's own theme (Ali's final and The Celestial have real songs): built from the boss id, so the same
 # boss always gets the same theme (a duo shares its leader's: David Mario fights to Mario's). Picked by
@@ -236,7 +251,7 @@ TRACKS = {
 _BOSS_ROOTS = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
 _BOSS_PROGS = [[0, 0, 5, 4], [0, 5, 1, 4], [0, 1, 0, 6], [0, 6, 5, 1], [0, 3, 1, 4], [0, 5, 6, 4]]
 BOSS_IDS = ["marcel", "mario", "ginkel", "shalileh", "maikel", "blaas", "arnoud", "golden", "mikamaid",
-            "vanmeow", "dealer"]
+            "vanmeow", "dealer", "blossom", "kebab"]
 
 
 def _boss_spec(i, bid):
@@ -250,6 +265,12 @@ def _boss_spec(i, bid):
 
 for _i, _b in enumerate(BOSS_IDS):
     TRACKS["boss_" + _b] = _boss_spec(_i, _b)
+# the Void's pylon fights: their own theme (low, slow and heavy, like the floor)
+TRACKS["boss_pylon"] = dict(root="C#", scale="phrygian", bpm=122, prog=[0, 1, 5, 0], lead="tri", bass="saw",
+                            drums="hard", seed=260)
+# a floor's songs play in a random order: each one twice through, then another (Audio.update)
+PLAYLISTS = {base: [base, base + "_b", base + "_c"] for base in ("floor0", "floor1", "floor2", "floor3", "void",
+                                                                 "ballroom")}
 
 
 def midi_freq(m):
@@ -486,6 +507,63 @@ def compose_bach(shift=0, bpm=76, seed=1685):
     return [x * g for x in buf]
 
 
+# =========================================================================== the Blackout's song
+def compose_horror(seed=666, dur=48.0):
+    """BLACKOUT: no tune, just dread. A low drone beating against itself under a breath of wind, a heartbeat that
+    speeds up and calms down, a two-note bell (a tritone) now and then, and scraping string screeches rising out of
+    nowhere. Everything wraps round, so it loops without a seam."""
+    rnd = random.Random(seed)
+    R = SYN_RATE
+    n = int(dur * R)
+    tau = 6.283185307
+    buf = [0.0] * n
+    sin = math.sin
+    lp = 0.0
+    for i in range(n):  # drone + wind
+        t = i / R
+        swell = 0.55 + 0.45 * sin(t * tau / 16.0)
+        v = (sin(tau * 41.2 * t) + 0.8 * sin(tau * 43.65 * t) + 0.3 * sin(tau * 82.4 * t + sin(t * 0.7) * 2)) * 0.16
+        lp += (rnd.uniform(-1, 1) - lp) * 0.02
+        buf[i] = v * swell + lp * 0.55 * (0.6 + 0.4 * sin(t * tau / 12.0))
+
+    def add(start, length, fn):
+        s0 = int(start * R)
+        for j in range(int(length * R)):
+            buf[(s0 + j) % n] += fn(j / R)
+
+    t = 0.5
+    while t < dur - 0.4:  # the heartbeat: lub-dub, 52 -> 84 bpm and back over the loop
+        bpm = 52 + 32 * (0.5 - 0.5 * math.cos(t / dur * tau))
+        for off, vol in ((0.0, 0.9), (0.22, 0.6)):
+            add(t + off, 0.3, lambda x, vol=vol: vol * math.exp(-x * 14) * sin(tau * (52 - 30 * x) * x))
+        t += 60.0 / bpm
+    for k in range(6):  # the bell: E flat, then A (a tritone)
+        for j, f in enumerate((311.1, 440.0)):
+            def bell(x, f=f):
+                e = math.exp(-x * 1.4)
+                return 0.16 * e * (sin(tau * f * x) + 0.5 * sin(tau * f * 2.76 * x) * math.exp(-x * 2)
+                                   + 0.25 * sin(tau * f * 5.4 * x) * math.exp(-x * 4))
+            add(3.0 + k * 8.0 + j * 1.1, 3.2, bell)
+    for k in range(5):  # screeches: three detuned saws gliding up, with vibrato, swelling in and out
+        start = rnd.uniform(0, dur)
+        f0 = rnd.uniform(1100, 1500)
+        st = {"lp": 0.0, "ph": [0.0, 0.0, 0.0]}
+
+        def screech(x, f0=f0, st=st):
+            env = sin(math.pi * min(1.0, x / 2.6)) ** 2
+            f = f0 * (1 + 0.15 * x / 2.6) * (1 + 0.02 * sin(x * 37))
+            v = 0.0
+            for q, det in enumerate((1.0, 1.013, 0.987)):
+                st["ph"][q] = (st["ph"][q] + f * det / R) % 1.0
+                v += 2 * st["ph"][q] - 1
+            st["lp"] += (v - st["lp"]) * 0.25
+            return 0.05 * env * st["lp"]
+        add(start, 2.6, screech)
+    peak = max(1e-6, max(abs(x) for x in buf))
+    g = 0.85 / peak
+    return [x * g for x in buf]
+
+
 def write_wav(path, samples):
     raw = to_pcm(samples)
     with wave.open(path, "wb") as w:
@@ -645,7 +723,7 @@ class Audio:
         return os.path.join(CACHE_DIR, f"music_{name}_v{MUSIC_VERSION}.wav")
 
     def _build_music(self):
-        first = ["menu", "floor0", "boss", "floor1", "floor2", "void", "floor3", "ballroom", "final_gen",
+        first = ["menu", "floor0", "boss", "blackout", "floor1", "floor2", "void", "floor3", "ballroom", "final_gen",
                  "celestial_gen"]  # the last two stand in for the songs the public build leaves out
         todo = first + [n for n in TRACKS if n not in first]
         while todo:
@@ -658,6 +736,8 @@ class Audio:
                     spec = TRACKS[name]
                     if spec.get("custom") == "bach":
                         samples = compose_bach(spec.get("shift", 0), spec.get("bpm", 76), spec.get("seed", 1685))
+                    elif spec.get("custom") == "horror":
+                        samples = compose_horror(spec.get("seed", 666))
                     else:
                         samples = compose(spec)
                     write_wav(path + ".part", samples)
@@ -666,10 +746,25 @@ class Audio:
             except Exception:  # never let music generation crash the game
                 pass
 
-    def music(self, name):
+    def music(self, name, exact=False):
         """Request a track; it starts as soon as it has been generated (until then its family's track plays:
-        "boss_marcel" -> "boss", "floor1_b" -> "floor1")."""
+        "boss_marcel" -> "boss", "floor1_b" -> "floor1"). exact (the cheat menu's sound tester): just that song,
+        looped, no stand-in while it is made and no floor shuffle."""
         self.wanted_track = name
+        self.exact = exact
+
+    def catalog(self):
+        """Every sound in the game, for the cheat menu's sound tester: (effects, songs). Effects are the synthesized
+        ones plus the Celestial's ("cel/...") and the Void's ("void/...") files; songs are every generated track plus
+        the ones read from files (the finals, the Celestial's)."""
+        fx = sorted(SFX)
+        for folder, prefix in (("celestial", "cel/"), ("void", "void/")):
+            d = os.path.join(ROOT, "assets", "sounds", folder)
+            if os.path.isdir(d):
+                fx += [prefix + os.path.splitext(f)[0] for f in sorted(os.listdir(d))
+                       if f.endswith((".ogg", ".wav")) and "Music" not in f and "Intro" not in f]
+        songs = sorted(set(TRACKS) | set(self.music_ready))
+        return fx, songs
 
     def set_paused(self, paused):
         """A paused (frozen) game: every sound effect AND the music pause with it; unpausing resumes both."""
@@ -696,7 +791,8 @@ class Audio:
         except pygame.error:
             return
         w = self.wanted_track
-        if w in TRACKS and w not in self.music_ready:  # a new generated track still being made: its family's plays
+        exact = getattr(self, "exact", False)
+        if w in TRACKS and w not in self.music_ready and not exact:  # a new generated track still being made: its family's plays
             fam = w.split("_")[0]
             if fam in self.music_ready:
                 w = fam
@@ -704,6 +800,21 @@ class Audio:
             pygame.mixer.music.fadeout(1200)
             self.current_track = "silence"
             return
+        loops = -1
+        fam = None if exact else PLAYLISTS.get(w)
+        if fam is not None:  # a floor: one of its songs, at random; when it has played twice, a different one
+            ready = [t for t in fam if t in self.music_ready]
+            if not ready:
+                return
+            loops = 1
+            if self.current_track in fam and self._switch_at is None:
+                if pygame.mixer.music.get_busy():
+                    return
+                self._pick = random.choice([t for t in ready if t != self.current_track] or ready)
+                self.current_track = None  # nothing is playing: the switch below starts the next song at once
+            elif getattr(self, "_pick", None) not in ready:
+                self._pick = random.choice(ready)
+            w = self._pick
         if w and w != self.current_track and w in self.music_ready:
             # Fade the old track out first and load the new one on a later frame: SDL's music.load blocks until a
             # running fade-out has finished, which froze the game for ~0.5 s at every switch (boss start / end).
@@ -719,7 +830,7 @@ class Audio:
                     return
                 self._switch_at = None
                 pygame.mixer.music.load(self.music_ready[w])
-                pygame.mixer.music.play(-1, fade_ms=900)
+                pygame.mixer.music.play(loops, fade_ms=900)
                 self.current_track = w
             except pygame.error:
                 self._switch_at = None

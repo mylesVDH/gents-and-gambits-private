@@ -146,6 +146,19 @@ def _draw(wid, s, accent):
         _r(s, DARK, 20, 3, 8, 4, 1)                        # sight
         _grip(s, 22, 17, DARK, 6, 8, 2)
         pygame.draw.line(s, (40, 50, 34), (8, 9), (54, 9), 1)
+    elif wid == "flash":  # four tubes in a box (2 x 2 at the muzzle), a front grip, a sight, the rear cover
+        olive, olive_hi = (92, 98, 62), (128, 134, 88)
+        _r(s, olive, 4, 4, 50, 15, 2)                      # the box
+        pygame.draw.line(s, olive_hi, (6, 6), (52, 6), 1)
+        pygame.draw.line(s, (60, 64, 40), (6, 11), (52, 11), 1)
+        for (cx, cy) in ((56, 7), (56, 15), (61, 7), (61, 15)):   # the four muzzles
+            pygame.draw.circle(s, DARK, (cx, cy), 3)
+            pygame.draw.circle(s, (255, 130, 50), (cx, cy), 1)
+        _r(s, olive, 0, 6, 4, 13, 1)                       # rear cover
+        _r(s, DARK, 30, 0, 9, 4, 1)                        # sight
+        _r(s, (200, 200, 190), 14, 8, 10, 4, 0, (60, 64, 40))  # the stencilled label
+        _grip(s, 16, 19, DARK, 6, 8, 2)
+        _grip(s, 36, 19, olive, 7, 8, 1)
     elif wid == "crossbow":
         _poly(s, WOOD, [(2, 10), (34, 10), (34, 14), (4, 16)])
         pygame.draw.arc(s, DARK, (30, -2, 14, 30), -1.3, 1.3, 3)   # the bow limbs
@@ -213,7 +226,7 @@ def _draw(wid, s, accent):
 # how long each gun is in the hand (px)
 GUN_LEN = {"pistol": 36, "revolver": 40, "golden": 42, "smg": 42, "zapper": 44, "bubble": 44, "frostgun": 44,
            "laser": 46, "flamer": 46, "beehive": 46, "ricochet": 46, "starcannon": 48, "crossbow": 48,
-           "shotgun": 50, "triple": 50, "rocket": 54, "minigun": 54, "sniper": 58, "railgun": 58,
+           "shotgun": 50, "triple": 50, "rocket": 54, "flash": 56, "minigun": 54, "sniper": 58, "railgun": 58,
            "boomerang": 48, "paperplane": 50, "curveball": 46}
 
 _CACHE = {}
