@@ -147,7 +147,8 @@ class MenuScene:
 
     def update(self, dt):
         self.bg.update(dt)
-        self.app.sound.music("menu")
+        if not getattr(self, "snd_song", False):  # (the cheat menu's sound tester is playing a song: leave it be)
+            self.app.sound.music("menu")
 
     def header(self, surf, title, sub=None):
         T.text(surf, T.display(36), title, (32, 20), T.TEXT)

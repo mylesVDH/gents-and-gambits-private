@@ -1478,10 +1478,18 @@ def lasers_burn_walls():
     lv = run.level
     ang = next(math.tau * k / 36 for k in range(36) if lv.beam_reach(p.pos, math.tau * k / 36, 2000) < 900)
     run.fx.record = []
-    held = Beam(p.pos, ang, 2000, 20, 1, 1.0, "enemy", telegraph=0.0)
+    held = Beam(p.pos, ang, 2000, 20, 1, 5.0, "enemy", telegraph=0.0)
     run.beams = [held]
-    tick(run, 40)
+    from game.fx import MARK_HOT
+    watcher = FX(None)  # a co-op client, fed the host's effects frame by frame: the held spot stays hot there too
+    for _ in range(200):  # 3.3 s: longer than a mark glows on its own
+        n = len(run.fx.record)
+        tick(run, 1)
+        for ev in run.fx.record[n:]:
+            watcher.replay(ev)
+        watcher.update(1 / 60)
     one_spot = len(run.fx.marks) <= 2
+    client_hot = bool(watcher.marks) and min(m[2] for m in watcher.marks) < MARK_HOT
     run.fx.marks.clear()
     run.beams = [Beam(p.pos, ang, 2000, 20, 1, 1.0, "enemy", telegraph=0.0, rot=0.4)]
     tick(run, 40)
@@ -1499,8 +1507,48 @@ def lasers_burn_walls():
     run.fx.burn(p.pos, 20, (255, 0, 0))
     run.next_floor()
     cleared = not run.fx.marks
-    ok = one_spot and swept >= 5 and gaps < 40 and synced and none and cleared
-    return ok, (one_spot, swept, round(gaps), synced, none, cleared)
+    ok = one_spot and client_hot and swept >= 5 and gaps < 40 and synced and none and cleared
+    return ok, (one_spot, client_hot, swept, round(gaps), synced, none, cleared)
+
+
+@check
+def flashlights_seen_by_teammates():
+    """In the dark a co-op client sees a teammate's flashlight: the floor in its cone lit, its beam tinted the
+    teammate's colour and a lamp glowing at their gun - and the same on the host."""
+    import json
+    import math
+    import pygame
+    from game import events as EV
+    from game.netsync import floor_msg, common_snapshot, client_snapshot, me_snapshot, ClientWorld
+    random.seed(3)
+    run = new_run({"start_floor": 1, "event": "lights_out", "god": True}, players=2)
+    run.enemies = []
+    p0, p1 = run.players
+    tick(run, 5, {})
+    p0.aim = math.pi
+    cw = ClientWorld(app(), 1)
+    cw.apply_floor(json.loads(json.dumps(floor_msg(run))))
+    snap = client_snapshot(run, common_snapshot(run, []), p1)
+    snap["me"] = me_snapshot(p1)
+    cw.apply_snap(json.loads(json.dumps(snap)))
+    mate = next(p for p in cw.players if p.pid == p0.pid)
+    for p in [p1] + [p for p in cw.players if p.pid == p1.pid]:  # the client's own light points away (down)
+        p.aim = math.pi / 2
+    out = []
+    for w, who in ((cw, mate), (run, p0)):
+        off = (640 - who.pos.x, 360 - who.pos.y)
+        surf = pygame.Surface((1280, 720))
+        surf.fill((0, 0, 0))  # black floor: whatever shows is the light itself
+        EV.draw_lights_out(w, surf, off)
+        lamp = sum(surf.get_at((640 - EV.LAMP_AT, 360))[:3])
+        reach = EV._reach(w, (who.pos.x, who.pos.y), math.pi, EV.LIGHT_LEN, EV._blocks(w.level))
+        r, g, b = surf.get_at((640 - int(reach * 0.3), 360))[:3]
+        behind = sum(surf.get_at((640 + 300, 360))[:3])
+        out.append((lamp, (r, g, b), behind))
+    col = p0.color
+    ok = all(lamp > 300 and sum(c) > 30 and (c[0] >= c[2]) == (col[0] >= col[2]) and behind < 10
+             for lamp, c, behind in out)
+    return ok, out
 
 
 @check

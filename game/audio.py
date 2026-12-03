@@ -100,6 +100,16 @@ SFX = {
     "stinger": [dict(wave="saw", f0=1400, f1=1900, vol=0.16, d=1.1, vib=0.04, lp=0.4),
                 dict(wave="saw", f0=1480, f1=2010, vol=0.13, d=1.1, vib=0.05, lp=0.4),
                 dict(wave="sine", f0=62, f1=34, vol=0.5, d=1.5), dict(wave="noise", vol=0.22, d=2.5, lp=0.35)],
+    "sizzle": [dict(wave="noise", vol=0.10, d=6.0, lp=0.55), dict(wave="saw", f0=2300, f1=1700, vol=0.025, d=7.0,
+                                                                  vib=0.08)],
+    "gold_rush": [dict(wave="square", f0=1046, f1=1046, vol=0.09, d=6), dict(wave="square", f0=1318, f1=1318,
+                                                                              vol=0.09, d=6, delay=0.07),
+                  dict(wave="square", f0=1568, f1=1568, vol=0.09, d=6, delay=0.14),
+                  dict(wave="square", f0=2093, f1=2093, vol=0.1, d=4, delay=0.21),
+                  dict(wave="tri", f0=523, f1=523, vol=0.18, d=2.5, delay=0.21)],
+    "surge": [dict(wave="saw", f0=98, f1=147, vol=0.24, d=1.4, vib=0.02, lp=0.4),
+              dict(wave="saw", f0=147, f1=220, vol=0.16, d=1.4, vib=0.02, lp=0.4, delay=0.05),
+              dict(wave="noise", vol=0.12, d=2.0, lp=0.08)],
     "fire_alarm": [dict(wave="square", f0=960, f1=960, vol=0.11, d=1.4, vib=0.22, lp=0.5),
                    dict(wave="square", f0=720, f1=720, vol=0.07, d=1.4, vib=0.22, lp=0.4)],
     "infect": [dict(wave="square", f0=90, f1=170, vol=0.18, d=3.0, vib=0.25, lp=0.3),
@@ -190,10 +200,13 @@ HEAR_FULL, HEAR_MAX = 0.7, 1.7  # positional sounds: full volume within 0.7 scre
 VOID_TRIM = {"void/ICBM_Indicator": 0.5, "void/ICBM_falling_and_exploding": 0.5,
              "void/Voidbound_ICBM_Indicator": 0.3, "void/Voidbound_ICBM_IndicatorFinal": 0.3,
              "void/Voidbound_ICBM_Explosion": 0.3}
-SFX_DUR = {"fire_alarm": 1.4, "heart_crack": 0.35, "heart_shatter": 0.7, "power_down": 1.8, "stinger": 1.9, "infect": 0.6, "item": 0.6, "boss": 1.4, "explode": 0.6, "downed": 0.9, "revive": 0.7, "achievement": 0.9,
+SFX_DUR = {"sizzle": 0.35, "gold_rush": 0.8, "surge": 1.3, "fire_alarm": 1.4, "heart_crack": 0.35, "heart_shatter": 0.7, "power_down": 1.8, "stinger": 1.9, "infect": 0.6, "item": 0.6, "boss": 1.4, "explode": 0.6, "downed": 0.9, "revive": 0.7, "achievement": 0.9,
            "portal": 1.0, "blank": 0.6, "slots": 0.4, "br_organ": 0.9, "br_ding": 0.9, "br_chime": 0.7,
            "br_creak": 0.8, "hurt": 0.3, "kill": 0.25, "door": 0.35, "br_crash": 0.8, "br_trumpet": 0.5,
            "br_bass": 0.6}
+SFX["boss_heavy"] = SFX["shoot_heavy"]  # a boss's heavy shot: the same sound, quieter (SFX_TRIM)
+# volume trims (x the effects volume): explosions and bosses were drowning out the rest of the mix
+SFX_TRIM = {"explode": 0.55, "boss": 0.6, "boss_heavy": 0.6}
 SFX_VARIANTS = {"shoot": 3, "hit": 3, "kill": 3, "enemy_shot": 2, "coin": 2, "explode": 2, "hurt": 2,
                 "br_pluck": 5, "br_pipe": 3, "br_tick": 2, "br_snare": 3}
 
@@ -607,7 +620,9 @@ class Audio:
             for v in range(SFX_VARIANTS.get(name, 1)):
                 pitch = 1.0 if v == 0 else random.uniform(0.9, 1.12)
                 try:
-                    variants.append(pygame.mixer.Sound(buffer=to_pcm(synth(layers, dur, pitch))))
+                    snd = pygame.mixer.Sound(buffer=to_pcm(synth(layers, dur, pitch)))
+                    snd.set_volume(SFX_TRIM.get(name, 1.0))
+                    variants.append(snd)
                 except pygame.error:
                     pass
             self.sounds[name] = variants

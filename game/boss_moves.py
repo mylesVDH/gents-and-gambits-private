@@ -274,7 +274,7 @@ def desk_toss(self, run):
     for i in range(self.n(4)):
         p = random.choice(targets(run))
         self.lob_at(p.pos + p.vel * 0.6, 0.85, 18, split=7, color=(120, 84, 58))
-        run.sound.play("shoot_heavy", 0.1, self.pos)
+        run.sound.play("boss_heavy", 0.1, self.pos)
         yield 0.28
 
 
@@ -374,7 +374,7 @@ def shell_kick(self, run):
         b = self.shoot(self.lock_ang, 520, size=20, color=(60, 200, 90))
         b.bounce = 6
         b.range = 9999
-        run.sound.play("shoot_heavy", pos=self.pos)
+        run.sound.play("boss_heavy", pos=self.pos)
         yield 0.9
 
 
@@ -672,7 +672,7 @@ def snowball(self, run):
                        dmg=self.dmg * 1.3)
         b.range = b.max_range = 4000
         balls.append(b)
-    run.sound.play("shoot_heavy", 0.1, self.pos)
+    run.sound.play("boss_heavy", 0.1, self.pos)
     t = 0.0
     while t < 2.6 and any(b.alive for b in balls):
         for b in balls:
@@ -865,7 +865,7 @@ def tea_service(self, run):
     for i in range(self.n(7)):
         p = random.choice(targets(run))
         self.lob_at(p.pos + p.vel * 0.5, 0.8, 12, split=self.n(10), color=CHINA)
-        run.sound.play("shoot_heavy", 0.1, self.pos)
+        run.sound.play("boss_heavy", 0.1, self.pos)
         yield 0.3
     yield 0.4
 
@@ -936,7 +936,7 @@ def yarn_ball(self, run):
         b.bounce = 6
         b.range = 4000
         balls.append(b)
-    run.sound.play("shoot_heavy", 0.1, self.pos)
+    run.sound.play("boss_heavy", 0.1, self.pos)
     t = 0.0
     while t < 4.0 and any(b.alive for b in balls):
         for b in balls:
@@ -986,7 +986,7 @@ def hairball(self, run):
         p = random.choice(targets(run))
         self.lob_at(p.pos + p.vel * 0.5, 0.75, 14, split=self.n(9), color=(120, 92, 74),
                     haz=(55, self.dmg * 0.35, 3.0, "poison", (140, 160, 90)))
-        run.sound.play("shoot_heavy", 0.1, self.pos)
+        run.sound.play("boss_heavy", 0.1, self.pos)
         yield 0.42
     yield 0.4
 
@@ -1062,7 +1062,7 @@ def pollen(self, run):
         p = random.choice(targets(run))
         self.lob_at(p.pos + p.vel * 0.5, 0.8, 13, split=self.n(8), color=(200, 120, 235),
                     haz=(60, self.dmg * 0.35, 3.5, "poison", (215, 140, 240)))
-        run.sound.play("shoot_heavy", 0.1, self.pos)
+        run.sound.play("boss_heavy", 0.1, self.pos)
         yield 0.4
     yield 0.4
 
@@ -1151,6 +1151,11 @@ def sunbathe(self, run):
     self.go_weak_own(run)  # asleep in the sun
 
 
+HOUSE_HIT = 1.9     # the house's hit, x his damage (was 1.5)
+HOUSE_PLANKS = 16   # planks it breaks into (was 12; more with more players: self.n)
+HOUSE_PLANK = 0.85  # a plank's hit, x his damage (was 0.7)
+
+
 def house_swing(self, run):
     """HOUSE CALL: a house appears on the end of a rope. He whirls it round him, faster and faster (a point mass on a
     springy rope: it swings out smoothly and stretches as it speeds up), then lets go when it is heading for you; it
@@ -1162,7 +1167,7 @@ def house_swing(self, run):
     spin = random.choice([-1, 1])
     hpos = self.pos + vec_from_angle(self.aim() + math.pi, 70)  # appears close, swings out to the rope's length
     hv = V()
-    house = Bullet(V(hpos), V(), self.dmg * 1.5, "enemy", PETAL, 40, 99999, bounce=6 + self.phase, kind="house")
+    house = Bullet(V(hpos), V(), self.dmg * HOUSE_HIT, "enemy", PETAL, 40, 99999, bounce=6 + self.phase, kind="house")
     house.delay = 999.0  # held: the rope moves it, not its own speed
     run.bullets.append(house)
     rope = Beam(self.pos, 0.0, 70, 3, 0, 99, "enemy", telegraph=99.0, color=(170, 90, 220), walls=False)
@@ -1206,7 +1211,7 @@ def house_swing(self, run):
     house.vel = hv.normalize() * sp
     house.delay = 0.0
     house.range = house.max_range = 99999
-    run.sound.play("shoot_heavy", 0.1, hpos)
+    run.sound.play("boss_heavy", 0.1, hpos)
     run.fx.add_shake(5)
     self.state = "idle"
     t = 0.0
@@ -1216,9 +1221,9 @@ def house_swing(self, run):
         t += 0.05
         yield 0.05
     house.alive = False
-    for i in range(self.n(12)):
-        self.shoot_from(last, TAU * i / self.n(12) + random.uniform(0, 0.2), 210, size=8, color=PETAL2,
-                        dmg=self.dmg * 0.7)
+    for i in range(self.n(HOUSE_PLANKS)):
+        self.shoot_from(last, TAU * i / self.n(HOUSE_PLANKS) + random.uniform(0, 0.2), 230, size=8, color=PETAL2,
+                        dmg=self.dmg * HOUSE_PLANK)
     run.fx.ring(last, 110, PETAL, 0.4)
     run.sound.play("explode", 0.1, last)
     yield 0.5
@@ -1254,7 +1259,7 @@ def burrito_bomb(self, run):
         p = random.choice(targets(run))
         self.lob_at(p.pos + p.vel * 0.5, 0.9, 16, split=self.n(10), color=TORTILLA,
                     haz=(70, self.dmg * 0.4, 3.5, "fire", SALSA))
-        run.sound.play("shoot_heavy", 0.1, self.pos)
+        run.sound.play("boss_heavy", 0.1, self.pos)
         yield 0.5
     yield 0.4
 
@@ -1280,7 +1285,7 @@ def skewer_throw(self, run):
         yield 0.6
         b = self.shoot(a, 700, size=14, color=DONER, dmg=self.dmg * 1.5)
         b.split = self.n(10)
-        run.sound.play("shoot_heavy", 0.1, self.pos)
+        run.sound.play("boss_heavy", 0.1, self.pos)
         yield 0.6
     yield 0.3
 
@@ -1340,7 +1345,7 @@ def shadow_step(self, run):
             yield 0.03
         self.contact = True
         self.ring(self.v(14), 270, random.uniform(0, 1), color=BLOOD)
-        run.sound.play("shoot_heavy", 0.1, self.pos)
+        run.sound.play("boss_heavy", 0.1, self.pos)
         yield 0.6
     self.alpha = 255
     yield 0.3

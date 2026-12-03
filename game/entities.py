@@ -350,6 +350,18 @@ class Bullet:
                 pygame.draw.rect(surf, (250, 245, 240), rect, border_radius=3)
                 pygame.draw.circle(surf, (220, 30, 50), rect.center, max(2, self.size // 2))
             else:
+                from . import fx as FXM
+                if FXM.GLOW:  # a soft glow, and a short tail tapering off behind it (not for a lobbed shot)
+                    h = FXM.halo(self.color, self.size * 2.6 + 4)
+                    h.set_alpha(115)
+                    surf.blit(h, (x - h.get_width() / 2, y - h.get_height() / 2))
+                    sp2 = self.vel.length_squared()
+                    if not z and sp2 > 400:
+                        k = self.size * 0.8 / math.sqrt(sp2)
+                        vx, vy = self.vel.x * k, self.vel.y * k
+                        for i, f in ((2, 0.4), (1, 0.65)):
+                            pygame.draw.circle(surf, self.color, (int(x - vx * i), int(y - vy * i)),
+                                               max(1, int(self.size * f)))
                 pygame.draw.circle(surf, (40, 0, 20), (int(x), int(y)), self.size + 2)
                 pygame.draw.circle(surf, self.color, (int(x), int(y)), self.size)
                 pygame.draw.circle(surf, (255, 235, 245), (int(x - 1), int(y - 1)), max(1, self.size // 2 - 1))
@@ -711,6 +723,10 @@ class Beam:
             if self.spark_t <= 0:
                 self.spark_t = 0.06
                 run.fx.burst(b - d * 4, self.color, 3, 260, 0.28, 2)
+            self.hiss_t = getattr(self, "hiss_t", 0.0) - dt
+            if self.hiss_t <= 0:  # the wall sizzles where it burns
+                self.hiss_t = 0.25
+                run.sound.play("sizzle", 0.12, b)
         if self.side == "enemy":
             for p in run.alive_players():
                 if point_seg_dist(p.pos, a, b) < self.width / 2 + p.radius * 0.5:

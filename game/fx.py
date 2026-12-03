@@ -240,7 +240,8 @@ class FX:
         self.flashes = []  # [pos, radius, life, max_life, color]
         self.smokes = []   # [pos, vel, life, max_life, radius, shade]
         self.nukes = []    # [pos, age, life, scale, layout]: Glup's mushroom clouds
-        self.marks = []    # [pos, radius, age, color, seed]: lasers' burn marks on walls
+        self.marks = []    # [pos, radius, age, color, seed, since_sent]: lasers' burn marks on walls
+        self.corpses = []  # [pos, sprite, height, flip, age, life, dir, boss]: enemies dying
         self.shake = 0.0
         self.record = None          # host: list that collects events for clients
         self.shake_enabled = True
@@ -255,6 +256,7 @@ class FX:
         self.smokes.clear()
         self.nukes.clear()
         self.marks.clear()
+        self.corpses.clear()
 
     def apply_settings(self, settings):
         """Screen shake, damage numbers and glow from the player's settings (host, solo and clients alike)."""
@@ -335,12 +337,26 @@ class FX:
             if m[0].distance_squared_to(pos) < (radius * 0.55) ** 2:
                 m[2] = min(m[2], 0.0)
                 m[1] = max(m[1], radius)
+                if self.record is not None and m[5] > 0.5:  # still burning: co-op clients keep it hot too
+                    m[5] = 0.0
+                    self.record.append(("w", int(m[0].x), int(m[0].y), int(m[1]), list(color)))
                 return
         if self.record is not None:
             self.record.append(("w", int(pos[0]), int(pos[1]), int(radius), list(color)))
-        self.marks.append([pygame.Vector2(pos), radius, 0.0, color, random.randrange(1 << 16)])
+        self.marks.append([pygame.Vector2(pos), radius, 0.0, color, random.randrange(1 << 16), 0.0])
         if len(self.marks) > MAX_MARKS:
             del self.marks[0]
+
+    def corpse(self, pos, sprite, height, flip=False, away=0.0, boss=False):
+        """An enemy dying: a white flash, then it tips over away from the hit (away: radians), squashes and fades."""
+        if self.muted or not sprite:
+            return
+        if self.record is not None:
+            self.record.append(("c", int(pos[0]), int(pos[1]), str(sprite), int(height), int(bool(flip)),
+                                round(away, 2), int(bool(boss))))
+        if len(self.corpses) < 40:
+            self.corpses.append([pygame.Vector2(pos), sprite, height, flip, 0.0, 0.95 if boss else 0.45, away,
+                                 boss])
 
     def nuke(self, pos, scale=1.0):
         """A mushroom cloud standing at pos (scale 1 = about 660 px tall at the end)."""
@@ -395,6 +411,8 @@ class FX:
             self.text((ev[1], ev[2]), ev[3], tuple(ev[4]), ev[5], ev[6], ev[7])
         elif k == "n":
             self.nuke((ev[1], ev[2]), ev[3])
+        elif k == "c":
+            self.corpse((ev[1], ev[2]), ev[3], ev[4], bool(ev[5]), ev[6], bool(ev[7]))
         elif k == "w":
             self.burn(pygame.Vector2(ev[1], ev[2]), ev[3], tuple(ev[4]))
         elif k == "s":
@@ -448,9 +466,14 @@ class FX:
         for n in self.nukes:
             n[1] += dt
         self.nukes = [n for n in self.nukes if n[1] < n[2]]
+        if self.corpses:
+            for c in self.corpses:
+                c[4] += dt
+            self.corpses = [c for c in self.corpses if c[4] < c[5]]
         if self.marks:
             for m in self.marks:
                 m[2] += dt
+                m[5] += dt
             if self.marks[0][2] > MARK_LIFE:
                 self.marks = [m for m in self.marks if m[2] <= MARK_LIFE]
 
@@ -478,6 +501,8 @@ class FX:
         ox, oy = off
         W, H = surf.get_size()
         glow = self.glow
+        for c in self.corpses:
+            self.draw_corpse(surf, c, ox, oy, W, H)
         for s in self.smokes:  # smoke first: everything bright goes on top of it
             k = s[2] / s[3]
             x, y = s[0].x + ox, s[0].y + oy
@@ -521,6 +546,31 @@ class FX:
             self.draw_rings(surf, ox, oy, W, H)
         for n in self.nukes:
             draw_nuke(surf, n, ox, oy)
+
+    def draw_corpse(self, surf, c, ox, oy, W, H):
+        pos, sprite, height, flip, age, life, away, boss = c
+        x, y = pos.x + ox, pos.y + oy
+        if not (-height < x < W + height and -height < y < H + height) or self.assets is None:
+            return
+        flash = age < (0.12 if boss else 0.07)
+        try:
+            img = self.assets.get(sprite, height, flip=flip, variant="flash" if flash else None)
+        except Exception:
+            return
+        k = age / life                       # 0 -> 1
+        e = k * k * (3 - 2 * k)              # eased
+        side = 1 if math.cos(away) >= 0 else -1
+        tilt = -side * 75 * e                # tips over away from the hit
+        sq = 1 - 0.45 * e                    # squashes down
+        w, h = img.get_size()
+        img = pygame.transform.smoothscale(img, (max(1, int(w * (1 + 0.15 * e))), max(1, int(h * sq))))
+        if tilt:
+            img = pygame.transform.rotate(img, tilt)
+        img.set_alpha(int(255 * (1 - k) ** 0.8))
+        slide = 26 * e
+        cx = x + math.cos(away) * slide
+        cy = y + math.sin(away) * slide * 0.5
+        surf.blit(img, img.get_rect(midbottom=(cx, cy + 10)))
 
     def draw_rings(self, surf, ox, oy, W, H):
         """Shockwaves: a soft band behind a bright edge, and a flash of light inside while they start."""

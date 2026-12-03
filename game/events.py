@@ -96,6 +96,8 @@ def announce(run):
     if ev and not EVENTS[ev].get("timed"):
         d = EVENTS[ev]
         run.schedule(2.7, lambda: run.banner(d["name"], d["sub"]))
+        if ev == "gold_rush":
+            run.schedule(2.7, lambda: run.sound.play("gold_rush"))
 
 
 def update(run, dt):
@@ -213,7 +215,7 @@ def start_surge(run):
     run.surge = dict(t=0.0, next=0.6)
     d = EVENTS["elite_surge"]
     run.banner(d["name"], d["sub"])
-    run.sound.play("boss")
+    run.sound.play("surge")
     run.fx.add_shake(5)
 
 
@@ -415,6 +417,8 @@ RAYS = 44
 DARK = 252           # alpha of the dark (255 = pure black)
 SCALE = 4            # the light mask is drawn at 1/SCALE size, then smoothed up (soft edges for free)
 RED_R = 125          # px: an emergency light's reach
+BEAM_GLOW = 0.16     # how bright a flashlight's beam shows in the air (x the player's colour), seen by everyone
+LAMP_AT, LAMP_R = 30, 26  # the lamp: how far out along the aim, and its glow's radius
 _CACHE = {}
 # the light's falloff, outer -> inner: (length, width, glow-round-you size, darkness left)
 LAYERS = ((1.0, 1.0, 1.0, 190), (0.92, 0.88, 0.85, 130), (0.84, 0.76, 0.72, 75), (0.74, 0.62, 0.6, 30),
@@ -489,6 +493,9 @@ def draw_lights_out(world, surf, off):
     base = int(DARK * dark)
     mask.fill((0, 0, 0, base))
     glow.fill((0, 0, 0))
+    beam = _surf("beam", size, False)  # every flashlight's beam itself, added over the dark: a teammate's shows too
+    beam.fill((0, 0, 0))
+    lamps = []
     block = _blocks(world.level) if world.on_map() and world.level is not None else None
     k = 1.0 / SCALE
     for p in world.visible_players():
@@ -523,6 +530,12 @@ def draw_lights_out(world, surf, off):
         pts = cone(0.9, 0.85)
         if pts:
             pygame.draw.polygon(glow, (34, 28, 12), pts)  # a warm tint where the beam is
+        col = getattr(p, "color", (255, 220, 90))  # in the player's co-op colour: you can tell whose light it is
+        for len_k, half_k, kk in ((0.85, 0.55, BEAM_GLOW * 0.5), (0.6, 0.3, BEAM_GLOW)):
+            pts = cone(len_k, half_k)
+            if pts:
+                pygame.draw.polygon(beam, tuple(int(c * kk) for c in col), pts)
+        lamps.append((p.pos.x + off[0] + math.cos(aim) * LAMP_AT, p.pos.y + off[1] + math.sin(aim) * LAMP_AT, col))
     bo = getattr(world, "blackout", None)
     now = pygame.time.get_ticks() / 1000.0
     reds = []
@@ -541,8 +554,15 @@ def draw_lights_out(world, surf, off):
     if hasattr(pygame.transform, "box_blur"):  # soft edges (pygame-ce)
         mask = pygame.transform.box_blur(mask, 2)
         glow = pygame.transform.box_blur(glow, 3)
+        beam = pygame.transform.box_blur(beam, 4)
     surf.blit(pygame.transform.smoothscale(glow, (sw, sh)), (0, 0), special_flags=pygame.BLEND_ADD)
     surf.blit(pygame.transform.smoothscale(mask, (sw, sh)), (0, 0))
+    if lamps:  # the beams and the lamps on the guns show through the dark, so everyone sees everyone's flashlight
+        surf.blit(pygame.transform.smoothscale(beam, (sw, sh)), (0, 0), special_flags=pygame.BLEND_ADD)
+        for x, y, col in lamps:
+            g = _glow(LAMP_R, tuple(int(c * dark) for c in col))
+            surf.blit(g, (int(x - LAMP_R), int(y - LAMP_R)), special_flags=pygame.BLEND_ADD)
+            pygame.draw.circle(surf, (255, 250, 230), (int(x), int(y)), 3)
     for x, y, flick in reds:  # the emergency lights themselves: a red wash and a bright lamp
         g = _glow(RED_R, (int(115 * flick * dark), 0, int(8 * flick * dark)))
         surf.blit(g, (int(x - RED_R), int(y - RED_R)), special_flags=pygame.BLEND_ADD)

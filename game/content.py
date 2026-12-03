@@ -37,9 +37,9 @@ WEAPONS = {
                    speed=620, range=900, ammo=48, size=9, color=(255, 120, 60), explode=130, guided=True),
     # Glup's: an M202-style four-tube incendiary launcher. Four rockets, a long reload; every rocket bursts and
     # leaves a pool of fire (napalm = radius, burn damage a second, seconds)
-    "flash": dict(name="Flash Quad Launcher", dmg=55, delay=0.32, mag=4, reload=2.3, spread=12, pellets=1,
-                  speed=400, range=820, ammo=None, size=9, color=(255, 130, 50), explode=100, burn=15,
-                  napalm=(55, 22, 2.5), look="rocket", wobble=0.5),  # (was speed 600, spread 3, no wobble)
+    "flash": dict(name="Flash Quad Launcher", dmg=36, delay=0.32, mag=4, reload=2.3, spread=12, pellets=1,
+                  speed=400, range=820, ammo=None, size=9, color=(255, 130, 50), explode=100, burn=8,
+                  napalm=(55, 10, 2.0), look="rocket", wobble=0.5),  # v0.22: was dmg 55, burn 15, napalm 22/s for 2.5 s
     "railgun": dict(name="Railgun", dmg=110, delay=1.1, mag=2, reload=1.6, spread=0, pellets=1,
                     speed=2800, range=1500, ammo=30, size=6, color=(120, 255, 255), pierce=99, streak=True),
     "crossbow": dict(name="Crossbow", dmg=34, delay=0.42, mag=1, reload=0.45, spread=0, pellets=1,
@@ -130,7 +130,7 @@ CHARACTERS = [
          weapon="flash", special="rocketride", cost=2500,
          desc="Slow, armoured and very hard to kill. Flash Quad Launcher: four incendiary rockets that leave fire. "
               "Special: Nuke Ride - ride a nuke, steered with the mouse, into an enemy.",
-         stats=dict(max_hp=70, armor=0.10, speed=-0.2)),
+         stats=dict(max_hp=50, armor=0.10, speed=-0.2)),
 ]
 
 def starter_weapon(ch):
@@ -571,6 +571,7 @@ BOSSES = {
     "blossom": dict(name="Thierry Blossom", sprite="Random shit/Thierry Blossom", hp=3600, height=150, dmg=19,
                     attacks=["petal_storm", "pollen", "thorn_vines", "bloom", "lounger_slide", "sunbathe",
                              "house_swing"],
+                    weights=dict(house_swing=2.5),  # HOUSE CALL: ~1 attack in 5 (was 1 in 9)
                     move="bask", subtitle="in full bloom", item="essheart", speed=125),  # (was 3000 HP / 17 dmg / 115)
     "dealer": dict(name="Blackjack Dealer", sprite="Random shit/Blackjack Dealer", hp=2200, height=140, dmg=16,
                    attacks=["cards", "hit_or_stand", "roulette", "bust"], move="blink", subtitle="the house always wins", item="deck", speed=125),

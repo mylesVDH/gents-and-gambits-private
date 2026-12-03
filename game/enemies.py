@@ -1011,7 +1011,8 @@ class Boss(Enemy):
         if trig in choices and self.since_weak >= 2:
             atk = trig
         else:
-            atk = random.choice(choices)
+            w = self.bd.get("weights") or {}  # a boss's favourite attacks come up more often (default 1 each)
+            atk = random.choices(choices, [w.get(a, 1.0) for a in choices])[0]
         forced = run.options.get("boss_attack")  # cheat menu: attack test
         if forced and hasattr(self, "atk_" + forced):
             atk = forced

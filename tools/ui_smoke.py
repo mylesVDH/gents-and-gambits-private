@@ -149,7 +149,9 @@ lob.snd_pick_kind("songs")
 step()
 shot("cheats_songs")
 lob.snd_try("floor2_b")
-assert app.sound.wanted_track == "floor2_b" and app.sound.exact, "song preview not requested"
+step()
+step()  # (a few frames on: the lobby's own music request must not take it back)
+assert app.sound.wanted_track == "floor2_b" and app.sound.exact, "song preview not requested or overridden"
 lob.snd_stop()
 assert app.sound.wanted_track == "menu" and not app.sound.exact, "STOP did not bring the menu music back"
 lob.snd_try("boss_marcel")

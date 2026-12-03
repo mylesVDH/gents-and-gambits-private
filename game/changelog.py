@@ -1,6 +1,16 @@
 """Update log shown on the main menu (newest first). Add an entry at the top for every release."""
 
 UPDATES = [
+    dict(version="0.22", date="2026-12-03", title="Balance and polish",
+         notes=["Glup is toned down: the Flash Quad Launcher's rockets hit for 36 (was 55), burn for less and leave weaker, shorter fires, and Glup has +50 HP (was +70). Still the best at clearing crowds and the hardest to kill, just not by double",
+                "Thierry Blossom throws his house about twice as often, and it hits harder: the house itself, and it breaks into more, harder-hitting planks",
+                "Enemies fall over and fade out when they die, and bosses go out with a bigger blast",
+                "Enemy bullets glow and leave a short trail, so they are easier to see",
+                "New sounds: lasers sizzle on walls, and GOLD RUSH and ELITE SURGE have their own",
+                "Flashlights in the dark: everyone sees everyone's flashlight as a beam in that player's colour, with a lamp glowing at the gun",
+                "Quieter explosions and bosses: explosions, boss shots and the boss roar are turned down so they no longer drown out everything else",
+                "Fixed: in co-op, a laser held on one spot left a burn mark that cooled down early for everyone but the host",
+                "Fixed: songs in the cheat menu's sound tester didn't play (the menu music kept taking over)"]),
     dict(version="0.21", date="2026-12-03", title="Sparks and lasers",
          notes=["Better effects everywhere: glowing particles and sparks, shockwave rings, light flashes and smoke on explosions and kills, and damage numbers that pop in and arc up (crits bigger)",
                 "Dashing leaves three fading afterimages; level ups, pickups and taking a hit have their own effects",

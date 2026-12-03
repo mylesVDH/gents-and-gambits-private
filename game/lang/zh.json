@@ -2414,5 +2414,15 @@
 "Lasers look better, with a glow, rounded ends and a hot flare where they hit, and they leave burn marks on the walls": "激光更好看了：带光晕、圆头，击中处有炽热的闪光，还会在墙上留下灼痕",
 "New global events: GOLD RUSH (every enemy drops double gold), ELITE SURGE (elites hunt you for 20 seconds) and FIRE DRILL (fires break out around you for 20 seconds, with a red ring first)": "新的全局事件：淘金热（每个敌人掉落双倍金币）、精英来袭（精英追杀你 20 秒）和消防演习（你周围 20 秒内不断起火，起火前先出现红圈）",
 "Global events pay off: surviving a Braas Infection, Elite Surge or Fire Drill, or leaving a Lights Out floor, gives everyone essence and XP": "全局事件有奖励了：撑过布拉斯感染、精英来袭或消防演习，或离开停电楼层，所有人都能获得精华和经验",
-"Glup's Thrusters upgrade now only makes the Nuke Ride steer sharper (it no longer reaches top speed sooner)": "Glup 的推进器升级现在只让核弹骑乘转向更灵敏（不再更快达到最高速度）"
+"Glup's Thrusters upgrade now only makes the Nuke Ride steer sharper (it no longer reaches top speed sooner)": "Glup 的推进器升级现在只让核弹骑乘转向更灵敏（不再更快达到最高速度）",
+"Balance and polish": "平衡与打磨",
+"Glup is toned down: the Flash Quad Launcher's rockets hit for {0} (was {1}), burn for less and leave weaker, shorter fires, and Glup has +{2} HP (was +{3}). Still the best at clearing crowds and the hardest to kill, just not by double": "Glup 被削弱了：闪光四联火箭筒的火箭伤害为 {0}（原为 {1}），燃烧伤害更低，留下的火焰更弱、持续更短；Glup 的生命加成为 +{2}（原为 +{3}）。仍然最擅长清怪、最难被击倒，只是不再强出一倍",
+"Thierry Blossom throws his house about twice as often, and it hits harder: the house itself, and it breaks into more, harder-hitting planks": "Thierry Blossom 扔房子的频率提高到大约两倍，而且伤害更高：房子本身更疼，碎裂后的木板也更多、更疼",
+"Enemies fall over and fade out when they die, and bosses go out with a bigger blast": "敌人死亡时会倒下并淡出，Boss 倒下时会有更大的爆炸",
+"Enemy bullets glow and leave a short trail, so they are easier to see": "敌人的子弹会发光并拖着短尾迹，更容易看清",
+"New sounds: lasers sizzle on walls, and GOLD RUSH and ELITE SURGE have their own": "新音效：激光烧到墙上会滋滋作响，淘金热和精英来袭也有了各自的音效",
+"Flashlights in the dark: everyone sees everyone's flashlight as a beam in that player's colour, with a lamp glowing at the gun": "黑暗中的手电筒：每个人都能看到所有人的手电筒光束（使用该玩家的颜色），枪口还有一盏发光的灯",
+"Fixed: in co-op, a laser held on one spot left a burn mark that cooled down early for everyone but the host": "修复：合作模式中，激光持续照射同一处留下的灼痕，在主机以外的玩家那里会提前冷却",
+"Fixed: songs in the cheat menu's sound tester didn't play (the menu music kept taking over)": "修复：作弊菜单声音测试器里的歌曲无法播放（菜单音乐总是把它顶掉）",
+"Quieter explosions and bosses: explosions, boss shots and the boss roar are turned down so they no longer drown out everything else": "爆炸和 Boss 更安静了：爆炸、Boss 的重击和 Boss 的咆哮都调低了音量，不会再盖过其他声音"
 }

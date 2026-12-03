@@ -1764,6 +1764,10 @@ class Run(World):
         self.quest_event("kill", elite=bool(e.elite))
         if not e.boss:
             self.give_xp(self.kill_xp(e))
+        from .enemies import _XDRAW
+        if getattr(e, "sprite", None) and getattr(e, "ai", None) not in _XDRAW and e.spawn_t <= 0:
+            away = math.atan2(e.pos.y - p.pos.y, e.pos.x - p.pos.x) if p is not None else random.uniform(0, math.tau)
+            self.fx.corpse(e.pos, e.sprite, e.height, getattr(e, "facing", 1) < 0, away, bool(e.boss))
         self.fx.flash(e.pos, 60 + e.radius * 1.4, (255, 120, 120), 0.16)
         self.fx.burst(e.pos, (255, 255, 255), 10, 200)
         self.fx.burst(e.pos, (230, 60, 80), 14, 260, 0.6, 5)
