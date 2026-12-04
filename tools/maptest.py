@@ -1665,6 +1665,30 @@ def coop_host_pause_and_settings():
 
 
 @check
+def native_crash_logged():
+    """A crash inside SDL / C code (no Python error to catch) still ends up in crash.log: the game arms faulthandler
+    on fault.log at launch, and the next launch moves what it wrote into crash.log with the version and time."""
+    import subprocess
+    import tempfile
+    d = tempfile.mkdtemp()
+    code = ("import sys; sys.path.insert(0, sys.argv[1]); from game.app import arm_fault_log; "
+            "arm_fault_log(sys.argv[2], 'v9.9 (test)'); import faulthandler; faulthandler._sigsegv()")
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    p = subprocess.run([sys.executable, "-c", code, root, d], capture_output=True, timeout=60)
+    crashed = p.returncode != 0
+    from game.app import arm_fault_log
+    arm_fault_log(d, "v9.9 (test)")  # the next launch
+    log = os.path.join(d, "crash.log")
+    text = open(log, encoding="utf-8").read() if os.path.exists(log) else ""
+    moved = "Fatal Python error" in text and "v9.9 (test)" in text and "native crash" in text
+    arm_fault_log(d, "v9.9 (test)")  # a clean launch after that adds nothing
+    again = open(log, encoding="utf-8").read() == text
+    import faulthandler
+    faulthandler.disable()
+    return crashed and moved and again, dict(crashed=crashed, moved=moved, again=again, log=text[:300])
+
+
+@check
 def generated_songs_loud_enough():
     """Every generated song plays about as loud as the next (within ~4 dB of a common level, measured above 250 Hz,
     where the ear hears it), and about as loud as the hand-made tracks (Ali's, the Celestial's, played at

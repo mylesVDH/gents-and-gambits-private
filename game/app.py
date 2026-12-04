@@ -9,6 +9,37 @@ from .meta import Meta
 from .achievements import Tracker, ACH_BY_ID
 from .util import draw_text
 
+_FAULT_FILE = []  # the open fault.log (faulthandler writes into it when the game dies in C code)
+
+
+def arm_fault_log(data_dir, label):
+    """A crash inside SDL / C code kills the game before Python can write crash.log. faulthandler can still write the
+    stack, but only into a file opened beforehand: fault.log, started fresh at every launch. This launch first moves
+    a crash the last one left there into crash.log (with its version and time), then arms fault.log again."""
+    import faulthandler
+    try:
+        os.makedirs(data_dir, exist_ok=True)
+        path = os.path.join(data_dir, "fault.log")
+        try:
+            with open(path, encoding="utf-8", errors="replace") as f:
+                head, _, body = f.read().partition("\n")
+        except OSError:
+            head, body = "", ""
+        if body.strip():
+            with open(os.path.join(data_dir, "crash.log"), "a", encoding="utf-8") as f:
+                f.write(f"==== {head.strip()}  native crash (in SDL / C code)\n{body.strip()}\n\n")
+        if _FAULT_FILE:
+            faulthandler.disable()
+            _FAULT_FILE.pop().close()
+        f = open(path, "w", encoding="utf-8")
+        f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')}  {label}\n")
+        f.flush()
+        faulthandler.enable(f, all_threads=True)
+        _FAULT_FILE.append(f)
+    except (OSError, RuntimeError, ValueError):
+        pass
+
+
 FINAL_MUSIC = os.path.join(ROOT, "assets", "music", "ali_boss_fight.mp3")
 CELESTIAL_MUSIC = os.path.join(ROOT, "assets", "music", "celestial_boss.mp3")  # private use only
 
@@ -185,15 +216,18 @@ class App:
         # GG_SELFTEST=<seconds>: the release script starts the built exe like this to see that it runs, then it
         # quits by itself and leaves a note in the data folder
         selftest = float(os.environ.get("GG_SELFTEST") or 0)
+        from .settings import DATA_DIR
+        from .updater import VERSION, EDITION
+        arm_fault_log(DATA_DIR, f"v{VERSION} ({EDITION})")
         t0 = time.time()
         while self.running:
             dt = min(1 / 30, self.clock.tick(FPS) / 1000)
             try:
                 self.step(dt, pygame.event.get())
+                pygame.display.flip()
                 self.errors_in_a_row = 0
             except Exception as e:  # never just close: log it, skip the frame, and only stop if it keeps failing
                 self.on_error(e)
-            pygame.display.flip()
             if selftest and time.time() - t0 > selftest:
                 from .settings import DATA_DIR
                 os.makedirs(DATA_DIR, exist_ok=True)
