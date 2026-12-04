@@ -198,7 +198,13 @@ class App:
                 from .settings import DATA_DIR
                 os.makedirs(DATA_DIR, exist_ok=True)
                 with open(os.path.join(DATA_DIR, "selftest.txt"), "w", encoding="utf-8") as f:
-                    f.write(f"ok {type(self.scene).__name__} {len(self.assets._raw)} sprites")
+                    snd = self.sound
+                    try:
+                        busy = bool(snd.ok and pygame.mixer.music.get_busy())
+                    except pygame.error:
+                        busy = False
+                    f.write(f"ok {type(self.scene).__name__} {len(self.assets._raw)} sprites; music "
+                            f"{snd.current_track} playing={busy} ready={len(snd.music_ready)} audio={snd.ok}")
                 self.running = False
         sess = getattr(self.scene, "session", None)
         if sess is not None:

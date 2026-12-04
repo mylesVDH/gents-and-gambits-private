@@ -1,6 +1,9 @@
 """Update log shown on the main menu (newest first). Add an entry at the top for every release."""
 
 UPDATES = [
+    dict(version="0.24", date="2026-12-04", title="Louder music",
+         notes=["The songs are louder: the game's own songs played far below the rest of the game (boss fights and the sound tester sounded silent). They now play as loud as Ali's and the Celestial's tracks",
+                "Every song is evened out, so none sticks out as too quiet or too loud (the Void's drones and the Blackout's song are louder, the ballroom's softer)"]),
     dict(version="0.23", date="2026-12-04", title="Pause together",
          notes=["Co-op: when the host pauses, the game pauses for everyone. Nothing moves until the host resumes, and everyone carries on from the same moment",
                 "New SETTINGS button in the pause menu (in co-op the game stays connected while you change settings)",

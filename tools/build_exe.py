@@ -110,7 +110,10 @@ def selftest(exe, seconds=12):
     ok = os.path.exists(note)
     text = open(note, encoding="utf-8").read().strip() if ok else "no note"
     print(f"selftest: exit {p.returncode}, {time.time() - t0:.0f}s, {text}")
-    return ok and p.returncode == 0
+    music = "audio=False" in text or "music menu playing=True" in text  # (a PC with no sound device can't play)
+    if ok and not music:
+        print("selftest: the menu music is not playing")
+    return ok and p.returncode == 0 and music
 
 
 if __name__ == "__main__":

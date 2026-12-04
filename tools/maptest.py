@@ -1665,6 +1665,41 @@ def coop_host_pause_and_settings():
 
 
 @check
+def generated_songs_loud_enough():
+    """Every generated song plays about as loud as the next (within ~4 dB of a common level, measured above 250 Hz,
+    where the ear hears it), and about as loud as the hand-made tracks (Ali's, the Celestial's, played at
+    MUSIC_GAIN): music_gain(name) makes up for how each song was mixed (the drones are mostly bass)."""
+    import array
+    import math
+    import wave
+    from game.audio import TRACKS, SONG_DIR, MUSIC_GAIN, music_gain
+
+    def heard(path, secs=6.0):
+        w = wave.open(path)
+        r = w.getframerate()
+        n = w.getnframes()
+        w.setpos(max(0, n // 2 - int(r * secs / 2)))  # (the middle of the song: no intro or ending)
+        x = [v / 32768 for v in array.array("h", w.readframes(int(r * secs)))]
+        al = 1 / (1 + 2 * math.pi * 250 / r)
+        for _ in range(2):  # two first-order high-passes at 250 Hz
+            y = px = 0.0
+            out = []
+            for v in x:
+                y = al * (y + v - px)
+                px = v
+                out.append(y)
+            x = out
+        return math.sqrt(sum(v * v for v in x) / len(x))
+
+    level = {n: heard(os.path.join(SONG_DIR, n + ".wav")) * music_gain(n) for n in TRACKS}
+    mid = sorted(level.values())[len(level) // 2]
+    off = {n: round(20 * math.log10(v / mid), 1) for n, v in level.items() if abs(20 * math.log10(v / mid)) > 4.0}
+    files = all(music_gain(n) == MUSIC_GAIN for n in ("final", "celestial", "celestial_intro"))
+    louder = sorted(music_gain(n) / MUSIC_GAIN for n in TRACKS)[len(TRACKS) // 2] >= 1.9  # (2x the old level)
+    return not off and files and louder, (off, round(mid, 4), files, louder)
+
+
+@check
 def songs_shipped_and_current():
     """Every generated song ships in assets/music as a .wav made from its current recipe (run tools/export_music.py
     after changing a song), mono 22050 Hz, and the game plays those files instead of making the songs."""

@@ -644,6 +644,19 @@ def write_wav(path, samples):
 
 # =========================================================================== engine
 MUSIC_GAIN = 0.5  # all music sits 50% below the music volume setting
+# The generated songs are mixed quieter than the hand-made tracks (Ali's, the Celestial's): they play at GEN_GAIN x
+# MUSIC_GAIN (v0.24: they were at MUSIC_GAIN too, and came out several times quieter than everything else), and
+# SONG_TRIM evens out the ones mixed louder or quieter than the rest, as heard (above ~250 Hz; the Void's drones are
+# mostly bass). tools/maptest.py generated_songs_loud_enough checks them all.
+GEN_GAIN = 2.0
+SONG_TRIM = {"void_b": 2.6, "void_c": 2.0, "blackout": 3.5, "ballroom": 0.45, "ballroom_b": 0.5, "ballroom_c": 0.5}
+
+
+def music_gain(name):
+    """How loud a track plays, x the music volume setting."""
+    if name in TRACKS:
+        return MUSIC_GAIN * GEN_GAIN * SONG_TRIM.get(name, 1.0)
+    return MUSIC_GAIN
 
 
 class Audio:
@@ -864,7 +877,7 @@ class Audio:
             return
         try:
             k = getattr(self, "preview_gain", 1.0) if getattr(self, "exact", False) else 1.0  # (the sound tester's slider)
-            pygame.mixer.music.set_volume(self.vol("music") * MUSIC_GAIN * k)
+            pygame.mixer.music.set_volume(min(1.0, self.vol("music") * music_gain(self.current_track) * k))
         except pygame.error:
             return
         w = self.wanted_track
