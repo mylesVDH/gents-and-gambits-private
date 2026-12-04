@@ -68,6 +68,23 @@ def make_icns(path):
     return path
 
 
+def mac_finish(app):
+    """Info.plist: the line macOS shows when voice chat first asks for the microphone (without it macOS closes the
+    app on that spot), then sign the app again (ad hoc: the edit breaks PyInstaller's signature)."""
+    import plistlib
+    path = os.path.join(app, "Contents", "Info.plist")
+    with open(path, "rb") as f:
+        info = plistlib.load(f)
+    info.update({"NSMicrophoneUsageDescription": "Gents & Gambits uses the microphone for co-op voice chat.",
+                 "CFBundleDisplayName": "Gents & Gambits", "NSHighResolutionCapable": True})
+    with open(path, "wb") as f:
+        plistlib.dump(info, f)
+    subprocess.run(["codesign", "--force", "--deep", "--sign", "-", app], check=True)
+    exe = os.path.join(app, "Contents", "MacOS", NAME)
+    archs = subprocess.run(["lipo", "-archs", exe], capture_output=True, text=True).stdout.strip()
+    print(f"app: {archs}, needs macOS {info.get('LSMinimumSystemVersion', '?')}")
+
+
 def build():
     os.chdir(ROOT)
     work = os.path.join(ROOT, "build")
@@ -87,6 +104,7 @@ def build():
     subprocess.run(cmd, check=True)
     if MAC:
         app = os.path.join(ROOT, "dist", NAME + ".app")
+        mac_finish(app)
         zip_path = os.path.join(ROOT, "dist", NAME + "-mac.zip")
         if os.path.exists(zip_path):
             os.remove(zip_path)

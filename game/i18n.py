@@ -20,12 +20,13 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 _WINFONTS = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts")
 CJK_FONTS = {  # regular, bold
     "regular": ["msyh.ttc", "msyh.ttf", "simhei.ttf", "simsun.ttc", "NotoSansSC-Regular.otf", "NotoSansCJK-Regular.ttc",
-                "PingFang.ttc", "wqy-microhei.ttc"],
+                "PingFang.ttc", "Hiragino Sans GB.ttc", "STHeiti Light.ttc", "wqy-microhei.ttc"],
     "bold": ["msyhbd.ttc", "msyhbd.ttf", "simhei.ttf", "NotoSansSC-Bold.otf", "NotoSansCJK-Bold.ttc",
-             "PingFang.ttc", "wqy-microhei.ttc"],
+             "PingFang.ttc", "Hiragino Sans GB.ttc", "STHeiti Medium.ttc", "wqy-microhei.ttc"],
 }
 _FONT_DIRS = [os.path.join(_HERE, "..", "assets", "fonts"), _WINFONTS, "/usr/share/fonts/opentype/noto",
-              "/usr/share/fonts/truetype/wqy", "/System/Library/Fonts"]
+              "/usr/share/fonts/truetype/wqy", "/System/Library/Fonts",
+              "/System/Library/Fonts/Supplemental", "/Library/Fonts"]  # (the last three: a Mac)
 
 ZH = {}         # english (with {n} placeholders) -> chinese
 _ZH_CI = {}     # casefolded keys

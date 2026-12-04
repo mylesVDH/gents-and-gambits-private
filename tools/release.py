@@ -39,7 +39,11 @@ def notes_md(up):
 def release_notes(up):
     return (f"## {up['title']}\n\n{notes_md(up)}\n\n"
             f"**Private: every original file included. Don't share this exe outside the group.**\n"
-            f"It updates itself from this repo; otherwise download new versions here.\n")
+            f"It updates itself from this repo; otherwise download new versions here.\n\n"
+            f"**Mac (Intel):** GentsAndGambits-mac.zip (it appears here a few minutes after the exe). Unzip it and "
+            f"drag Gents & Gambits into Applications. The first time, macOS blocks it because it isn't from the "
+            f"App Store: open System Settings > Privacy & Security, scroll down and click Open Anyway (on older "
+            f"macOS: right-click the app > Open).\n")
 
 
 def changelog_md():
@@ -82,6 +86,9 @@ def main():
         gh("release", "create", tag, exe, "--repo", REPO, "--title", f"{tag}: {up['title']}", "--notes-file", notes,
            "--latest")
         print(f"published release {tag}")
+    # the Mac app (Intel) is built on GitHub's Intel Mac (.github/workflows/mac.yml) and lands on the same release
+    r = gh("workflow", "run", "mac.yml", "--repo", REPO, "-f", f"tag={tag}", check=False)
+    print("Mac build started on GitHub" if r.returncode == 0 else f"note: Mac build not started: {r.stderr.strip()}")
     print(f"https://github.com/{REPO}")
 
 
