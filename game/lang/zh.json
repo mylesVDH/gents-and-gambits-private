@@ -2442,5 +2442,10 @@
 "Flashlights in the dark: everyone sees everyone's flashlight as a beam in that player's colour, with a lamp glowing at the gun": "黑暗中的手电筒：每个人都能看到所有人的手电筒光束（使用该玩家的颜色），枪口还有一盏发光的灯",
 "Fixed: in co-op, a laser held on one spot left a burn mark that cooled down early for everyone but the host": "修复：合作模式中，激光持续照射同一处留下的灼痕，在主机以外的玩家那里会提前冷却",
 "Fixed: songs in the cheat menu's sound tester didn't play (the menu music kept taking over)": "修复：作弊菜单声音测试器里的歌曲无法播放（菜单音乐总是把它顶掉）",
-"Quieter explosions and bosses: explosions, boss shots and the boss roar are turned down so they no longer drown out everything else": "爆炸和 Boss 更安静了：爆炸、Boss 的重击和 Boss 的咆哮都调低了音量，不会再盖过其他声音"
+"Quieter explosions and bosses: explosions, boss shots and the boss roar are turned down so they no longer drown out everything else": "爆炸和 Boss 更安静了：爆炸、Boss 的重击和 Boss 的咆哮都调低了音量，不会再盖过其他声音",
+"Mac and sound fixes": "Mac 与声音修复",
+"Mac: a version for Intel Macs (GentsAndGambits-mac.zip on the release page)": "Mac：新增适用于 Intel Mac 的版本（发布页面上的 GentsAndGambits-mac.zip）",
+"Mac: the game now opens the sound with its own settings and a bigger buffer, meant to stop other apps losing their sound while (and after) the game runs": "Mac：游戏现在用自己的设置和更大的缓冲区打开声音，旨在避免游戏运行时（及之后）其他应用没有声音",
+"Mac: voice chat asks for the microphone properly, and Chinese text finds the Mac's own fonts": "Mac：语音聊天会正常请求麦克风权限，中文文字会使用 Mac 自带的字体",
+"Crashes that used to leave no trace (inside the sound or graphics code) are now written to crash.log, so they can be found and fixed": "以前不留痕迹的崩溃（发生在声音或图形代码内部）现在也会写入 crash.log，方便查找和修复"
 }

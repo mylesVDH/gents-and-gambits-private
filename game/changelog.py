@@ -1,6 +1,11 @@
 """Update log shown on the main menu (newest first). Add an entry at the top for every release."""
 
 UPDATES = [
+    dict(version="0.25", date="2026-12-04", title="Mac and sound fixes",
+         notes=["Mac: a version for Intel Macs (GentsAndGambits-mac.zip on the release page)",
+                "Mac: the game now opens the sound with its own settings and a bigger buffer, meant to stop other apps losing their sound while (and after) the game runs",
+                "Mac: voice chat asks for the microphone properly, and Chinese text finds the Mac's own fonts",
+                "Crashes that used to leave no trace (inside the sound or graphics code) are now written to crash.log, so they can be found and fixed"]),
     dict(version="0.24", date="2026-12-04", title="Louder music",
          notes=["The songs are louder: the game's own songs played far below the rest of the game (boss fights and the sound tester sounded silent). They now play as loud as Ali's and the Celestial's tracks",
                 "Every song is evened out, so none sticks out as too quiet or too loud (the Void's drones and the Blackout's song are louder, the ballroom's softer)"]),
