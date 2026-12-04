@@ -46,6 +46,8 @@ CELESTIAL_MUSIC = os.path.join(ROOT, "assets", "music", "celestial_boss.mp3")  #
 
 class App:
     def __init__(self, meta_path=None):
+        from . import audio
+        audio.mixer_pre_init()  # before pygame.init(), which opens the sound device
         pygame.init()
         pygame.display.set_caption(TITLE)
         try:  # the window / taskbar icon (the exe's own icon is set when it is built)

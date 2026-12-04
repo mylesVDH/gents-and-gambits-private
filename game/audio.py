@@ -7,6 +7,7 @@ import array
 import math
 import os
 import random
+import sys
 import time
 import threading
 import wave
@@ -22,6 +23,14 @@ from .settings import ROOT, W, FROZEN, DATA_DIR
 
 SYN_RATE = 22050
 MIX_RATE = 44100
+# samples per mix: a Mac gets a bigger buffer (512 is very short for CoreAudio on older Intel Macs)
+MIX_BUFFER = 2048 if sys.platform == "darwin" else 512
+
+
+def mixer_pre_init():
+    """Give the sound device's settings BEFORE pygame.init(): that opens the device at once (with pygame's own
+    defaults when nothing was given, and the later mixer.init() then changes nothing)."""
+    pygame.mixer.pre_init(MIX_RATE, -16, 2, MIX_BUFFER)
 CACHE_DIR = os.path.join(DATA_DIR, "cache") if FROZEN else os.path.join(ROOT, "assets", "cache")
 MUSIC_VERSION = 3
 STYLED_REV = 1  # bump to remake only the styled songs (music_styles.py)
@@ -674,8 +683,7 @@ class Audio:
         self.wanted_track = None
         self._switch_at = None  # pending track switch: load once the old track has faded out
         try:
-            pygame.mixer.pre_init(MIX_RATE, -16, 2, 512)
-            pygame.mixer.init(MIX_RATE, -16, 2, 512)
+            pygame.mixer.init(MIX_RATE, -16, 2, MIX_BUFFER)
             pygame.mixer.set_num_channels(40)
             pygame.mixer.set_reserved(self.VOICE_CHANNELS)
             self.ok = True

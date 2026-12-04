@@ -1665,6 +1665,21 @@ def coop_host_pause_and_settings():
 
 
 @check
+def mixer_opens_with_our_settings():
+    """The sound device opens with the game's own rate / buffer (game/audio.py MIX_RATE, MIX_BUFFER: bigger on a Mac),
+    not pygame's defaults: pygame.init() opens it at once, so the settings must be given before that."""
+    import subprocess
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    code = ("import sys, os, tempfile; sys.path.insert(0, sys.argv[1]); import game.audio as A; A.MIX_RATE = 22050; "
+            "from game.app import App; App(meta_path=os.path.join(tempfile.mkdtemp(), 's.json')); "
+            "import pygame; print('MIX', pygame.mixer.get_init())")
+    env = dict(os.environ, SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy")
+    p = subprocess.run([sys.executable, "-c", code, root], capture_output=True, text=True, timeout=120, env=env)
+    line = next((ln for ln in p.stdout.splitlines() if ln.startswith("MIX")), p.stderr[-300:])
+    return "(22050," in line, line
+
+
+@check
 def native_crash_logged():
     """A crash inside SDL / C code (no Python error to catch) still ends up in crash.log: the game arms faulthandler
     on fault.log at launch, and the next launch moves what it wrote into crash.log with the version and time."""
