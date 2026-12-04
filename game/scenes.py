@@ -8,6 +8,7 @@ from .i18n import verbatim
 from .ui import draw_hud, draw_offscreen, draw_boon_choice, draw_pause, draw_map_screen, draw_team, draw_mic, panel
 from .netsync import common_snapshot, client_snapshot, me_snapshot, floor_msg, ClientWorld
 from . import content as C
+from . import theme as T
 from .audio import TRACKS
 
 SNAP_RATE = 1 / 20
@@ -157,6 +158,8 @@ class PlayScene(Scene):
             if self.paused and e.button == 1:
                 if self.pause_buttons.get("resume") and self.pause_buttons["resume"].collidepoint(e.pos):
                     self.paused = False
+                elif self.pause_buttons.get("settings") and self.pause_buttons["settings"].collidepoint(e.pos):
+                    self.open_settings()
                 elif self.pause_buttons.get("abandon") and self.pause_buttons["abandon"].collidepoint(e.pos):
                     self.paused = False
                     self.leave()
@@ -181,6 +184,24 @@ class PlayScene(Scene):
                 self.world.wheel_zoom(e.y)  # the wheel zooms the map (guns: 1-4 or the pad's bumpers)
             else:
                 self.pressed.add("next" if e.y < 0 else "prev")
+
+    def frozen(self):
+        """Is the game stopped? Solo or hosting: while our pause menu is open (a host's pause stops the game for
+        everyone). A co-op guest: while the host's is."""
+        return self.paused and self.session.mode != "client" or bool(getattr(self.world, "host_paused", False))
+
+    def open_settings(self):
+        """The pause menu's SETTINGS: the settings screen over the game, which stays paused (hosting / solo) and
+        keeps talking to the other players meanwhile (background_tick); ESC / BACK comes back to the pause menu."""
+        from .lobby import SettingsScene
+        self.pressed = set()
+        self.app.set_scene(SettingsScene(self.app, self))
+
+    def background_tick(self, dt):
+        """While the settings screen is open over the game: carry on as if the pause menu were open (the network,
+        voice, a co-op guest's view of the host's game)."""
+        self.paused = True
+        self.update(dt)
 
     def ui_open(self):
         me = self.world.player
@@ -255,8 +276,8 @@ class PlayScene(Scene):
         # upgrade choice / chat, where no crosshair is drawn
         ui_open = bool(me is not None and me.boon_choice) or self.paused or self.show_map or s.chat.typing
         custom = self.app.meta.settings.get("custom_cursor", True)  # off: the system cursor all the time, no crosshair
-        # solo pause freezes the game: its sounds and its music pause with it
-        self.app.sound.set_paused(self.paused and not s.online)
+        # a stopped game (our pause solo / hosting, the host's as a guest): its sounds and its music pause with it
+        self.app.sound.set_paused(self.frozen())
         if pygame.mouse.get_visible() != (ui_open or not custom):
             pygame.mouse.set_visible(ui_open or not custom)
         if me is None or not me.boon_choice:
@@ -273,10 +294,14 @@ class PlayScene(Scene):
         elif self.paused:
             self.pause_buttons = draw_pause(surf, w, mouse)
             if s.online:
-                draw_text(surf, self.app.assets.font(24), "The game keeps running while this menu is open",
-                          (W // 2, 96), (255, 200, 140), "midtop")
+                note = "The game is paused for everyone" if s.mode == "host" else                     "The game keeps running while this menu is open"
+                draw_text(surf, self.app.assets.font(24), note, (W // 2, 96), (255, 200, 140), "midtop")
         elif self.show_map:
             self.map_buttons = draw_map_screen(surf, w, mouse, self.map_scroll)
+        if getattr(w, "host_paused", False) and not self.paused:  # a guest: the host has stopped the game
+            T.dim(surf, T.BG_DEEP, 150)
+            T.text(surf, T.display(52), "PAUSED", (W // 2, H // 2 - 50), T.TEXT, "center")
+            T.text(surf, T.body(20), "The host paused the game", (W // 2, H // 2 + 10), T.TEXT_2, "center")
         if not self.paused and not self.show_map:
             self.hints.draw(surf)
         watch = w.spectating() if hasattr(w, "spectating") else None
@@ -357,8 +382,10 @@ class GameScene(PlayScene):
                     if p.boon_choice:
                         run.choose_boon(p, inp["boon"])
                 inputs[p.pid] = inp
-        if self.paused and not s.online:
+        if self.paused:  # solo or hosting: the game stops (in co-op for everyone; the guests are told by the snapshots)
             self.pressed = set()
+            if s.mode == "host":
+                self.broadcast(dt)
             return
         inputs[run.local_pid] = self.build_input()
         run.update(dt, inputs)
@@ -391,6 +418,8 @@ class GameScene(PlayScene):
                 continue
             snap = client_snapshot(run, common, run.watched(p, getattr(p, "spec_i", 0)))  # (who they spectate)
             snap["me"] = me_snapshot(p)
+            if self.paused:
+                snap["pz"] = 1  # the host's pause menu is open: the game is stopped
             host.send(pid, snap)
 
     def finish(self):
@@ -484,8 +513,14 @@ class ClientGameScene(PlayScene):
             if self.floor_ask <= 0:
                 self.floor_ask = 1.0
                 s.client.send({"t": "need_floor"})
-        if not cw.got_snapshot or cw.player is None:
+        if not cw.got_snapshot or cw.player is None or cw.host_paused:
+            # (the host's game is stopped: nothing moves here either, and nothing we press is sent - an upgrade pick
+            # still is, the host takes it while paused)
             self.pressed = set()
+            if cw.host_paused and self.boon_pick is not None and cw.player is not None:
+                s.client.send({"t": "input", "mv": [0, 0], "aim": [int(cw.player.pos.x), int(cw.player.pos.y)],
+                               "fire": False, "pr": [], "boon": self.boon_pick})
+                self.boon_pick = None
             return
         inp = self.build_input()
         self.stuck_pressed |= set(inp["pressed"])

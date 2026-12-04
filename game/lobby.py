@@ -882,6 +882,7 @@ class LobbyScene(MenuScene):
         self.snd_kind = "fx"  # the sound tester's list: fx | songs
         self.snd_scroll = 0
         self.snd_last = None  # the sound tester's last pick (shown as "playing")
+        self.snd_vol = 1.0  # the sound tester's own volume (x the settings' volumes)
         self.snd_song = False  # a song preview is playing (the lobby's music comes back when the menu closes)
         self.cheat = dict(god=False, start_floor=0, boss="", items=0, gold=0, enemy="", phase=1, attack="", event="")
         self.msg = ""
@@ -997,6 +998,9 @@ class LobbyScene(MenuScene):
             return
         if e.type == pygame.MOUSEWHEEL and self.cheats_open and self.cheat_tab == "sounds":
             self.snd_scroll = max(0, self.snd_scroll - e.y * 2)
+            return
+        if e.type == pygame.MOUSEWHEEL and self.cheats_open and self.cheat_tab == "events":
+            self.ev_scroll = max(0, getattr(self, "ev_scroll", 0) - e.y)
             return
         if e.type == pygame.KEYDOWN:
             if e.key == pygame.K_ESCAPE:
@@ -1708,10 +1712,15 @@ class LobbyScene(MenuScene):
         fx, songs = snd.catalog()
         items = fx if self.snd_kind == "fx" else songs
         half = (b.width - 20) // 2
-        self.chips(surf, pygame.Rect(b.x, b.y, half + 120, 40), ["fx", "songs"], self.snd_kind, self.snd_pick_kind,
+        self.chips(surf, pygame.Rect(b.x, b.y, 290, 40), ["fx", "songs"], self.snd_kind, self.snd_pick_kind,
                    {"fx": "EFFECTS", "songs": "SONGS"})
-        self.ui.button(surf, pygame.Rect(b.right - 140, b.y, 140, 40), "STOP", self.snd_stop, size=18,
+        self.ui.button(surf, pygame.Rect(b.right - 100, b.y, 100, 40), "STOP", self.snd_stop, size=18,
                        accent=T.RED)
+        vx = b.x + 345  # the tester's volume, between the count and STOP
+        T.text(surf, T.body(13), "VOLUME", (vx, b.y + 20), T.MUTED, "midleft")
+        T.text(surf, T.body(13, True), f"{self.snd_vol:.0%}", (b.right - 112, b.y + 20), T.TEXT, "midright")
+        self.ui.slider(surf, pygame.Rect(vx + 62, b.y + 8, max(60, b.right - 160 - vx - 62), 24), self.snd_vol,
+                       self.snd_set_vol)
         cols, rh = 2, 32
         area = pygame.Rect(b.x, b.y + 54, b.width, b.height - 54 - 26)
         rows_vis = area.height // rh
@@ -1727,7 +1736,7 @@ class LobbyScene(MenuScene):
                 ready = self.snd_kind == "fx" or name in snd.music_ready
                 self.ui.button(surf, br, name, lambda n=name: self.snd_try(n), size=17,
                                selected=name == self.snd_last, color=None if ready else T.MUTED)
-            T.text(surf, T.body(13), f"{len(items)}", (b.x + half + 140, b.y + 20), T.MUTED, "midleft")
+            T.text(surf, T.body(13), f"{len(items)}", (b.x + 302, b.y + 20), T.MUTED, "midleft")
         if self.snd_song and self.snd_last not in snd.music_ready:
             T.text(surf, T.body(13), "Making that song...", (b.x, b.bottom - 4), T.MUTED, "bottomleft")
         elif not self.snd_last:
@@ -1745,10 +1754,18 @@ class LobbyScene(MenuScene):
         """Play one entry of the sound tester (a song replaces the lobby's music until STOP or the menu closes)."""
         self.snd_last = name
         if self.snd_kind == "fx":
-            self.app.sound.play(name, min_gap=0)
+            r = self.app.sound.play(name, min_gap=0)
+            if r:
+                v = self.app.sound.vol("sfx") * self.snd_vol
+                r[0].set_volume(v, v)
         else:
+            self.app.sound.preview_gain = self.snd_vol
             self.app.sound.music(name, exact=True)
             self.snd_song = True
+
+    def snd_set_vol(self, val):
+        self.snd_vol = round(val, 2)
+        self.app.sound.preview_gain = self.snd_vol  # a song preview follows at once
 
     def snd_stop(self):
         """Cut every sound the tester started and bring the lobby's music back."""
@@ -1774,23 +1791,28 @@ class LobbyScene(MenuScene):
         """The event tester: every global event, with a button that starts a run (floor 2 or the floor picked on
         the RUN tab) where it happens - a timed one goes off a few seconds in."""
         from .events import EVENTS
-        T.caps(surf, "GLOBAL EVENTS", (b.x, b.y), T.MUTED, 12)
-        y = b.y + 26
-        for k, d in EVENTS.items():
-            row = pygame.Rect(b.x, y, b.width, 78)
-            pygame.draw.rect(surf, T.SURF_HI, row)
-            name = d["name"] + ("  (rare)" if d.get("rare") else "")
-            T.text(surf, T.display(17), name, (row.x + 16, row.y + 10), T.TEXT)
-            for i, ln in enumerate(T.wrap(T.body(13), d["desc"], row.width - 200)[:2]):
-                T.text(surf, T.body(13), ln, (row.x + 16, row.y + 36 + i * 18), T.TEXT_2)
-            self.ui.button(surf, pygame.Rect(row.right - 160, row.y + 17, 144, 44), "TEST",
-                           lambda k=k: self.test_event(c, k), primary=True, accent=T.RED, size=18)
-            y += 90
-        T.caps(surf, "ON NORMAL RUNS", (b.x, y + 6), T.MUTED, 12)
+        T.caps(surf, "ON NORMAL RUNS", (b.x, b.y), T.MUTED, 12)
         evs = ["", "none"] + list(EVENTS)
-        self.chips(surf, pygame.Rect(b.x, y + 30, b.width, 44), evs, c.get("event", ""),
+        self.chips(surf, pygame.Rect(b.x, b.y + 24, b.width, 44), evs, c.get("event", ""),
                    lambda v: c.update(event=v), dict({"": "Random", "none": "Never"},
                                                      **{k: d["name"].title() for k, d in EVENTS.items()}))
+        T.caps(surf, "GLOBAL EVENTS", (b.x, b.y + 84), T.MUTED, 12)
+        top, rh, h = b.y + 108, 96, 86  # the rows scroll (the mouse wheel) when they don't all fit
+        rows_vis = max(1, (b.bottom - 22 - top + rh - h) // rh)
+        max_scroll = max(0, len(EVENTS) - rows_vis)
+        self.ev_scroll = max(0, min(getattr(self, "ev_scroll", 0), max_scroll))
+        for i, (k, d) in enumerate(list(EVENTS.items())[self.ev_scroll:self.ev_scroll + rows_vis]):
+            y = top + i * rh
+            row = pygame.Rect(b.x, y, b.width, h)
+            pygame.draw.rect(surf, T.SURF_HI, row)
+            name = d["name"] + ("  (rare)" if d.get("rare") else "") + ("  (off: cheats only)" if d.get("off") else "")
+            T.text(surf, T.display(17), name, (row.x + 16, row.y + 10), T.TEXT)
+            for j, ln in enumerate(T.wrap(T.body(13), d["desc"], row.width - 200)[:3]):
+                T.text(surf, T.body(13), ln, (row.x + 16, row.y + 34 + j * 17), T.TEXT_2)
+            self.ui.button(surf, pygame.Rect(row.right - 160, row.y + 21, 144, 44), "TEST",
+                           lambda k=k: self.test_event(c, k), primary=True, accent=T.RED, size=18)
+        if max_scroll:
+            T.text(surf, T.body(12, True), "scroll for more", (b.right, b.bottom - 4), T.MUTED, "bottomright")
 
     def test_event(self, c, k):
         keep = c.get("event", "")
@@ -2034,7 +2056,9 @@ class SettingsScene(MenuScene):
         self.msg_t -= dt
         v = self.app.voice
         session = getattr(self.back, "session", None)
-        if session is not None and session.online:
+        if hasattr(self.back, "background_tick"):  # opened from the pause menu: the game carries on paused behind
+            self.back.background_tick(dt)      # (the network, voice; it may end the game and leave this screen)
+        elif session is not None and session.online:
             session.voice_tick(dt)
             for _ in session.poll():
                 pass

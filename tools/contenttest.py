@@ -1197,9 +1197,11 @@ def medic(app):
     shoot(run, a, 1)
     step(run, 70)
     res["famine halves it"] = abs((b.hp - h0) - 0.5 * 0.015 * b.max_hp) < 0.01
-    # field pistol dps
-    fp, tp = C.WEAPONS["fieldpistol"], C.WEAPONS["pistol"]
-    res["field pistol 88-92% dps"] = 0.88 <= (fp["dmg"] / fp["delay"]) / (tp["dmg"] / tp["delay"]) <= 0.92
+    # field pistol dps: since v0.23 on a par with the other starters (it was 90% of the Trusty Pistol, which left David
+    # at half everyone's damage). On paper 120-140% of Ham's Revolver: its 10-round magazine reloads more often, so in
+    # play (tools/balance.py) the two come out about level
+    fp, tp = C.WEAPONS["fieldpistol"], C.WEAPONS["revolver"]
+    res["field pistol ~ a starter's dps"] = 1.2 <= (fp["dmg"] / fp["delay"]) / (tp["dmg"] / tp["delay"]) <= 1.4
     run, a, b = setup()
     shoot(run, a, 1, gun=1)
     res["field pistol hurts"] = run.bullets and run.bullets[0].owner == "player" and run.bullets[0].dmg > 0

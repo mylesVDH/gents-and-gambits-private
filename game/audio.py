@@ -24,6 +24,7 @@ SYN_RATE = 22050
 MIX_RATE = 44100
 CACHE_DIR = os.path.join(DATA_DIR, "cache") if FROZEN else os.path.join(ROOT, "assets", "cache")
 MUSIC_VERSION = 3
+STYLED_REV = 1  # bump to remake only the styled songs (music_styles.py)
 
 
 # =========================================================================== synthesis helpers
@@ -236,26 +237,18 @@ TRACKS = {
                  seed=59),
     "ballroom": dict(custom="bach", seed=1685),  # The Ball Room: compose_bach()
     # each floor's second and third song: the floor's song changes as the team takes Boss Keys (scenes.track_for)
-    "floor0_b": dict(root="A", scale="minor", bpm=124, prog=[0, 3, 4, 5], lead="pulse", bass="square", drums="beat",
-                     seed=12),
-    "floor0_c": dict(root="C", scale="dorian", bpm=132, prog=[0, 6, 5, 4], lead="square", bass="saw", drums="beat",
-                     seed=13),
-    "floor1_b": dict(root="G", scale="dorian", bpm=130, prog=[0, 4, 6, 3], lead="square", bass="saw", drums="beat",
-                     seed=24),
-    "floor1_c": dict(root="B", scale="minor", bpm=138, prog=[0, 5, 2, 6], lead="saw", bass="square", drums="hard",
-                     seed=25),
-    "floor2_b": dict(root="D#", scale="phrygian", bpm=136, prog=[0, 5, 1, 0], lead="square", bass="saw", drums="hard",
-                     seed=32),
-    "floor2_c": dict(root="A#", scale="harm", bpm=144, prog=[0, 1, 6, 4], lead="saw", bass="square", drums="hard",
-                     seed=33),
-    "floor3_b": dict(root="D", scale="harm", bpm=142, prog=[0, 3, 5, 4], lead="pulse", bass="saw", drums="hard",
-                     seed=48),
-    "floor3_c": dict(root="E", scale="major", bpm=150, prog=[0, 5, 3, 4], lead="square", bass="square", drums="hard",
-                     seed=49),
-    "void_b": dict(root="F", scale="phrygian", bpm=84, prog=[0, 5, 1, 0], lead="tri", bass="sine", drums="soft",
-                   seed=72),
-    "void_c": dict(root="G#", scale="minor", bpm=92, prog=[0, 6, 1, 5], lead="tri", bass="saw", drums="soft",
-                   seed=73),
+    # each floor's second and third song (the song changes as the team takes Boss Keys): each in a style of its own
+    # (music_styles.py), so a floor's three songs don't sound alike
+    "floor0_b": dict(style="march", root="A", scale="minor", bpm=126, prog=[0, 3, 4, 0], seed=12),
+    "floor0_c": dict(style="shuffle", root="C", scale="dorian", bpm=112, prog=[0, 3, 1, 4], swing=0.35, seed=13),
+    "floor1_b": dict(style="synthwave", root="G", scale="dorian", bpm=104, prog=[0, 5, 3, 4], seed=24),
+    "floor1_c": dict(style="breakbeat", root="B", scale="minor", bpm=132, prog=[0, 5, 2, 6], seed=25),
+    "floor2_b": dict(style="metal", root="D#", scale="phrygian", bpm=150, prog=[0, 1, 0, 6], seed=32),
+    "floor2_c": dict(style="dnb", root="A#", scale="minor", bpm=172, prog=[0, 5, 6, 4], seed=33),
+    "floor3_b": dict(style="synthwave", root="D", scale="harm", bpm=112, prog=[0, 5, 3, 4], seed=48),
+    "floor3_c": dict(style="waltz", root="E", scale="major", bpm=168, prog=[0, 3, 4, 0], seed=49),
+    "void_b": dict(style="drone", root="F", scale="phrygian", bpm=84, prog=[0, 1, 0, 5], seed=72),
+    "void_c": dict(style="drone", root="G#", scale="minor", bpm=72, prog=[0, 5, 1, 0], progB=[3, 1, 6, 0], seed=73),
     "ballroom_b": dict(custom="bach", shift=-5, bpm=82, seed=1717),  # the Bach piece again in A minor, livelier
     "ballroom_c": dict(custom="bach", shift=3, bpm=70, seed=1750),   # ... and in F minor, slower
     "blackout": dict(custom="horror", seed=666),  # the Blackout (a global event): compose_horror()
@@ -269,20 +262,30 @@ BOSS_IDS = ["marcel", "mario", "ginkel", "shalileh", "maikel", "blaas", "arnoud"
             "vanmeow", "dealer", "blossom", "kebab"]
 
 
+# each boss's style (music_styles.py) and its tempo range: picked to suit him (the Dealer gets casino jazz, Thierry
+# Blossom a waltz, Mario a chiptune march)
+BOSS_STYLES = {"marcel": "metal", "mario": "march", "ginkel": "dnb", "shalileh": "breakbeat", "maikel": "metal",
+               "blaas": "synthwave", "arnoud": "dnb", "golden": "breakbeat", "mikamaid": "march",
+               "vanmeow": "synthwave", "dealer": "shuffle", "blossom": "waltz", "kebab": "breakbeat"}
+_STYLE_BPM = {"metal": (156, 176), "march": (138, 150), "dnb": (168, 176), "breakbeat": (138, 152),
+              "synthwave": (116, 128), "shuffle": (132, 144), "waltz": (176, 192)}
+
+
 def _boss_spec(i, bid):
     import zlib
     h = zlib.crc32(bid.encode())
-    return dict(root=_BOSS_ROOTS[(i * 5 + h) % 12], scale=["harm", "phrygian", "minor", "dorian"][(i + h) % 4],
-                bpm=150 + (h % 7) * 4, prog=_BOSS_PROGS[(i + h // 7) % len(_BOSS_PROGS)],
-                lead=["saw", "square", "pulse"][(h // 3) % 3], bass=["square", "saw"][(h // 5) % 2],
-                drums="boss" if i % 3 else "hard", seed=200 + i)
+    style = BOSS_STYLES.get(bid, "breakbeat")
+    lo, hi = _STYLE_BPM[style]
+    return dict(style=style, root=_BOSS_ROOTS[(i * 5 + h) % 12],
+                scale=["harm", "phrygian", "minor", "dorian"][(i + h) % 4], bpm=lo + (h % 5) * (hi - lo) // 4,
+                prog=_BOSS_PROGS[(i + h // 7) % len(_BOSS_PROGS)], swing=0.3 if style == "shuffle" else 0.0,
+                seed=200 + i)
 
 
 for _i, _b in enumerate(BOSS_IDS):
     TRACKS["boss_" + _b] = _boss_spec(_i, _b)
 # the Void's pylon fights: their own theme (low, slow and heavy, like the floor)
-TRACKS["boss_pylon"] = dict(root="C#", scale="phrygian", bpm=122, prog=[0, 1, 5, 0], lead="tri", bass="saw",
-                            drums="hard", seed=260)
+TRACKS["boss_pylon"] = dict(style="metal", root="C#", scale="phrygian", bpm=118, prog=[0, 1, 5, 0], seed=260)
 # a floor's songs play in a random order: each one twice through, then another (Audio.update)
 PLAYLISTS = {base: [base, base + "_b", base + "_c"] for base in ("floor0", "floor1", "floor2", "floor3", "void",
                                                                  "ballroom")}
@@ -579,6 +582,57 @@ def compose_horror(seed=666, dur=48.0):
     return [x * g for x in buf]
 
 
+SONG_DIR = os.path.join(ROOT, "assets", "music")  # every generated song, shipped as a file (tools/export_music.py)
+SONG_MANIFEST = os.path.join(SONG_DIR, "songs.json")  # name -> song_key() of the recipe each file was made from
+
+
+def song_key(name):
+    """A fingerprint of how a song is made: its spec and the composers' revisions. A shipped file whose key no longer
+    matches is stale (the game makes the song itself instead, and tools/maptest.py says to re-export)."""
+    import zlib
+    spec = TRACKS[name]
+    return "%08x" % zlib.crc32(repr(sorted(spec.items())).encode() + b"/%d/%d" % (MUSIC_VERSION, STYLED_REV))
+
+
+def render_track(name):
+    """One song's samples (float mono at SYN_RATE)."""
+    spec = TRACKS[name]
+    if spec.get("custom") == "bach":
+        return compose_bach(spec.get("shift", 0), spec.get("bpm", 76), spec.get("seed", 1685))
+    if spec.get("style"):
+        from .music_styles import compose_styled
+        return compose_styled(spec)
+    if spec.get("custom") == "horror":
+        return compose_horror(spec.get("seed", 666))
+    return compose(spec)
+
+
+def shipped_songs():
+    """{name: path} of the songs in assets/music that are up to date."""
+    try:
+        import json
+        with open(SONG_MANIFEST, encoding="utf-8") as f:
+            keys = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    out = {}
+    for name, key in keys.items():
+        path = os.path.join(SONG_DIR, name + ".wav")
+        if name in TRACKS and key == song_key(name) and os.path.exists(path):
+            out[name] = path
+    return out
+
+
+def write_song_wav(path, samples):
+    """A song as it ships: 16-bit mono at SYN_RATE, the rate it is made at (a quarter of write_wav's size, no loss)."""
+    buf = array.array("h", (int(max(-1.0, min(1.0, s)) * 32000) for s in samples))
+    with wave.open(path, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(SYN_RATE)
+        w.writeframes(buf.tobytes())
+
+
 def write_wav(path, samples):
     raw = to_pcm(samples)
     with wave.open(path, "wb") as w:
@@ -737,26 +791,31 @@ class Audio:
 
     # -------------------------------------------------------------- music
     def _path(self, name):
-        return os.path.join(CACHE_DIR, f"music_{name}_v{MUSIC_VERSION}.wav")
+        rev = f"s{STYLED_REV}" if TRACKS.get(name, {}).get("style") else ""  # a styled song's own revision
+        return os.path.join(CACHE_DIR, f"music_{name}_v{MUSIC_VERSION}{rev}.wav")
 
     def _build_music(self):
         first = ["menu", "floor0", "boss", "blackout", "floor1", "floor2", "void", "floor3", "ballroom", "final_gen",
                  "celestial_gen"]  # the last two stand in for the songs the public build leaves out
         todo = first + [n for n in TRACKS if n not in first]
+        shipped = shipped_songs()
+        for name, path in shipped.items():  # the songs that ship in assets/music: nothing to make
+            self.music_ready[name] = path
+        try:  # and the copies older versions made of them in the cache go (they took up to ~200 MB)
+            for f in os.listdir(CACHE_DIR):
+                if f.startswith("music_") and f.endswith((".wav", ".wav.part")) and f[6:].rsplit("_v", 1)[0] in shipped:
+                    os.remove(os.path.join(CACHE_DIR, f))
+        except OSError:
+            pass
+        todo = [n for n in todo if n not in self.music_ready]
         while todo:
             w = self.wanted_track
             name = w if w in todo else todo[0]  # a track the game is waiting for jumps the queue
             todo.remove(name)
             path = self._path(name)
             try:
-                if not os.path.exists(path):
-                    spec = TRACKS[name]
-                    if spec.get("custom") == "bach":
-                        samples = compose_bach(spec.get("shift", 0), spec.get("bpm", 76), spec.get("seed", 1685))
-                    elif spec.get("custom") == "horror":
-                        samples = compose_horror(spec.get("seed", 666))
-                    else:
-                        samples = compose(spec)
+                if not os.path.exists(path):  # (not shipped, or the shipped file is stale): made here, once
+                    samples = render_track(name)
                     write_wav(path + ".part", samples)
                     os.replace(path + ".part", path)
                 self.music_ready[name] = path
@@ -804,7 +863,8 @@ class Audio:
         if not self.ok or getattr(self, "paused", False):
             return
         try:
-            pygame.mixer.music.set_volume(self.vol("music") * MUSIC_GAIN)
+            k = getattr(self, "preview_gain", 1.0) if getattr(self, "exact", False) else 1.0  # (the sound tester's slider)
+            pygame.mixer.music.set_volume(self.vol("music") * MUSIC_GAIN * k)
         except pygame.error:
             return
         w = self.wanted_track

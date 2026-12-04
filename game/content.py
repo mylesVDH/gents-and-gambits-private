@@ -12,11 +12,13 @@ WEAPONS = {
                 speed=880, range=620, ammo=None, size=4, color=(200, 255, 140)),
     "laser": dict(name="Laser Rifle", dmg=15, delay=0.2, mag=14, reload=1.0, spread=1, pellets=1,
                   speed=1400, range=950, ammo=None, size=4, color=(255, 80, 120), pierce=2, streak=True),
-    "bubble": dict(name="Bubble Blaster", dmg=11, delay=0.17, mag=16, reload=1.0, spread=6, pellets=1,
+    "bubble": dict(name="Bubble Blaster", dmg=15, delay=0.15, mag=20,  # v0.23: was 11 / 0.17 / 16
+                   reload=1.0, spread=6, pellets=1,
                    speed=540, range=1000, ammo=None, size=9, color=(140, 220, 255), bounce=3),
     "pistol": dict(name="Trusty Pistol", dmg=13, delay=0.19, mag=10, reload=0.8, spread=4, pellets=1,
                    speed=900, range=700, ammo=None, size=5, color=(255, 255, 200)),
-    "fieldpistol": dict(name="Field Pistol", dmg=11.7, delay=0.19, mag=10, reload=0.8, spread=4, pellets=1,
+    "fieldpistol": dict(name="Field Pistol", dmg=16, delay=0.16,  # v0.23: was 11.7 / 0.19
+                        mag=10, reload=0.8, spread=4, pellets=1,
                         speed=900, range=700, ammo=None, size=5, color=(255, 255, 200)),
     "healgun": dict(name="Heal Gun", dmg=0.015, delay=0.22, mag=12, reload=1.0, spread=0, pellets=1,
                     speed=900, range=1600, ammo=None, size=7, color=(110, 255, 150), heal=True),
@@ -667,7 +669,18 @@ DIFF_LABELS = [(1.0, "CHILL", (120, 220, 140)), (1.6, "WARM", (190, 220, 100)), 
 XP_BASE, XP_GROWTH = 40, 1.08
 XP_GAIN = 1.1  # every XP gain (kills, bosses, pickups) x this
 XP_SOLO = 1.25  # ... and x this more when playing alone
-GOLD_GAIN = 0.7  # every coin picked up is worth this much (gold came too easily); fractions carry over
+GOLD_GAIN = 0.55  # every coin picked up is worth this much (gold came too easily); fractions carry over. v0.23: was 0.7
+# Essence (kept between runs), per player. v0.23: about a third less over a run (was floor 5, boss 10 + 5/floor,
+# final 60, win 50, essence room 4-7, elite drop 35%, event 6, pylon 4)
+ESSENCE_ROOM = 1            # every cleared room
+ESSENCE_FLOOR = 3           # every floor left
+ESSENCE_BOSS = (6, 3)       # a boss: 6 + 3 per floor
+ESSENCE_FINAL = 40          # the final boss
+ESSENCE_WIN = 30            # banked on top for winning the run
+ESSENCE_ROOM_REWARD = (2, 4)  # an essence room's enemies carry this much between them
+ESSENCE_ELITE = 0.2         # an elite drops 2 essence this often
+ESSENCE_PYLON = 3           # each Celestial pylon
+ESSENCE_GINKEL = 200        # killing Shadow Ginkel in the Blackout
 GUN_ONLY_ITEMS = ("clip",)  # useless to a blade-only player: left out of their level-up offers
 LEVEL_CHOICES = 3
 XP_ELITE, XP_MINION = 2.5, 0.25

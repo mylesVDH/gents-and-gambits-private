@@ -1302,6 +1302,7 @@ def blackout_and_braas_events():
     bar, no banner of his own; killing him brings the lights and the enemies back. Braas Infection: Braas crawl out
     round the player for 15 s, then stop. Lights Out silences the music; the Blackout plays its own song."""
     from game import events as EV
+    from game import content as C
     from game.scenes import track_for
     from game.ui import draw_hud
     import pygame
@@ -1323,8 +1324,10 @@ def blackout_and_braas_events():
     banner_ok = (run.banner_data or ["BLACKOUT"])[0] == "BLACKOUT"
     surf = pygame.Surface((1280, 720))
     draw_hud(surf, run)  # (no boss bar: nothing to check but that it draws)
+    ess0 = run.player.essence
     run.kill_enemy(shadow)
     tick(run, 3)
+    paid = run.player.essence - ess0 == C.ESSENCE_GINKEL == 200  # killing him pays 200 essence
     back = len([e for e in run.enemies if not e.dead])
     tick(run, 120)
     over = run.blackout is None
@@ -1348,8 +1351,8 @@ def blackout_and_braas_events():
     braas_fight = had and run3.infection is None
     ok = (dark_ok and powered and no_fight and hidden and 50 <= bo["at"] <= 70 and music_dark == "blackout" and hunt_ok and banner_ok and back >= before - 2 and over
           and len(braas) >= 2 and near and stopped and track_for(lo) == "silence" and lo_dark == 1.0 and lo_fight
-          and braas_fight)
-    return ok, (dark_ok, powered, no_fight, hidden, music_dark, hunt_ok, banner_ok, before, back, over, len(braas), near, stopped, lo_dark, lo_fight, braas_fight)
+          and braas_fight and paid)
+    return ok, (paid, dark_ok, powered, no_fight, hidden, music_dark, hunt_ok, banner_ok, before, back, over, len(braas), near, stopped, lo_dark, lo_fight, braas_fight)
 
 
 @check
@@ -1385,6 +1388,7 @@ def new_events_and_rewards():
     """Gold Rush doubles enemy gold; Elite Surge sends elites at you for 20 s and Fire Drill fires (a warning ring
     first) - each pays essence when it is over, and so does leaving a Lights Out floor."""
     from game import events as EV
+    from game import content as C
     random.seed(9)
     gr = new_run({"start_floor": 1, "event": "gold_rush"})
     gold_ok = EV.gold_mult(gr) == 2.0 and EV.gold_mult(new_run({"start_floor": 1})) == 1.0
@@ -1395,19 +1399,22 @@ def new_events_and_rewards():
     tick(su, int(60 * EV.SURGE_TIME))
     surge_ok = len(elites) >= 1 and su.surge is None and su.player.essence >= ess0 + EV.EVENT_ESSENCE
     fd = new_run({"start_floor": 1, "event": "fire_drill", "god": True})
-    tick(fd, int(60 * (EV.TEST_DELAY + 2.5)))
-    kinds = {h.kind for h in fd.hazards}
+    kinds = set()
+    # every hazard seen on the way (one frame may hold only fires, and a spot in a wall is skipped: allow a few)
+    for _ in range(int(60 * (EV.TEST_DELAY + 1 + 4 * EV.DRILL_EVERY + EV.DRILL_WARN))):
+        tick(fd, 1)
+        kinds |= {h.kind for h in fd.hazards}
     ess1 = fd.player.essence
     tick(fd, int(60 * EV.DRILL_TIME))
     drill_ok = "warn" in kinds and "fire" in kinds and fd.drill is None and fd.player.essence >= ess1 + EV.EVENT_ESSENCE
     lo = new_run({"start_floor": 1, "event": "lights_out"})
     e0 = lo.player.essence
     lo.next_floor()
-    lo_ok = lo.player.essence == e0 + 5 + EV.EVENT_ESSENCE
+    lo_ok = lo.player.essence == e0 + C.ESSENCE_FLOOR + EV.EVENT_ESSENCE
     plain = new_run({"start_floor": 1, "event": "none"})
     e1 = plain.player.essence
     plain.next_floor()
-    plain_ok = plain.player.essence == e1 + 5
+    plain_ok = plain.player.essence == e1 + C.ESSENCE_FLOOR
     ok = gold_ok and surge_ok and drill_ok and lo_ok and plain_ok
     return ok, (gold_ok, len(elites), surge_ok, sorted(kinds), drill_ok, lo_ok, plain_ok)
 
@@ -1552,6 +1559,128 @@ def flashlights_seen_by_teammates():
 
 
 @check
+def coop_host_pause_and_settings():
+    """The host's pause menu stops the co-op game for everyone: nothing on the host moves (a guest's inputs too),
+    every snapshot says so and the guest's view freezes (no prediction, no inputs sent) until the host resumes; then
+    it all carries on from the same moment. The pause menu's SETTINGS opens the settings over the paused game, which
+    keeps talking to the guests, and ESC comes back to the pause menu."""
+    import json
+    import pygame
+    from game.scenes import GameScene, ClientGameScene
+    from game.session import Session
+    from game.netsync import ClientWorld, floor_msg
+    from game.lobby import SettingsScene
+    from game.ui import draw_pause
+
+    class FakeHost:
+        def __init__(self):
+            self.clients, self.pings, self.accepting, self.sent = {1: None}, {}, False, []
+
+        def poll(self):
+            return []
+
+        def send(self, pid, m):
+            self.sent.append(json.loads(json.dumps(m)))
+
+        def broadcast(self, m):
+            self.sent.append(json.loads(json.dumps(m)))
+
+        def broadcast_voice(self, *a, **k):
+            pass
+
+        def close(self):
+            pass
+
+    random.seed(4)
+    a = app()
+    run = new_run({"start_floor": 1, "god": True}, players=2)
+    s = Session.solo(a)
+    s.mode, s.host = "host", FakeHost()
+    sc = GameScene(a, run, session=s)
+    a.set_scene(sc)
+    guest = run.players[1]
+    s.inputs[guest.pid] = {"move": V(1, 0), "aim": V(guest.pos) + V(100, 0), "fire": True, "pressed": set(),
+                           "focus": False}
+    x0 = guest.pos.x
+    for _ in range(30):
+        sc.update(1 / 60)
+    moving = guest.pos.x != x0  # (the guest's input moves them while the game runs)
+    t0 = run.time
+    sc.paused = True
+    before = (run.time, V(guest.pos), V(run.player.pos), [V(e.pos) for e in run.enemies], len(run.bullets))
+    s.host.sent.clear()
+    for i in range(120):
+        s.inputs[guest.pid]["pressed"] = {"dash"}
+        sc.update(1 / 60)
+    after = (run.time, V(guest.pos), V(run.player.pos), [V(e.pos) for e in run.enemies], len(run.bullets))
+    frozen = before == after and t0 > 0 and moving
+    snaps = [m for m in s.host.sent if m.get("t") == "snap"]
+    told = bool(snaps) and all(m.get("pz") == 1 for m in snaps)
+    # the guest
+    cs = Session.solo(a)
+    cs.mode, cs.local_pid = "client", guest.pid
+    sent_by_guest = []
+    cs.client = type("C", (), {"send": lambda self, m: sent_by_guest.append(m), "close": lambda self: None})()
+    cs.poll = lambda: []
+    cw = ClientWorld(a, guest.pid)
+    cw.apply_floor(json.loads(json.dumps(floor_msg(run))))
+    cw.apply_snap(snaps[-1])
+    gsc = ClientGameScene(a, cs, cw)
+    me = cw.player
+    me.vel = V(400, 0)
+    pos0 = V(me.pos)
+    for _ in range(30):
+        gsc.update(1 / 60)
+    guest_frozen = cw.host_paused and gsc.frozen() and me.pos == pos0 and not sent_by_guest
+    surf = pygame.Surface((1280, 720))
+    gsc.draw(surf)  # (the PAUSED overlay draws)
+    # SETTINGS from the pause menu: the game stays paused and keeps broadcasting; ESC comes back
+    btns = draw_pause(pygame.Surface((1280, 720)), run, (0, 0))
+    rects = [btns[k] for k in ("resume", "settings", "abandon")]
+    laid_out = all(not r1.colliderect(r2) for i, r1 in enumerate(rects) for r2 in rects[i + 1:])
+    click = pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=btns["settings"].center)
+    sc.pause_buttons = btns
+    sc.handle(click)
+    opened = isinstance(a.scene, SettingsScene) and a.scene.back is sc
+    s.host.sent.clear()
+    for _ in range(60):
+        a.scene.update(1 / 60)
+    still = run.time == before[0] and any(m.get("pz") == 1 for m in s.host.sent if m.get("t") == "snap")
+    a.scene.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_ESCAPE, mod=0, unicode="", scancode=0))
+    back = a.scene is sc and sc.paused
+    # resume: the game carries on from the same moment, the guest's view with it
+    sc.paused = False
+    s.host.sent.clear()
+    for _ in range(30):
+        sc.update(1 / 60)
+    resumed = run.time > before[0] and abs(run.time - before[0] - 0.5) < 0.05
+    snaps = [m for m in s.host.sent if m.get("t") == "snap"]
+    cw.apply_snap(snaps[-1])
+    guest_back = not cw.host_paused and not gsc.frozen() and all("pz" not in m for m in snaps)
+    from game.lobby import MainMenu
+    a.set_scene(MainMenu(a))
+    return (frozen and told and guest_frozen and laid_out and opened and still and back and resumed and guest_back,
+            dict(frozen=frozen, told=told, guest_frozen=guest_frozen, laid_out=laid_out, opened=opened,
+                 still=still, back=back, resumed=resumed, guest_back=guest_back))
+
+
+@check
+def songs_shipped_and_current():
+    """Every generated song ships in assets/music as a .wav made from its current recipe (run tools/export_music.py
+    after changing a song), mono 22050 Hz, and the game plays those files instead of making the songs."""
+    import wave
+    from game.audio import TRACKS, SYN_RATE, shipped_songs
+    shipped = shipped_songs()
+    stale = sorted(set(TRACKS) - set(shipped))
+    bad = []
+    for name, path in shipped.items():
+        with wave.open(path) as w:
+            if (w.getnchannels(), w.getframerate(), w.getsampwidth()) != (1, SYN_RATE, 2) or w.getnframes() < SYN_RATE * 10:
+                bad.append(name)
+    return not stale and not bad, ("missing or stale (run tools/export_music.py):", stale, "bad format:", bad)
+
+
+@check
 def lights_out_event():
     """Global event Lights Out: rolls only from the second floor (forced by options["event"]), goes to co-op clients
     with the floor map, and blacks out everything but the flashlight: lit along the aim, dark behind the player."""
@@ -1560,10 +1689,13 @@ def lights_out_event():
     from game import events as EV
     from game.netsync import floor_msg
     rolls = []
-    for i in range(200):  # normal floors: about EVENT_CHANCE of floors past the first, never the first
+    for i in range(400):  # normal floors: only the events that are on (Lights Out, Braas, the Blackout), never the first
         run = new_run({"start_floor": 1})
         rolls.append(run.event)
     rate = sum(r is not None for r in rolls) / len(rolls)
+    on = {k for k, d in EV.EVENTS.items() if not d.get("off")}
+    rolled_off = sorted({r for r in rolls if r is not None and r not in on})
+    want = EV.BLACKOUT_CHANCE + EV.EVENT_CHANCE * sum(1 for k in on if not EV.EVENTS[k].get("rare"))         / sum(1 for d in EV.EVENTS.values() if not d.get("rare"))
     first = new_run({}).event
     none = new_run({"start_floor": 1, "event": "none"}).event
     run = new_run({"start_floor": 1, "event": "lights_out"})
@@ -1581,8 +1713,9 @@ def lights_out_event():
         lit[ang] = (sum(surf.get_at((640 + int(math.cos(ang) * reach * 0.6), 360))[:3]),
                     sum(surf.get_at((640 - int(math.cos(ang) * 260), 360))[:3]))
     ok_draw = all(v[0] > 200 and v[1] < 30 for v in lit.values())
-    return (first is None and none is None and sent == "lights_out" and 0.15 < rate < 0.45 and ok_draw,
-            (first, none, sent, rate, lit))
+    return (first is None and none is None and sent == "lights_out" and not rolled_off
+            and on == {"lights_out", "braas", "blackout"} and want * 0.5 < rate < want * 1.6 and ok_draw,
+            (first, none, sent, rate, want, rolled_off, lit))
 
 
 @check

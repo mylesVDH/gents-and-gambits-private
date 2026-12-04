@@ -244,6 +244,7 @@ class ClientWorld(World):
         self.pviews = {}
         self.eviews = {}
         self.snap_age = 0.0
+        self.host_paused = False  # (the host's pause menu is open: set by every snapshot)
         self.over = None
         self.quest_view = None
         self.level = None
@@ -299,6 +300,7 @@ class ClientWorld(World):
     def apply_snap(self, s, local_input_dash=False):
         self.got_snapshot = True
         self.snap_age = 0.0
+        self.host_paused = bool(s.get("pz"))  # the host's pause menu is open: the game is stopped for everyone
         self.need_floor = s.get("fs") is not None and s["fs"] != getattr(self, "floor_sig", None)
         self.time = s["tm"]
         self._coef = s["co"]

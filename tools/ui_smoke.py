@@ -152,6 +152,9 @@ lob.snd_try("floor2_b")
 step()
 step()  # (a few frames on: the lobby's own music request must not take it back)
 assert app.sound.wanted_track == "floor2_b" and app.sound.exact, "song preview not requested or overridden"
+lob.snd_set_vol(0.4)  # the tester's VOLUME slider: a playing preview follows it
+assert app.sound.preview_gain == 0.4 and lob.snd_vol == 0.4, "tester volume not applied"
+lob.snd_set_vol(1.0)
 lob.snd_stop()
 assert app.sound.wanted_track == "menu" and not app.sound.exact, "STOP did not bring the menu music back"
 lob.snd_try("boss_marcel")
@@ -159,6 +162,14 @@ lob.cheats_open = False
 step()
 assert app.sound.wanted_track == "menu", "closing the cheat menu kept the song preview"
 lob.cheats_open = True
+lob.cheat_tab = "events"  # the event tester: every event, the switched-off ones marked
+step()
+shot("cheats_events")
+lob.ev_scroll = 99  # scrolled to the end: the last event (the Blackout) is on screen
+step()
+shot("cheats_events_end")
+assert lob.ev_scroll > 0, "the event list did not scroll"
+lob.ev_scroll = 0
 lob.cheat_tab = "run"
 lob.snd_pick_kind("fx")
 lob.cheat["start_floor"] = next(i for i, f in enumerate(C.FLOORS) if f.get("style") == "void")
@@ -397,6 +408,14 @@ run.player.abil.update({"slam_big": 2, "slam_stun": 3})
 step(ev_key(pygame.K_ESCAPE))
 step()
 shot("pause")
+game_scene = app.scene
+step(click(app.scene.pause_buttons["settings"].center))  # the pause menu's SETTINGS, over the paused game
+from game.lobby import SettingsScene  # noqa: E402
+assert isinstance(app.scene, SettingsScene) and app.scene.back is game_scene, "pause SETTINGS did not open"
+shot("pause_settings")
+step(ev_key(pygame.K_ESCAPE))
+assert app.scene is game_scene and game_scene.paused, "settings did not come back to the pause menu"
+step()
 step(click(app.scene.pause_buttons["abandon"].center))
 step()
 step()

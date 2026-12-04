@@ -323,7 +323,7 @@ class Run(World):
             self.final_beaten = True
             self.stats["bosses"] += 1
             for p in self.players:
-                p.essence += 60
+                p.essence += C.ESSENCE_FINAL
             self.over = "victory"
         else:
             self.over = "dead"
@@ -344,7 +344,7 @@ class Run(World):
         EV.floor_done(self)  # (a Lights Out floor pays out)
         self.floor_idx += 1
         for p in self.players:
-            p.essence += 5
+            p.essence += C.ESSENCE_FLOOR
             p.heal(p.max_hp * 0.25, self)
         self.sound.play("portal")
         self.fade = 0.6
@@ -642,7 +642,7 @@ class Run(World):
         elif r == "heal":
             shares = [("heart", 1)] * max(1, n // 2)
         elif r == "essence":
-            total = random.randint(4, 7)
+            total = random.randint(*C.ESSENCE_ROOM_REWARD)
             k = min(len(enemies), total)
             shares = [("essence", total // k + (1 if i < total % k else 0)) for i in range(k)]
         order = sorted(enemies, key=lambda e: (bool(e.elite), getattr(e, "cost", 0)), reverse=True)
@@ -830,7 +830,7 @@ class Run(World):
         from .celestial import CelestialVision
         self.room.interactables.append(CelestialVision(V(ROOM.centerx, ROOM.centery - 70), seq=n))  # she appears
         for p in self.players:
-            p.essence += 4
+            p.essence += C.ESSENCE_PYLON
         self.clear_room()
 
     def boss_active(self):
@@ -859,7 +859,7 @@ class Run(World):
         """Every cleared room: essence, Battle Standard, Mercy, Essence Heart, Interest, Lunchbox (hearts at c)."""
         room = self.room
         for p in self.players:
-            p.essence += 1
+            p.essence += C.ESSENCE_ROOM
             if p.items.get("qstandard"):  # Battle Standard: the whole team fires faster for a while
                 for q in self.players:
                     q.standard_t = 10.0
@@ -916,7 +916,7 @@ class Run(World):
         self.stats["bosses"] += 1
         self.give_level_share(C.XP_SHARE["boss"])
         for p in self.players:
-            p.essence += 10 + 5 * self.floor_idx
+            p.essence += C.ESSENCE_BOSS[0] + C.ESSENCE_BOSS[1] * self.floor_idx
         pylon_room = getattr(self, "last_boss", "") == "pylon"
         if self.bosses_beaten in (3, 4):  # a boss item nobody holds yet comes first
             pool = [b for b in C.ITEM_POOLS["boss"] if not any(b in q.items for q in self.players)]
@@ -1816,7 +1816,7 @@ class Run(World):
                 self.room.pickups.append(self.make_pickup(e.pos, "blank"))
             if any(w.ammo is not None for q in self.players for w in q.weapons) and roll(0.07, luck):
                 self.room.pickups.append(self.make_pickup(e.pos, "ammo"))
-            if e.elite and roll(0.35, luck):
+            if e.elite and roll(C.ESSENCE_ELITE, luck):
                 self.room.pickups.append(self.make_pickup(e.pos, "essence", 2))
         if p is not None:
             it = p.stacks

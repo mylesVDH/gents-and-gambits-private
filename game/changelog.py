@@ -1,6 +1,18 @@
 """Update log shown on the main menu (newest first). Add an entry at the top for every release."""
 
 UPDATES = [
+    dict(version="0.23", date="2026-12-04", title="Pause together",
+         notes=["Co-op: when the host pauses, the game pauses for everyone. Nothing moves until the host resumes, and everyone carries on from the same moment",
+                "New SETTINGS button in the pause menu (in co-op the game stays connected while you change settings)",
+                "Global events: only LIGHTS OUT, BRAAS INFECTION and BLACKOUT happen for now (Gold Rush, Elite Surge and Fire Drill are switched off)",
+                "Surviving the Blackout now pays 200 essence",
+                "Essence is harder to earn: about a third less over a run (floors, bosses, the final boss, winning, essence rooms, elites, events and pylons all pay less)",
+                "Gold is harder to earn: every coin is worth about a fifth less",
+                "David and Kaas hit harder: the Field Pistol and the Bubble Blaster deal more damage and fire faster",
+                "New music: the newer songs are reworked, each in its own style (march, synthwave, breakbeat, metal, drum and bass, shuffle, waltz, drone), and every boss has its own",
+                "The songs come with the game, so the first launch no longer has to make them",
+                "Faster flashlights in the dark, especially with a full co-op team",
+                "Cheat menu: the sound tester has a volume slider, and the EVENTS tab scrolls so every event can be reached"]),
     dict(version="0.22", date="2026-12-03", title="Balance and polish",
          notes=["Glup is toned down: the Flash Quad Launcher's rockets hit for 36 (was 55), burn for less and leave weaker, shorter fires, and Glup has +50 HP (was +70). Still the best at clearing crowds and the hardest to kill, just not by double",
                 "Thierry Blossom throws his house about twice as often, and it hits harder: the house itself, and it breaks into more, harder-hitting planks",

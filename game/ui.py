@@ -1259,14 +1259,15 @@ def draw_pause(surf, run, mouse):
     draw_minimap(surf, run, pygame.Rect(930, 120, 310, 300), small=False)
     buttons = {}
     leave = "LEAVE GAME" if run.multiplayer else "ABANDON RUN"
-    for i, (key, label) in enumerate([("resume", "RESUME  [ESC]"), ("abandon", leave)]):
-        r = pygame.Rect(930, 460 + i * 76, 310, 60)
+    for i, (key, label) in enumerate([("resume", "RESUME  [ESC]"), ("settings", "SETTINGS"), ("abandon", leave)]):
+        r = pygame.Rect(930, 434 + i * 56, 310, 48)
         hover = r.collidepoint(mouse)
         if key == "resume":
             T.box(surf, r, tuple(min(255, c + 18) for c in T.GOLD) if hover else T.GOLD, T.GOLD, 2)
             T.text(surf, T.display(20), label, r.center, T.BG, "center")
         else:
-            T.box(surf, r, T.SURF_HI if hover else T.SURF, T.RED if hover else T.LINE_HI, 2)
+            T.box(surf, r, T.SURF_HI if hover else T.SURF, (T.RED if key == "abandon" else T.TEXT_2) if hover
+                  else T.LINE_HI, 2)
             T.text(surf, T.display(20), label, r.center, T.TEXT, "center")
         buttons[key] = r
     return buttons

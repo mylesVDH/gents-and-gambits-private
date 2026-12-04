@@ -14,7 +14,9 @@ run gets the same ones); the host sends it to co-op clients with the floor map.
                    emergency lights come on... and Shadow Ginkel steps out of the dark, alone. Only his eyes glow.
                    Kill him and the lights (and the enemies) come back.
 
-The cheat menu's EVENTS tab starts a run on floor 2 with any of them (the timed ones go off after a few seconds)."""
+Only Lights Out, Braas Infection and the Blackout happen in a run for now: the others are switched off (off=True; a roll
+that lands on one gives no event, so the ones that are on keep their odds). The cheat menu's EVENTS tab still starts a run on floor 2
+with any of them (the timed ones go off after a few seconds)."""
 import math
 import random
 import pygame
@@ -28,12 +30,12 @@ EVENTS = {
     "braas": dict(name="BRAAS INFECTION", sub="global event: they are crawling out of the walls", timed=True,
                   desc="Partway through the floor: for 15 s Braas keep crawling out round every player, and they "
                        "hunt you down."),
-    "gold_rush": dict(name="GOLD RUSH", sub="global event: every enemy carries double gold",
+    "gold_rush": dict(name="GOLD RUSH", sub="global event: every enemy carries double gold", off=True,
                       desc="The whole floor: every enemy drops twice the gold."),
-    "elite_surge": dict(name="ELITE SURGE", sub="global event: the elites are coming for you", timed=True,
+    "elite_surge": dict(name="ELITE SURGE", sub="global event: the elites are coming for you", timed=True, off=True,
                         desc="Partway through the floor: for 20 s elites keep stepping out round every player. "
                              "Survive it for a reward."),
-    "fire_drill": dict(name="FIRE DRILL", sub="global event: this is not a drill", timed=True,
+    "fire_drill": dict(name="FIRE DRILL", sub="global event: this is not a drill", timed=True, off=True,
                        desc="Partway through the floor: for 20 s fires keep breaking out round every player (a red "
                             "ring shows where, a moment before). Survive it for a reward."),
     "blackout": dict(name="BLACKOUT", sub="something is in the building", timed=True, rare=True,
@@ -44,7 +46,7 @@ EVENT_CHANCE = 0.3     # per floor, from the second floor on (never on the final
 BLACKOUT_CHANCE = 0.05  # ... or, rarely, the Blackout
 FIRST_FLOOR = 1
 TEST_DELAY = 4.0       # s: a forced timed event (cheats) goes off this soon
-EVENT_ESSENCE = 6      # each player, for surviving a timed event / finishing a Lights Out floor
+EVENT_ESSENCE = 4      # (v0.23: was 6) each player, for surviving a timed event / finishing a Lights Out floor
 EVENT_XP = 0.12        # ... and this share of a level
 
 
@@ -82,6 +84,8 @@ def roll(run, rng):
             ev = "blackout"
         elif r < BLACKOUT_CHANCE + EVENT_CHANCE:
             ev = rng.choice(sorted(k for k, d in EVENTS.items() if not d.get("rare")))
+            if EVENTS[ev].get("off"):  # switched off: no event this floor (the ones still on keep their odds)
+                ev = None
         else:
             ev = None
     if ev and EVENTS[ev].get("timed"):
@@ -395,8 +399,9 @@ def end_blackout(run, bo, won):
         from . import content as C
         run.give_level_share(C.XP_SHARE["boss"])
         for p in run.players:
-            p.essence += 8
-        run.toast("The lights are back on.", (255, 230, 150))
+            p.essence += C.ESSENCE_GINKEL
+        run.toast(f"The lights are back on.  +{C.ESSENCE_GINKEL} essence", (255, 230, 150))
+        run.sound.play("item")
     else:
         run.toast("He is gone... for now.", (220, 120, 140))
 
@@ -489,11 +494,9 @@ def draw_lights_out(world, surf, off):
     size = (sw // SCALE + 2, sh // SCALE + 2)
     mask = _surf("mask", size, True)
     one = _surf("one", size, True)
-    glow = _surf("glow", size, False)
     base = int(DARK * dark)
     mask.fill((0, 0, 0, base))
-    glow.fill((0, 0, 0))
-    beam = _surf("beam", size, False)  # every flashlight's beam itself, added over the dark: a teammate's shows too
+    beam = _surf("beam", size, False)  # each flashlight's warm tint and its beam, added over the dark: everyone's shows
     beam.fill((0, 0, 0))
     lamps = []
     block = _blocks(world.level) if world.on_map() and world.level is not None else None
@@ -529,7 +532,7 @@ def draw_lights_out(world, surf, off):
         mask.blit(one, (0, 0), special_flags=pygame.BLEND_RGBA_MIN)  # several lights: the darkest wins = the most lit
         pts = cone(0.9, 0.85)
         if pts:
-            pygame.draw.polygon(glow, (34, 28, 12), pts)  # a warm tint where the beam is
+            pygame.draw.polygon(beam, (34, 28, 12), pts)  # a warm tint where the beam is
         col = getattr(p, "color", (255, 220, 90))  # in the player's co-op colour: you can tell whose light it is
         for len_k, half_k, kk in ((0.85, 0.55, BEAM_GLOW * 0.5), (0.6, 0.3, BEAM_GLOW)):
             pts = cone(len_k, half_k)
@@ -553,14 +556,13 @@ def draw_lights_out(world, surf, off):
                 reds.append((x + off[0], y + off[1], flick))
     if hasattr(pygame.transform, "box_blur"):  # soft edges (pygame-ce)
         mask = pygame.transform.box_blur(mask, 2)
-        glow = pygame.transform.box_blur(glow, 3)
         beam = pygame.transform.box_blur(beam, 4)
-    surf.blit(pygame.transform.smoothscale(glow, (sw, sh)), (0, 0), special_flags=pygame.BLEND_ADD)
     surf.blit(pygame.transform.smoothscale(mask, (sw, sh)), (0, 0))
     if lamps:  # the beams and the lamps on the guns show through the dark, so everyone sees everyone's flashlight
         surf.blit(pygame.transform.smoothscale(beam, (sw, sh)), (0, 0), special_flags=pygame.BLEND_ADD)
+        dk = round(dark, 1)  # (stepped: one cached glow per colour and step while the dark fades)
         for x, y, col in lamps:
-            g = _glow(LAMP_R, tuple(int(c * dark) for c in col))
+            g = _glow(LAMP_R, tuple(int(c * dk) for c in col))
             surf.blit(g, (int(x - LAMP_R), int(y - LAMP_R)), special_flags=pygame.BLEND_ADD)
             pygame.draw.circle(surf, (255, 250, 230), (int(x), int(y)), 3)
     for x, y, flick in reds:  # the emergency lights themselves: a red wash and a bright lamp

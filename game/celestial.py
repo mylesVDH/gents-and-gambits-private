@@ -249,8 +249,9 @@ class Pylon(Interactable):
                 run.sound.play("cel/Celestial_Beacon_Fakeout", pos=self.pos)
                 run.fx.ring(self.pos, 260, PINK, 0.8)
                 run.fx.add_shake(10)
+                from . import content as C
                 for p in run.players:
-                    p.essence += 4
+                    p.essence += C.ESSENCE_PYLON
                 for line in PYLON_LINES[min(n, len(PYLON_LINES) - 1)]:
                     run.toast(line, PINK)
                 for w in range(3):  # reality break: huge pink beams top to bottom

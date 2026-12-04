@@ -150,7 +150,8 @@ class Meta:
     # ----------------------------------------------------------------- runs
     def bank(self, essence, victory, floor_reached, kills):
         self.runs += 1
-        gained = essence + (50 if victory else 0)
+        from . import content as C
+        gained = essence + (C.ESSENCE_WIN if victory else 0)
         self.essence += gained
         if victory:
             self.wins += 1

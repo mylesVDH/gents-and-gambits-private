@@ -1,3 +1,7 @@
 # every text file is stored and checked out with LF (Python and the tools read either; this ends the CRLF/LF warnings)
 * text=auto eol=lf
 *.bat text eol=crlf
+*.wav binary
+*.mp3 binary
+*.ogg binary
+*.png binary
